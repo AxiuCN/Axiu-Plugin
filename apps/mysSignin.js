@@ -35,8 +35,12 @@ import {
   formatSummaryReport,
   buildSigninReport,
   buildRefreshReport,
-  setAutoSigninRunning,
-  tryAcquireAutoSignin
+  isBatchRunning,
+  tryAcquireBatchLock,
+  releaseBatchLock,
+  acquireBatchLockWaiting,
+  tryAcquireUserLock,
+  releaseUserLock
 } from '../modules/mysSignin/signinManager.js'
 import { getSigninConfig, listAllRegisteredQQ, listUserConfigs } from '../model/mysSignin/bbsToolsConfig.js'
 import { buildCopyrightText } from '../components/pluginVersion.js'
@@ -131,8 +135,12 @@ export class MysSigninApp extends plugin {
   // ==================== #注册自动签到 ====================
 
   async register (e) {
-    if (!tryAcquireAutoSignin()) {
-      await e.reply('签到/注册任务正在执行中，请稍后再试')
+    if (isBatchRunning()) {
+      await e.reply('批量任务正在执行中，请稍后再试')
+      return true
+    }
+    if (!tryAcquireUserLock(e.user_id)) {
+      await e.reply('你的上一条签到任务还在执行，请稍后再试')
       return true
     }
     try {
@@ -153,7 +161,7 @@ export class MysSigninApp extends plugin {
       else if (result.updated > 0) report += `\n（更新 ${result.updated} 个账号）`
       await e.reply(report + this._reportFooter())
     } finally {
-      setAutoSigninRunning(false)
+      releaseUserLock(e.user_id)
     }
     return true
   }
@@ -166,8 +174,8 @@ export class MysSigninApp extends plugin {
       return true
     }
 
-    if (!tryAcquireAutoSignin()) {
-      await e.reply('签到/注册任务正在执行中，请稍后再试')
+    if (!tryAcquireBatchLock()) {
+      await e.reply('已有批量任务在执行，请稍后再试')
       return true
     }
 
@@ -209,10 +217,10 @@ export class MysSigninApp extends plugin {
       await e.reply(`共 ${memberIds.length} 名成员，开始注册（可能需要几分钟）...`)
       const result = await registerGroupMembers(memberIds)
       let report = `--- 注册本群签到报告 ---\n注册签到成功: ${result.success}/${result.total}\n注册签到失败: ${result.failed.length}/${result.total}`
-      if (result.skipped > 0) report += `\n无变更（已注册）: ${result.skipped} 人`
+      if (result.skipped > 0) report += `\n未绑定 stoken（已跳过）: ${result.skipped} 人`
       await e.reply(report + this._reportFooter())
     } finally {
-      setAutoSigninRunning(false)
+      releaseBatchLock()
     }
     return true
   }
@@ -220,8 +228,8 @@ export class MysSigninApp extends plugin {
   // ==================== #注册所有群签到 ====================
 
   async registerAllCmd (e) {
-    if (!tryAcquireAutoSignin()) {
-      await e.reply('签到/注册任务正在执行中，请稍后再试')
+    if (!tryAcquireBatchLock()) {
+      await e.reply('已有批量任务在执行，请稍后再试')
       return true
     }
 
@@ -245,7 +253,7 @@ export class MysSigninApp extends plugin {
         } else {
           report += `\n群 ${g.groupId}: 成功 ${g.success}/${g.total}` +
             (g.failed.length > 0 ? `，失败 ${g.failed.length}` : '') +
-            (g.skipped > 0 ? `，无变更 ${g.skipped}` : '')
+            (g.skipped > 0 ? `，未绑定 ${g.skipped}` : '')
         }
       }
       await e.reply(report + this._reportFooter())
@@ -253,7 +261,7 @@ export class MysSigninApp extends plugin {
       logger?.error(`${SIGNIN_LOG_PREFIX} 全群注册异常: ${err.message}`)
       await e.reply(`全群注册失败: ${err.message}`)
     } finally {
-      setAutoSigninRunning(false)
+      releaseBatchLock()
     }
     return true
   }
@@ -288,8 +296,12 @@ export class MysSigninApp extends plugin {
       return true
     }
 
-    if (!tryAcquireAutoSignin()) {
-      await e.reply('签到任务正在执行中，请稍后再试')
+    if (isBatchRunning()) {
+      await e.reply('批量任务正在执行中，请稍后再试')
+      return true
+    }
+    if (!tryAcquireUserLock(e.user_id)) {
+      await e.reply('你的上一条签到任务还在执行，请稍后再试')
       return true
     }
 
@@ -304,7 +316,7 @@ export class MysSigninApp extends plugin {
       const result = await signinForUser(e.user_id, false)
       await e.reply(result.message + this._reportFooter())
     } finally {
-      setAutoSigninRunning(false)
+      releaseUserLock(e.user_id)
     }
     return true
   }
@@ -317,8 +329,8 @@ export class MysSigninApp extends plugin {
       return true
     }
 
-    if (!tryAcquireAutoSignin()) {
-      await e.reply('签到任务正在执行中，请勿重复执行')
+    if (!tryAcquireBatchLock()) {
+      await e.reply('已有批量任务在执行，请稍后再试')
       return true
     }
 
@@ -334,7 +346,7 @@ export class MysSigninApp extends plugin {
       const report = formatSummaryReport(summary)
       await e.reply(report + this._reportFooter())
     } finally {
-      setAutoSigninRunning(false)
+      releaseBatchLock()
     }
     return true
   }
@@ -342,8 +354,12 @@ export class MysSigninApp extends plugin {
   // ==================== #刷新自动签到 ====================
 
   async refreshCookieCmd (e) {
-    if (!tryAcquireAutoSignin()) {
-      await e.reply('签到/刷新任务正在执行中，请稍后再试')
+    if (isBatchRunning()) {
+      await e.reply('批量任务正在执行中，请稍后再试')
+      return true
+    }
+    if (!tryAcquireUserLock(e.user_id)) {
+      await e.reply('你的上一条签到任务还在执行，请稍后再试')
       return true
     }
 
@@ -352,7 +368,7 @@ export class MysSigninApp extends plugin {
       const result = await refreshUserCookies(e.user_id)
       await e.reply(result.message + this._reportFooter())
     } finally {
-      setAutoSigninRunning(false)
+      releaseUserLock(e.user_id)
     }
     return true
   }
@@ -368,8 +384,12 @@ export class MysSigninApp extends plugin {
   // ==================== #删除签到 ====================
 
   async deleteSigninCmd (e) {
-    if (!tryAcquireAutoSignin()) {
-      await e.reply('签到/刷新任务正在执行中，请稍后再试')
+    if (isBatchRunning()) {
+      await e.reply('批量任务正在执行中，请稍后再试')
+      return true
+    }
+    if (!tryAcquireUserLock(e.user_id)) {
+      await e.reply('你的上一条签到任务还在执行，请稍后再试')
       return true
     }
 
@@ -377,7 +397,7 @@ export class MysSigninApp extends plugin {
       const result = await deleteUserSigninConfigs(e.user_id)
       await e.reply(result.message)
     } finally {
-      setAutoSigninRunning(false)
+      releaseUserLock(e.user_id)
     }
     return true
   }
@@ -385,8 +405,12 @@ export class MysSigninApp extends plugin {
   // ==================== #删除stoken ====================
 
   async deleteStokenCmd (e) {
-    if (!tryAcquireAutoSignin()) {
-      await e.reply('签到/刷新任务正在执行中，请稍后再试')
+    if (isBatchRunning()) {
+      await e.reply('批量任务正在执行中，请稍后再试')
+      return true
+    }
+    if (!tryAcquireUserLock(e.user_id)) {
+      await e.reply('你的上一条签到任务还在执行，请稍后再试')
       return true
     }
 
@@ -394,7 +418,7 @@ export class MysSigninApp extends plugin {
       const result = await deleteUserStoken(e.user_id)
       await e.reply(result.message)
     } finally {
-      setAutoSigninRunning(false)
+      releaseUserLock(e.user_id)
     }
     return true
   }
@@ -411,8 +435,9 @@ export class MysSigninApp extends plugin {
       return true
     }
 
-    if (!tryAcquireAutoSignin()) {
-      logger?.warn(`${SIGNIN_LOG_PREFIX} 定时刷新cookie跳过: 签到/刷新任务正在执行中`)
+    // 拿不到批量锁时排队等待（最多 10 分钟），不再直接放弃整次定时任务
+    if (!await acquireBatchLockWaiting()) {
+      logger?.warn(`${SIGNIN_LOG_PREFIX} 定时刷新cookie跳过: 等待批量锁超时`)
       return true
     }
 
@@ -426,7 +451,7 @@ export class MysSigninApp extends plugin {
         await this._sendReport(header, failedUsers)
       }
     } finally {
-      setAutoSigninRunning(false)
+      releaseBatchLock()
     }
     return true
   }
@@ -441,8 +466,9 @@ export class MysSigninApp extends plugin {
     }
 
     // 在任何 await（含随机延迟）之前原子占锁，避免延迟窗口内双跑
-    if (!tryAcquireAutoSignin()) {
-      logger?.warn(`${SIGNIN_LOG_PREFIX} 自动签到跳过: 签到/刷新任务正在执行中`)
+    // 拿不到批量锁时排队等待（最多 10 分钟），不再直接放弃整次定时任务
+    if (!await acquireBatchLockWaiting()) {
+      logger?.warn(`${SIGNIN_LOG_PREFIX} 自动签到跳过: 等待批量锁超时`)
       return true
     }
 
@@ -469,7 +495,7 @@ export class MysSigninApp extends plugin {
     } catch (err) {
       logger?.error(`${SIGNIN_LOG_PREFIX} 自动签到异常: ${err.message}`)
     } finally {
-      setAutoSigninRunning(false)
+      releaseBatchLock()
     }
     return true
   }

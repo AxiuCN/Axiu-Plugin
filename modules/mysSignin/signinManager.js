@@ -257,39 +257,55 @@ async function registerUser (userId) {
  * @param {string[]} memberIds - 群成员 QQ 号列表
  * @returns {Promise<{ok: boolean, total: number, success: number, skipped: number, failed: Array<string>, message: string}>}
  */
-async function registerGroupMembers (memberIds) {
+async function registerGroupMembers (memberIds, seenGlobal = null) {
   let success = 0
-  let noChange = 0
+  let skipped = 0
+  let noStoken = 0
   const failed = []
 
-  // 去重：同一 QQ 只处理一次
-  const uniqueIds = [...new Set(memberIds.map(String))]
+  // 去重：同一 QQ 只处理一次；传入 seenGlobal 时跨群去重（#注册所有群签到）
+  const localSeen = new Set()
+  const uniqueIds = []
+  for (const id of memberIds.map(String)) {
+    if (localSeen.has(id)) continue
+    localSeen.add(id)
+    if (seenGlobal) {
+      if (seenGlobal.has(id)) continue // 已在别的群处理过
+      seenGlobal.add(id)
+    }
+    uniqueIds.push(id)
+  }
 
   for (const userId of uniqueIds) {
+    // 没有绑定 stoken 的成员直接跳过：不发请求、不计失败、不占用随机延迟。
+    // 之前一律调 registerUser（ok:false）+ randomDelay，千人群会白等半小时并把所有人计成失败。
+    const stokenData = await stokenStore.getUserStoken(userId)
+    if (!stokenData || Object.keys(stokenData).length === 0) {
+      noStoken++
+      continue
+    }
+
     // 增量注册：已有配置的成员会更新 cookie / 补新增账号，无需跳过
     const result = await registerUser(userId)
     if (result.ok) {
-      if (result.count > 0) {
-        success++
-      } else {
-        // 注册成功但无新增/更新（stoken 与已有配置一致等场景）
-        noChange++
-      }
+      success++
     } else {
       failed.push(String(userId))
     }
-    // 随机间隔避免并发 API 调用
+    // 随机间隔避免并发 API 调用（只有真正发过请求的成员才需要）
     await randomDelay(1000, 3000)
   }
 
+  skipped = noStoken
+
   return {
-    ok: success > 0 || noChange > 0,
+    ok: success > 0,
     total: uniqueIds.length,
     success,
-    skipped: noChange,
+    skipped,
     failed,
     message: `已为 ${success} 个成员注册签到` +
-      (noChange > 0 ? `\n无变更 ${noChange} 人` : '') +
+      (noStoken > 0 ? `\n未绑定 stoken ${noStoken} 人（已跳过）` : '') +
       (failed.length > 0 ? `\n失败 ${failed.length} 人` : '')
   }
 }
@@ -314,6 +330,8 @@ async function registerAllGroups () {
 
   logger?.info(`${SIGNIN_LOG_PREFIX} 开始全群注册: ${groupIds.length} 个群`)
   const groups = []
+  // 跨群去重：同一个人常在多个群，逐群处理会重复换票（每个 QQ 只注册一次）
+  const seenGlobal = new Set()
 
   for (const groupId of groupIds) {
     let memberIds = []
@@ -327,7 +345,7 @@ async function registerAllGroups () {
       continue
     }
 
-    const result = await registerGroupMembers(memberIds)
+    const result = await registerGroupMembers(memberIds, seenGlobal)
     groups.push({
       groupId: String(groupId),
       total: result.total,
@@ -971,23 +989,58 @@ function buildRefreshReport (result) {
   return { header: headerLines.join('\n'), failedUsers }
 }
 
-// ==================== 自动签到锁 ====================
-
-let _autoSigninRunning = false
-
-function isAutoSigninRunning () { return _autoSigninRunning }
-function setAutoSigninRunning (v) { _autoSigninRunning = v }
+// ==================== 并发锁 ====================
 
 /**
- * 原子获取批量任务互斥锁（检查+设置无 await 间隔，避免并发任务双跑）
- * 调用前不得有任何 await —— 先占锁再执行后续异步流程
- * @returns {boolean} 是否成功获取锁
+ * 批量任务锁与单用户锁分开的原因：
+ *
+ * 以前只有一把全局布尔，定时自动签到与**任何**用户命令互斥。只要锁被占着
+ * （例如某个群管跑一次 `#注册本群签到`，千人群要半小时），当天的自动签到就只打一条
+ * warn 直接返回，整天不再执行。现在：
+ * - 批量任务（定时签到 / 全部签到 / 全群注册 / 定时刷新）共用**批量锁**，互相排队；
+ * - 单用户命令（#签到 / #注册自动签到 / #刷新自动签到 / #删除…）按 QQ 各持一把锁，
+ *   不同用户互不影响；
+ * - 批量任务在跑时单用户命令让路（提示稍后再试），反过来不成立。
  */
-function tryAcquireAutoSignin () {
-  if (_autoSigninRunning) return false
-  _autoSigninRunning = true
+let _batchRunning = false
+const _userLocks = new Set()
+
+function isBatchRunning () { return _batchRunning }
+
+/** 原子获取批量任务锁（检查+设置之间无 await） */
+function tryAcquireBatchLock () {
+  if (_batchRunning) return false
+  _batchRunning = true
   return true
 }
+
+function releaseBatchLock () { _batchRunning = false }
+
+/**
+ * 批量任务排队等锁：定时任务拿不到锁时等待，而不是整天跳过
+ * @param {number} [waitMs] 最长等待时间
+ * @param {number} [pollMs] 轮询间隔
+ * @returns {Promise<boolean>} 是否拿到锁
+ */
+async function acquireBatchLockWaiting (waitMs = 10 * 60 * 1000, pollMs = 5000) {
+  const deadline = Date.now() + waitMs
+  while (Date.now() < deadline) {
+    if (tryAcquireBatchLock()) return true
+    await new Promise(resolve => setTimeout(resolve, pollMs))
+  }
+  return tryAcquireBatchLock()
+}
+
+/** 单用户锁：同一 QQ 的同一条命令不重入；批量任务在跑时让路 */
+function tryAcquireUserLock (userId) {
+  const key = String(userId)
+  if (_batchRunning) return false
+  if (_userLocks.has(key)) return false
+  _userLocks.add(key)
+  return true
+}
+
+function releaseUserLock (userId) { _userLocks.delete(String(userId)) }
 
 export {
   SIGNIN_LOG_PREFIX,
@@ -1009,7 +1062,10 @@ export {
   formatSummaryReport,
   buildSigninReport,
   buildRefreshReport,
-  isAutoSigninRunning,
-  setAutoSigninRunning,
-  tryAcquireAutoSignin
+  isBatchRunning,
+  tryAcquireBatchLock,
+  releaseBatchLock,
+  acquireBatchLockWaiting,
+  tryAcquireUserLock,
+  releaseUserLock
 }
