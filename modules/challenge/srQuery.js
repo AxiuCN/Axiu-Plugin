@@ -4,6 +4,7 @@
  * 移植自 StarRail-plugin，接入 Axiu-Plugin 过码链路
  */
 
+import { CST_TZ } from '../../components/cst.js'
 import MysSrApi from '../../model/mys/mysSrApi.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
@@ -165,7 +166,7 @@ export function recentPeak (record) {
 
 /** 当前挑战类型：0=末日, 1=虚构, 2=混沌 */
 export function getCurrentChallengeType () {
-  const firstTime = new Date('2024-06-24T04:00:00')
+  const firstTime = new Date('2024-06-24T04:00:00' + CST_TZ)
   const diff = Date.now() - firstTime.getTime()
   if (diff < 0) return 0
   return Math.floor(diff / (1000 * 60 * 60 * 24 * 14)) % 3

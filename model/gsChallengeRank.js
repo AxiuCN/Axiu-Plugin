@@ -15,6 +15,7 @@
  *   3 = 幽境危战·多人 (hard_challenge.mp)
  */
 
+import { cstParts, cstYmdCompact, cstYmdDotted, CST_TZ } from '../components/cst.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -43,10 +44,10 @@ const GS_SEASON_DIR = {
 
 /** 各类型起始日期（用于计算期数） */
 const GS_EPOCH_CONFIG = {
-  0: { start: new Date('2020-07-01T04:00:00'), cycleDays: 15 },  // 深境螺旋 三测 起 ~15天/期
-  1: { start: new Date('2024-07-01T04:00:00'), cycleDays: 30 },  // 幻想真境剧诗 v4.7 起 ~30天/期
-  2: { start: new Date('2025-06-25T04:00:00'), cycleDays: 42 },  // 幽境危战 v5.7 起 ~42天/期
-  3: { start: new Date('2025-06-25T04:00:00'), cycleDays: 42 },  // 幽境危战·多人 同单人
+  0: { start: new Date('2020-07-01T04:00:00' + CST_TZ), cycleDays: 15 },  // 深境螺旋 三测 起 ~15天/期
+  1: { start: new Date('2024-07-01T04:00:00' + CST_TZ), cycleDays: 30 },  // 幻想真境剧诗 v4.7 起 ~30天/期
+  2: { start: new Date('2025-06-25T04:00:00' + CST_TZ), cycleDays: 42 },  // 幽境危战 v5.7 起 ~42天/期
+  3: { start: new Date('2025-06-25T04:00:00' + CST_TZ), cycleDays: 42 },  // 幽境危战·多人 同单人
 }
 
 /** 维度定义 */
@@ -297,7 +298,7 @@ export default class GsChallengeRank {
     const ts = data?.start_time || data?.schedule?.start_time
     if (ts) {
       const d = new Date(ts * 1000)
-      if (!isNaN(d.getTime())) return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
+      if (!isNaN(d.getTime())) return cstYmdCompact(d)
     }
 
     const sdt = data?.schedule?.start_date_time
@@ -314,27 +315,28 @@ export default class GsChallengeRank {
     try {
       const d = new Date(ts * 1000)
       if (isNaN(d.getTime())) return null
+      const cst = cstParts(d) // 期数按东八区算，不跟服务器时区
 
       // 深渊: 开服~4.6（2024-06-15前）半月一期, 4.7起（2024-06-16后）每月一期
       if (challengeType === 0) {
-        if (d < new Date('2024-06-16T04:00:00')) {
+        if (d < new Date('2024-06-16T04:00:00' + CST_TZ)) {
           // Phase 1: 半月一期（1号/16号刷新），2020年10月上半月=第1期
-          const monthDiff = (d.getFullYear() - 2020) * 12 + (d.getMonth() + 1 - 10)
+          const monthDiff = (cst.y - 2020) * 12 + (cst.m - 10)
           if (monthDiff < 0) return 1
-          const half = d.getDate() <= 15 ? 0 : 1
+          const half = cst.d <= 15 ? 0 : 1
           return monthDiff * 2 + half + 1
         } else {
           // Phase 2: 每月一期，16号刷新，第96期=2024.06.16起
-          const monthDiff = (d.getFullYear() - 2024) * 12 + (d.getMonth() + 1 - 6)
+          const monthDiff = (cst.y - 2024) * 12 + (cst.m - 6)
           let period = 96 + monthDiff
-          if (d.getDate() < 16) period-- // 1-15号属于上一周期
+          if (cst.d < 16) period-- // 1-15号属于上一周期
           return Math.max(96, period)
         }
       }
 
       // 剧诗: 每个月一期，按日历月计算
       if (challengeType === 1) {
-        const monthDiff = (d.getFullYear() - 2024) * 12 + (d.getMonth() + 1 - 7) // 2024年7月=第1期
+        const monthDiff = (cst.y - 2024) * 12 + (cst.m - 7) // 2024年7月=第1期
         return Math.max(1, monthDiff + 1)
       }
 
@@ -563,7 +565,7 @@ export default class GsChallengeRank {
           if (!ts) return ''
           const d = new Date(ts * 1000)
           if (isNaN(d.getTime())) return ''
-          return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`
+          return cstYmdDotted(d)
         }
         const bt = fmtTs(data?.start_time || data?.schedule?.start_time)
         const et = fmtTs(data?.end_time || data?.schedule?.end_time)

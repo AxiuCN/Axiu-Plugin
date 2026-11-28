@@ -8,6 +8,7 @@
  *   Axiu:challenge:rank:{groupId}:cfg                 String (JSON 群开关)
  */
 
+import { cstYmdCompact, CST_TZ } from '../components/cst.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,9 +28,9 @@ const NANOKA_DIR = ['末日幻影', '虚构叙事', '混沌回忆', '异相仲�
 
 /** 起始日期 — 42 天/期 */
 const EPOCH_CONFIG = {
-  0: { start: new Date('2024-06-19T04:00:00'), cycleDays: 42 },
-  1: { start: new Date('2024-01-08T04:00:00'), cycleDays: 42 },
-  2: { start: new Date('2023-04-26T04:00:00'), cycleDays: 42 }
+  0: { start: new Date('2024-06-19T04:00:00' + CST_TZ), cycleDays: 42 },
+  1: { start: new Date('2024-01-08T04:00:00' + CST_TZ), cycleDays: 42 },
+  2: { start: new Date('2023-04-26T04:00:00' + CST_TZ), cycleDays: 42 }
 }
 
 const DIMENSIONS = {
@@ -246,7 +247,7 @@ export default class SrChallengeRank {
       return `${year}${String(month).padStart(2, '0')}${String(day).padStart(2, '0')}`
     }
     const now = new Date()
-    return `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
+    return cstYmdCompact(now)
   }
 
   // ==================== 期数 ====================
@@ -259,7 +260,8 @@ export default class SrChallengeRank {
     if (!cfg || !timeData) return null
     try {
       const { year, month, day, hour = 4, minute = 0 } = timeData
-      const apiDate = new Date(year, month - 1, day, hour, minute)
+      // 接口给的是东八区墙上时间；new Date(y,m,d,...) 会按本地时区解析，这里用 UTC+8 构造
+      const apiDate = new Date(Date.UTC(year, month - 1, day, hour - 8, minute))
       const diff = apiDate.getTime() - cfg.start.getTime()
       if (diff < 0) return 1
       return Math.floor(diff / (cfg.cycleDays * 24 * 3600 * 1000)) + 1

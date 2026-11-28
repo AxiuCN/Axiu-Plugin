@@ -5,6 +5,7 @@
  *  - 异步串行队列写入（promise 链），避免 Python 高频输出时同步阻塞事件循环
  */
 
+import { cstYmdDotted, cstDateTime } from './cst.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'url'
@@ -51,9 +52,10 @@ export function writeSigninLog (text) {
   try {
     ensureLogDir()
     cleanOldLogs()
-    const today = new Date().toISOString().slice(0, 10)
+    // 按东八区日期分文件：用 toISOString() 取的是 UTC 日期，UTC 主机上 05:00 的签到会落到前一天
+    const today = cstYmdDotted(undefined, '-')
     const logPath = path.join(LOG_DIR, `signin-${today}.log`)
-    const ts = new Date().toISOString().replace('T', ' ').slice(0, 19)
+    const ts = cstDateTime()
     const line = `[${ts}] ${text}\n`
     _queue = _queue
       .then(() => fs.promises.appendFile(logPath, line, 'utf8'))

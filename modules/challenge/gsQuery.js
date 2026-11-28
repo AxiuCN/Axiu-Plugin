@@ -8,6 +8,7 @@
  * 角色头像资源引用自 miao-plugin。
  */
 
+import { cstMonthLabel, cstDateTime, cstYmdDotted, cstMdHms } from '../../components/cst.js'
 import GenshinMysApi from '../../../genshin/model/mys/mysApi.js'
 import GsChallengeRank from '../../model/gsChallengeRank.js'
 import { render } from '../../components/render.js'
@@ -38,7 +39,7 @@ function fmtMonth (ts) {
   if (!ts) return ''
   const d = new Date(ts * 1000)
   if (isNaN(d.getTime())) return ''
-  return `${d.getMonth() + 1}月`
+  return cstMonthLabel(d)
 }
 
 // ==================== 配置检查 ====================
@@ -195,22 +196,20 @@ const ABYSS_STAT_DEFS = [
 /** 楼层中文数字（深境螺旋第 X 层） */
 const FLOOR_CN = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五']
 
-/** 时间戳(秒) → "YYYY.MM.DD HH:mm:ss"，无效时间返回 '-' */
+/** 时间戳(秒) → "YYYY.MM.DD HH:mm:ss"（东八区），无效时间返回 '-' */
 function fmtDatetime (ts) {
   if (!ts) return '-'
   const d = new Date(ts * 1000)
   if (isNaN(d.getTime())) return '-'
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  return cstDateTime(d)
 }
 
-/** 时间戳(秒) → "YYYY.MM.DD"，无效时间返回 '' */
+/** 时间戳(秒) → "YYYY.MM.DD"（东八区），无效时间返回 '' */
 function fmtDay (ts) {
   if (!ts) return ''
   const d = new Date(ts * 1000)
   if (isNaN(d.getTime())) return ''
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`
+  return cstYmdDotted(d)
 }
 
 /**
@@ -281,20 +280,19 @@ function buildAbyssData (raw, avatars = {}) {
 
   const start = new Date((raw.start_time || 0) * 1000)
   const now = new Date()
-  const pad = (n) => String(n).padStart(2, '0')
 
   return {
     uid: '',
     abyss: {
       period: raw.start_time && raw.end_time ? `${fmtDay(raw.start_time)}-${fmtDay(raw.end_time)}` : '',
-      schedule: start.getTime() ? `${start.getMonth() + 1}月` : '',
+      schedule: start.getTime() ? cstMonthLabel(start) : '',
       total: raw.total_battle_times || 0,
       maxFloor: raw.max_floor || '',
       total_star: raw.total_star || 0,
       reveal,
       stats,
       floors,
-      time: `${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
+      time: cstMdHms(now)
     }
   }
 }
