@@ -1,12 +1,13 @@
 /**
  * 官方版式规则子集（自动生成，勿手改）
  *
- * 生成：node example/extract-official-css.mjs <h5目录> abyss.html abyss-official.css --tw-only --drop-dead --classes=deep-look-back-role data-v-2434f558 data-v-e8bb0a10 data-v-1a84555a data-v-3c8f58c7 data-v-5aa409a4 data-v-a3d93ce2
+ * 生成：node scripts/extract-official-css.mjs <h5目录> abyss.html abyss-official.css --tw-only --drop-dead --classes=deep-look-back-role data-v-2434f558 data-v-e8bb0a10 data-v-1a84555a data-v-3c8f58c7 data-v-5aa409a4 data-v-a3d93ce2
  * 来源：米游社「战绩」H5 编译产物（bundle_a7c0689cb60e71d3c2f7.css / 0_6c6a62822ba5bd531e27.css / 40_0a1ef21db07a24e43e90.css）
  * 作用域：data-v-2434f558, data-v-e8bb0a10, data-v-1a84555a, data-v-3c8f58c7, data-v-5aa409a4, data-v-a3d93ce2
  *
  * 尺寸口径：官方 375 设计稿，值写的是 calc(N * var(--gpx))；
- * 画布 750 = 375 × 2，故 --gpx 设为 2px。官方直接写 vw 的地方已换算成 px。
+ * 画布 750 = 375 × 2，故 --gpx 设为 2px。官方直接写 vw 的地方已换算成 px，
+ * 官方写死 px 的长度（边框 / 圆角 / 阴影等）同样已按 ×2 放大。
  * 字体口径：官方写的 PingFang / 微软雅黑 / HYWenHei 一律改写成 Number + YS（数字 tttgbnumber、中文 HYWH-65W）。
  */
 
@@ -56,7 +57,7 @@
 
 .deep-look-back-role{width:48px;-webkit-box-sizing:border-box;box-sizing:border-box}
 .deep-look-back-role:not(:first-child){margin-left:16px}
-.deep-look-back-role>div{width:48px;height:48px;-webkit-box-sizing:border-box;box-sizing:border-box;border:1px solid #4e6173;border-radius:100%;overflow:hidden}
+.deep-look-back-role>div{width:48px;height:48px;-webkit-box-sizing:border-box;box-sizing:border-box;border:2px solid #4e6173;border-radius:100%;overflow:hidden}
 .deep-look-back-role>div>img{display:block;width:44px;height:44px}
 .deep-look-back-role>p{margin-top:4px;color:rgba(255, 255, 255, 0.65);color:var(--light-text-white-3, rgba(255, 255, 255, 0.65));text-align:center;font-family:Number, YS, sans-serif;font-size:20px;font-style:normal;font-weight:400;line-height:24px;height:24px}
 .look-back[data-v-e8bb0a10]{padding-top:32px;width:100%;-webkit-box-sizing:border-box;box-sizing:border-box;overflow:hidden;border-radius:16px;background-size:100% auto;background-position:center top;background-repeat:no-repeat;position:relative}
@@ -65,7 +66,7 @@
 .look-back--header.fromPage[data-v-e8bb0a10]{color:#d3bc8e}
 .look-back--content-info[data-v-e8bb0a10]{display:-webkit-box;display:-ms-flexbox;display:flex;width:630px;-webkit-box-sizing:border-box;box-sizing:border-box;margin:32px auto 0}
 .look-back--content-info>div[data-v-e8bb0a10]{width:100%}
-.look-back--content-info .info-bg[data-v-e8bb0a10]{border-radius:8px;border:1px solid rgba(255,255,255,.05);background:rgba(71,71,117,.5)}
+.look-back--content-info .info-bg[data-v-e8bb0a10]{border-radius:8px;border:2px solid rgba(255,255,255,.05);background:rgba(71,71,117,.5)}
 .look-back--content-info .info-item[data-v-e8bb0a10]{width:100%;display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center;-webkit-box-pack:justify;-ms-flex-pack:justify;justify-content:space-between;padding:0 16px;-webkit-box-sizing:border-box;box-sizing:border-box;height:44px;-ms-flex-wrap:wrap;flex-wrap:wrap}
 .look-back--content-info .info-item.no-vertical-center[data-v-e8bb0a10]{-webkit-box-align:start;-ms-flex-align:start;align-items:flex-start}
 .look-back--content-info .info-item.reveal-rank-list-info-item[data-v-e8bb0a10]{height:140px;padding:12px 16px}
@@ -79,13 +80,13 @@
 .look-back--content-info .right-box[data-v-e8bb0a10]{width:342px;height:296px;margin-left:16px;-ms-flex-negative:0;flex-shrink:0;-webkit-box-sizing:border-box;box-sizing:border-box;padding:16px 16px 16px 8px}
 .look-back--content-info .right-box>li[data-v-e8bb0a10]{height:40px;display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-pack:start;-ms-flex-pack:start;justify-content:flex-start;-webkit-box-align:center;-ms-flex-align:center;align-items:center}
 .look-back--content-info .right-box>li[data-v-e8bb0a10]:not(:first-child){margin-top:16px}
-.look-back--content-info .right-box>li>img[data-v-e8bb0a10]{display:block;width:44px;height:44px;-ms-flex-negative:0;flex-shrink:0;-webkit-transform:translateY(-10px);-ms-transform:translateY(-10px);transform:translateY(-10px);margin-right:1px}
+.look-back--content-info .right-box>li>img[data-v-e8bb0a10]{display:block;width:44px;height:44px;-ms-flex-negative:0;flex-shrink:0;-webkit-transform:translateY(-10px);-ms-transform:translateY(-10px);transform:translateY(-10px);margin-right:2px}
 .look-back--content-info .right-box>li>p[data-v-e8bb0a10]{-ms-flex-negative:0;flex-shrink:0;height:40px;line-height:40px;color:rgba(255, 255, 255, 0.9);color:var(--light-text-white-2, rgba(255, 255, 255, 0.9));font-family:Number, YS, sans-serif;font-size:20px;font-style:normal;font-weight:400}
 .look-back--content-info .right-box>li>span[data-v-e8bb0a10]{display:block;-webkit-box-flex:1;-ms-flex-positive:1;flex-grow:1;color:rgba(255, 255, 255, 0.9);color:var(--light-text-white-2, rgba(255, 255, 255, 0.9));text-align:right;font-family:Number, YS, sans-serif;font-size:20px;font-style:normal;line-height:40px;height:40px}
 .card[data-v-5aa409a4]{border-radius:8px;overflow:hidden;background:#e9e5dc;position:relative}
 .card .icon[data-v-5aa409a4]{position:relative;z-index:1;display:block;width:100%;height:96px;overflow:hidden;background:center no-repeat;background-size:100% 100%;-o-object-fit:cover;object-fit:cover;border-radius:8px 8px 0 0}
 .card .desc[data-v-5aa409a4]{z-index:2;font-size:20px;font-family:Number, YS, sans-serif;font-weight:500;color:#1e1f20;line-height:24px;text-align:center;height:24px;background-color:#e9e5dc;border-radius:0 0 8px 8px}
-.card .fill[data-v-5aa409a4]{position:absolute;bottom:22px;right:-0.5px;width:24px;height:24px;z-index:2}
+.card .fill[data-v-5aa409a4]{position:absolute;bottom:22px;right:-1px;width:24px;height:24px;z-index:2}
 .layout[data-v-3c8f58c7]{width:100%}
 .roles[data-v-3c8f58c7]{width:100%;display:-webkit-box;display:-ms-flexbox;display:flex;-ms-flex-wrap:wrap;flex-wrap:wrap;position:relative;padding:16px 0 16px 16px;border-radius:8px;background:rgba(255,255,255,.1)}
 .roles .split-text[data-v-3c8f58c7]{position:absolute;font-size:24px;font-family:Number, YS, sans-serif;font-weight:400;color:rgba(255,255,255,.65);line-height:28px;right:24px;top:50%;-webkit-transform:translateY(-50%);-ms-transform:translateY(-50%);transform:translateY(-50%)}
@@ -105,7 +106,7 @@
 .deep-floor-item .floor-header .title[data-v-1a84555a]{font-size:32px;font-family:Number, YS, sans-serif;font-weight:500;color:#fff;line-height:32px;margin-left:8px}
 .deep-floor-item .floor-header .star[data-v-1a84555a]{display:-webkit-box;display:-ms-flexbox;display:flex;-webkit-box-align:center;-ms-flex-align:center;align-items:center}
 .deep-floor-item .floor-header .star img[data-v-1a84555a]{width:48px}
-.deep-floor-item .floor-header .star .text[data-v-1a84555a]{padding-left:8px;font-family:Number, YS, sans-serif;font-size:28px;font-style:normal;font-weight:400;color:#fff;line-height:28px;-webkit-transform:translateY(1px);-ms-transform:translateY(1px);transform:translateY(1px)}
+.deep-floor-item .floor-header .star .text[data-v-1a84555a]{padding-left:8px;font-family:Number, YS, sans-serif;font-size:28px;font-style:normal;font-weight:400;color:#fff;line-height:28px;-webkit-transform:translateY(2px);-ms-transform:translateY(2px);transform:translateY(2px)}
 .deep-floor-item .room-list[data-v-1a84555a]{padding:0 26px}
 .deep-floor-item .room-list .room[data-v-1a84555a]{padding:0 0 24px 0;background-image:url(images/ys_floor_room_bg@2x.562bd750.png);background-size:100% 100%}
 .deep-floor-item .room-list .room .divider[data-v-1a84555a]{display:block;width:616px;height:auto;margin:16px auto 24px}

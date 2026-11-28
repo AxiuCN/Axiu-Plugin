@@ -118,11 +118,13 @@ body {
   align-items: center;
   justify-content: space-between;
   width: 690px;
-  height: 59px;
+  height: 62px;
   margin: 18px auto 0;
   padding: 0 30px;
   box-sizing: border-box;
-  background-image: url("./images/best_vi_bg.fcc16d87.png");
+  /* 与「赋光之人」标题条同一张素材（detail_best_bg 690×62），不要换回 best_vi_bg：
+     那张是 626×150 的竖版图，铺进 690×62 会被纵向压到 40%，纹理和两端装饰都不对 */
+  background-image: url("./images/detail_best_bg.89877db7.png");
   background-size: 100% 100%;
   background-repeat: no-repeat;
   background-position: center center;
@@ -140,9 +142,11 @@ body {
 }
 
 .best-medal {
-  width: 64px;
-  height: 64px;
-  margin-right: 8px;
+  /* 原件 61×61，官方页面把它显示成约 73px（实测可见图形 60px @750），
+     这里按实测值走；徽章会略微溢出布条上下边，与官方一致 */
+  width: 73px;
+  height: 73px;
+  margin-right: 14px;
 }
 
 .best-time {
@@ -154,6 +158,22 @@ body {
 /* 条与第一张卡之间留出官方截图同款间距（924 图 432→477 ≈ 36） */
 .best-bar + .boss {
   margin-top: 36px;
+}
+
+/* ===== 收尾分割线（官方在最后一张卡之后画一条，卡与卡之间没有） =====
+   官方实测（924 图折算到 750）：卡底→线 46、线→赋光条顶 80；
+   线在 12px 盒子的垂直中心，故上下 margin 各减 6 */
+.tail-divider {
+  height: 12px;
+  margin: 40px 30px 74px;
+  background: url("./images/share-divider.png") no-repeat center center;
+  background-size: 100% 100%;
+  opacity: 0.85;
+}
+
+/* 分割线已自带下间距，第一个赋光区块不再叠一层 */
+.tail-divider + .plus-block {
+  margin-top: 0;
 }
 
 /* ===== 官方卡片的容器定位（盒模型交给官方 class） ===== */

@@ -123,6 +123,11 @@
   </section>
   {{/each}}
 
+  <!-- ===== 收尾分割线（官方只在最后一张卡之后画一条，卡与卡之间没有） ===== -->
+  {{if hard.bosses && hard.bosses.length}}
+  <div class="tail-divider"></div>
+  {{/if}}
+
   <!-- ===== 赋光之人（官方 Plus 结构） ===== -->
   {{if hard.plus && hard.plus.length}}
   <div class="plus-block" data-v-205cb0c1>

@@ -2,14 +2,14 @@
  * 从米游社「战绩」H5 的编译 CSS 里抽取某个页面用到的规则子集。
  *
  * 用法：
- *   node example/extract-official-css.mjs <h5目录> <页面 html 路径> <输出 css 路径> [选项] [额外作用域...]
+ *   node scripts/extract-official-css.mjs <h5目录> <页面 html 路径> <输出 css 路径> [选项] [额外作用域...]
  *
  * 例（幽境危战）：
- *   node example/extract-official-css.mjs .dsh/h5 \
+ *   node scripts/extract-official-css.mjs .dsh/h5 \
  *     resources/challenge/GS/hard.html resources/challenge/GS/hard-official.css 1335dd8d 205cb0c1
  *
  * 例（深境螺旋，页面 class 里 .item/.card 这类通用名太多，只能按作用域收）：
- *   node example/extract-official-css.mjs .dsh/h5 \
+ *   node scripts/extract-official-css.mjs .dsh/h5 \
  *     resources/challenge/GS/abyss.html resources/challenge/GS/abyss-official.css \
  *     --tw-only --classes=deep-look-back-role 2434f558 e8bb0a10 1a84555a 3c8f58c7 5aa409a4 a3d93ce2
  *
@@ -23,6 +23,9 @@
  * - 排除 PC 版式作用域（0f16c268 / 3afa13e2 / 306522d0），否则会引用未镜像的 pc_* 图
  * - 官方尺寸是 calc(N * var(--gpx))，375 设计稿；本插件画布 750，用 --gpx: 2px 统一放大
  * - 官方少数直接写 vw 的，按 1vw = 7.5px（750 画布）换算成 px
+ * - 官方写死 px 的长度（边框、圆角、阴影、letter-spacing）同样按 ×2 放大——
+ *   漏了这一步，内容区会比「按 vw 放大的子元素」少几像素，典型症状是
+ *   剧诗角色卡底边露出稀有度底图（1px 边框未放大 → 内容区 158 ≠ 立绘 126 + 等级条 30）
  * - 字体统一成 HYWenHei / ysfont（均指向原神官方字体），官方写的 PingFang、微软雅黑一律改写
  *
  * 产物不要手改：官方改版后重跑本脚本即可。
@@ -32,7 +35,7 @@ import path from 'node:path'
 
 const [h5Dir, htmlPath, outPath, ...rest] = process.argv.slice(2)
 if (!h5Dir || !htmlPath || !outPath) {
-  console.error('用法: node example/extract-official-css.mjs <h5目录> <页面html> <输出css> [--tw-only] [--classes=a,b] [data-v 后缀...]')
+  console.error('用法: node scripts/extract-official-css.mjs <h5目录> <页面html> <输出css> [--tw-only] [--classes=a,b] [data-v 后缀...]')
   process.exit(1)
 }
 
@@ -108,7 +111,14 @@ const patterns = [...classes].map((t) => new RegExp('\\.' + cssEscape(t).replace
  *  字体：官方写的 PingFang / 微软雅黑 / HYWenHei 一律改写成 Number + YS 一条链——
  *  数字落到 tttgbnumber（游戏数字体），中文落到 HYWH-65W，浏览器逐字回落即可 */
 const unifyFont = (body) => body.replace(/font-family:([^;}]+)/g, () => 'font-family:Number, YS, sans-serif')
-const fixBody = (body) => unifyFont(body).replace(/(-?[\d.]+)vw/g, (_, n) => `${Math.round(parseFloat(n) * 7.5 * 100) / 100}px`)
+/** 官方写死的 px 长度（边框 / 圆角 / 阴影 / letter-spacing）按 750 画布 ×2。
+ *  **必须在 vw→px 之前执行**：vw 换算出来的 px 已经是对的值，再乘一次就翻倍了。 */
+const scaleLiteralPx = (body) => body.replace(/(-?[\d.]+)px/g, (_, n) => {
+  const v = Math.round(parseFloat(n) * 2 * 100) / 100
+  return `${v}px`
+})
+const fixBody = (body) => unifyFont(scaleLiteralPx(body))
+  .replace(/(-?[\d.]+)vw/g, (_, n) => `${Math.round(parseFloat(n) * 7.5 * 100) / 100}px`)
 
 const collected = []
 const seen = new Set()
@@ -136,12 +146,13 @@ for (const fn of CSS_FILES) {
 const header = `/**
  * 官方版式规则子集（自动生成，勿手改）
  *
- * 生成：node example/extract-official-css.mjs <h5目录> ${path.basename(htmlPath)} ${path.basename(outPath)} ${[...flags, ...scopes].join(' ')}
+ * 生成：node scripts/extract-official-css.mjs <h5目录> ${path.basename(htmlPath)} ${path.basename(outPath)} ${[...flags, ...scopes].join(' ')}
  * 来源：米游社「战绩」H5 编译产物（${CSS_FILES.join(' / ')}）
  * 作用域：${scopes.join(', ') || '（无）'}
  *
  * 尺寸口径：官方 375 设计稿，值写的是 calc(N * var(--gpx))；
- * 画布 750 = 375 × 2，故 --gpx 设为 2px。官方直接写 vw 的地方已换算成 px。
+ * 画布 750 = 375 × 2，故 --gpx 设为 2px。官方直接写 vw 的地方已换算成 px，
+ * 官方写死 px 的长度（边框 / 圆角 / 阴影等）同样已按 ×2 放大。
  * 字体口径：官方写的 PingFang / 微软雅黑 / HYWenHei 一律改写成 Number + YS（数字 tttgbnumber、中文 HYWH-65W）。
  */
 
