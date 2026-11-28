@@ -99,6 +99,15 @@ const DISPLAY_ONLY_FIELDS = {
   3: []
 }
 
+/** 与 DISPLAY_ONLY_FIELDS 对应的 `extra` 键：累计类字段同样按最新观测刷新。
+ *  其余 extra 字段（层数/星数/用时等）属于名次那次观测的一部分，旧成绩更优时不能跟着变。 */
+const DISPLAY_ONLY_EXTRA = {
+  0: ['battle_num'],
+  1: ['borrow_num'],
+  2: [],
+  3: []
+}
+
 /**
  * 名次键每级的取值上界
  *
@@ -134,6 +143,15 @@ function pickDisplayFields (scores, challengeType) {
   const out = {}
   for (const key of DISPLAY_ONLY_FIELDS[challengeType] || []) {
     if (scores?.[key] != null) out[key] = scores[key]
+  }
+  return out
+}
+
+/** 从本次观测的 extra 里挑出「累计类、按最新刷新」的字段 */
+function pickDisplayExtra (extra, challengeType) {
+  const out = {}
+  for (const key of DISPLAY_ONLY_EXTRA[challengeType] || []) {
+    if (extra?.[key] != null) out[key] = extra[key]
   }
   return out
 }
@@ -484,10 +502,17 @@ export default class GsChallengeRank {
         const ft = Number.isFinite(prevSlot?.firstTime) ? Number(prevSlot.firstTime) : Date.now()
         // 名次键取本期最优（编码单调 ⇒ 比编码等价于比元组）；不进名次的展示字段取最后一次观测
         const prevScores = prevSlot?.scores
-        const best = (!prevScores || rankKeyScore(scores, challengeType) > rankKeyScore(prevScores, challengeType))
+        const better = !prevScores || rankKeyScore(scores, challengeType) > rankKeyScore(prevScores, challengeType)
+        const best = better
           ? scores
           : { ...prevScores, ...pickDisplayFields(scores, challengeType) }
-        info[challengeType][slotKey] = { scores: best, extra, firstTime: ft, startTs, time: Date.now() }
+        // 名次键与「层数/星数/用时」这些展示值必须来自同一次观测：
+        // 旧成绩更优时 extra 也保留旧值，只把累计类字段（战斗次数/借出）按最新刷新。
+        // 否则会出现「名次还是 12-3、行里却显示 11-3」这种自相矛盾的行。
+        const bestExtra = better
+          ? extra
+          : { ...(prevSlot?.extra && typeof prevSlot.extra === 'object' ? prevSlot.extra : extra), ...pickDisplayExtra(extra, challengeType) }
+        info[challengeType][slotKey] = { scores: best, extra: bestExtra, firstTime: ft, startTs, time: Date.now() }
         try {
           await redis.setEx(uidKey(uid), 90 * 24 * 3600, JSON.stringify(info))
         } catch (err) {

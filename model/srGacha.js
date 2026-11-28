@@ -107,7 +107,7 @@ export class StarRailGachaService {
 
       // 池级保护：该池已有导入的真实完整数据 → 只在其后（时间更新方向）追加新记录，不覆盖原数据
       if (genuine) {
-        const { records, added: addedInPool } = appendNewRecordsToGenuinePool({
+        const { records, added: addedInPool, order } = appendNewRecordsToGenuinePool({
           prevRecords: prevPool,
           fiveStars,
           pity,
@@ -125,7 +125,8 @@ export class StarRailGachaService {
           added: addedInPool,
           total: countFiveStarRecords(records),
           totalDraws,
-          pity: pity != null ? pity : currentPity(records)
+          // 合并后保持原文件方向，垫抽必须按同一方向数
+          pity: pity != null ? pity : currentPity(records, order)
         })
 
         if (this.poolDelayMs > 0 && index < typeEntries.length - 1) {
@@ -155,7 +156,8 @@ export class StarRailGachaService {
         added: addedInPool,
         total: fiveStars.length,
         totalDraws,
-        pity: pity != null ? pity : currentPity(records)
+        // buildMiaoPoolRecords 产出的就是「新在前」
+        pity: pity != null ? pity : currentPity(records, 'newest')
       })
 
       if (this.poolDelayMs > 0 && index < typeEntries.length - 1) {
@@ -755,12 +757,18 @@ export function buildMiaoPoolRecords ({ fiveStars = [], pity, totalDraws, uid, t
   return output
 }
 
-/** 未提供 pity 时，从最后一条占位/记录推断当前垫抽 */
-function currentPity (records) {
+/** 未提供 pity 时，从最新一端往前数到第一个五星，得到当前垫抽
+ *  @param {Array} records 记录数组
+ *  @param {'newest'|'oldest'} [order] 数组的新旧方向（默认新在前，与 genshin 写入一致）。
+ *    规范记录是「新在前」，此时要从下标 0 往后数；只有旧版本遗留的「旧在前」文件才从末尾数。
+ *    以前固定从末尾数，在「新在前」的文件上算出来的是「最早那个五星之前的抽数」。
+ */
+export function currentPity (records, order = 'newest') {
   if (!Array.isArray(records) || !records.length) return 0
+  const n = records.length
   let pity = 0
-  for (let i = records.length - 1; i >= 0; i--) {
-    const r = records[i]
+  for (let k = 0; k < n; k++) {
+    const r = records[order === 'oldest' ? n - 1 - k : k]
     if (r?.rank_type === '5') break
     pity++
   }

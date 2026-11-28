@@ -118,6 +118,66 @@ function readBbsToolsTemplateRaw () {
 }
 
 /**
+ * MihoyoBBSTools 模板里由锅巴面板管理的键，以及文件里没有该键时的参考默认值
+ *
+ * 写入时按「表单值 → 文件当前值 → 参考默认值」取值：面板没提交的键沿用文件现值
+ * （配置写入口径第 4 条），不会再把用户手开/手填的内容抹掉。
+ */
+const BBS_TEMPLATE_FIELDS = [
+  // BBS
+  ['mihoyobbs.enable', true],
+  ['mihoyobbs.checkin', true],
+  ['mihoyobbs.read', false],
+  ['mihoyobbs.like', false],
+  ['mihoyobbs.cancel_like', false],
+  ['mihoyobbs.share', false],
+  // 国服
+  ['games.cn.enable', true],
+  ['games.cn.retries', 3],
+  ['games.cn.genshin.checkin', true],
+  ['games.cn.honkai_sr.checkin', true],
+  ['games.cn.zzz.checkin', true],
+  ['games.cn.honkai3rd.checkin', false],
+  ['games.cn.honkai2.checkin', false],
+  ['games.cn.tears_of_themis.checkin', false],
+  // 国际服
+  ['games.os.enable', false],
+  ['games.os.cookie', ''],
+  ['games.os.genshin.checkin', false],
+  ['games.os.honkai_sr.checkin', false],
+  ['games.os.zzz.checkin', false],
+  // 云游戏
+  ['cloud_games.cn.enable', false],
+  ['cloud_games.cn.genshin.enable', false],
+  ['cloud_games.cn.zzz.enable', false],
+  ['cloud_games.os.enable', false],
+  ['cloud_games.os.genshin.enable', false],
+  // 网页活动
+  ['web_activity.enable', false]
+]
+
+/** 按点分路径取嵌套值（中途不是对象时返回 undefined） */
+function getByPath (obj, dotted) {
+  let cur = obj
+  for (const key of dotted.split('.')) {
+    if (cur == null || typeof cur !== 'object') return undefined
+    cur = cur[key]
+  }
+  return cur
+}
+
+/** 按点分路径写嵌套值，缺哪层就建哪层（模板缺节时不再 TypeError） */
+function setByPath (obj, dotted, value) {
+  const keys = dotted.split('.')
+  let cur = obj
+  for (const key of keys.slice(0, -1)) {
+    if (cur[key] == null || typeof cur[key] !== 'object') cur[key] = {}
+    cur = cur[key]
+  }
+  cur[keys[keys.length - 1]] = value
+}
+
+/**
  * 按 defSet 模板渲染出运行时配置文本
  *
  * 值一律经 `yamlValue()`：字符串加引号并转义，所以以 `*` 开头的 cron（`*\/30 * * * * ?`）不会被
@@ -317,55 +377,19 @@ export function supportGuoba () {
 
           // ---------- MihoyoBBSTools 模板配置：直接读写 YAML ----------
           const bbsTemplate = readBbsToolsTemplateRaw()
-          if (!bbsTemplate.mihoyobbs) bbsTemplate.mihoyobbs = {}
-          if (!bbsTemplate.games) bbsTemplate.games = { cn: {}, os: {} }
-          if (!bbsTemplate.games.cn) bbsTemplate.games.cn = {}
-          if (!bbsTemplate.games.os) bbsTemplate.games.os = {}
-          if (!bbsTemplate.cloud_games) bbsTemplate.cloud_games = { cn: {}, os: {} }
-          if (!bbsTemplate.cloud_games.cn) bbsTemplate.cloud_games.cn = { genshin: {}, zzz: {} }
-          if (!bbsTemplate.cloud_games.os) bbsTemplate.cloud_games.os = { genshin: {} }
-
-          // BBS
-          bbsTemplate.mihoyobbs.enable = data['mihoyobbs.enable'] ?? true
-          bbsTemplate.mihoyobbs.checkin = data['mihoyobbs.checkin'] ?? true
-          bbsTemplate.mihoyobbs.read = data['mihoyobbs.read'] ?? false
-          bbsTemplate.mihoyobbs.like = data['mihoyobbs.like'] ?? false
-          bbsTemplate.mihoyobbs.cancel_like = data['mihoyobbs.cancel_like'] ?? false
-          bbsTemplate.mihoyobbs.share = data['mihoyobbs.share'] ?? false
-
-          // CN games
-          bbsTemplate.games.cn.enable = data['games.cn.enable'] ?? true
-          bbsTemplate.games.cn.retries = data['games.cn.retries'] ?? 3
-          bbsTemplate.games.cn.genshin.checkin = data['games.cn.genshin.checkin'] ?? true
-          bbsTemplate.games.cn.honkai_sr.checkin = data['games.cn.honkai_sr.checkin'] ?? true
-          bbsTemplate.games.cn.zzz.checkin = data['games.cn.zzz.checkin'] ?? true
-          bbsTemplate.games.cn.honkai3rd.checkin = data['games.cn.honkai3rd.checkin'] ?? false
-          bbsTemplate.games.cn.honkai2.checkin = data['games.cn.honkai2.checkin'] ?? false
-          bbsTemplate.games.cn.tears_of_themis.checkin = data['games.cn.tears_of_themis.checkin'] ?? false
-
-          // OS games
-          bbsTemplate.games.os.enable = data['games.os.enable'] ?? false
-          bbsTemplate.games.os.cookie = data['games.os.cookie'] ?? ''
-          bbsTemplate.games.os.genshin.checkin = data['games.os.genshin.checkin'] ?? false
-          bbsTemplate.games.os.honkai_sr.checkin = data['games.os.honkai_sr.checkin'] ?? false
-          bbsTemplate.games.os.zzz.checkin = data['games.os.zzz.checkin'] ?? false
-
-          // Cloud
-          bbsTemplate.cloud_games.cn.enable = data['cloud_games.cn.enable'] ?? false
-          bbsTemplate.cloud_games.cn.genshin.enable = data['cloud_games.cn.genshin.enable'] ?? false
-          bbsTemplate.cloud_games.cn.zzz.enable = data['cloud_games.cn.zzz.enable'] ?? false
-          bbsTemplate.cloud_games.os.enable = data['cloud_games.os.enable'] ?? false
-          bbsTemplate.cloud_games.os.genshin.enable = data['cloud_games.os.genshin.enable'] ?? false
-
-          // Web
-          bbsTemplate.web_activity.enable = data['web_activity.enable'] ?? false
+          // 逐键取值：表单值 → 文件当前值 → 参考默认值。
+          // 用 setByPath 逐层建对象，模板缺 genshin / web_activity 等节时不会再 TypeError。
+          for (const [key, fallback] of BBS_TEMPLATE_FIELDS) {
+            const current = getByPath(bbsTemplate, key)
+            setByPath(bbsTemplate, key, data[key] ?? current ?? fallback)
+          }
 
           const bbsText = YAML.stringify(bbsTemplate)
 
           // ---------- 全部验证通过后才落盘 ----------
           writeConfigAtomic(CONFIG_PATH(), text)
           if (groupText !== null) writeConfigAtomic(GROUP_CONFIG_PATH(), groupText)
-          fs.writeFileSync(BBS_TOOLS_TEMPLATE_PATH(), bbsText, 'utf8')
+          writeConfigAtomic(BBS_TOOLS_TEMPLATE_PATH(), bbsText)
 
           // 清除 gsCfg 缓存
           delete gsCfg.config.config
