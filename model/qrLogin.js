@@ -21,22 +21,25 @@ export default class QrLogin {
 
   /** 创建 QR 登录请求，返回 {url, ticket} */
   async qrCodeLogin () {
-    // 防重复触发（5分钟）
+    // 防重复触发（5分钟）：**先原子占键再请求二维码**。
+    // 老写法是「读 Redis → 请求二维码 → 写 Redis」，连发两次都能通过读检查。
     const redisKey = `Axiu-Plugin:qrLogin:${this.e.user_id}`
-    const redisData = await redis.get(redisKey)
-    if (redisData) {
+    const acquired = await redis.set(redisKey, JSON.stringify({ GetQrCode: 1 }), { EX: 300, NX: true })
+    if (acquired !== 'OK') {
       this.e.reply([segment.at(this.e.user_id), '前置二维码未扫描，请勿重复触发指令'])
       return false
     }
 
     const res = await this.user.getData('qrCodeLogin', { device: this.device }, false)
     if (!res?.data?.url) {
+      await redis.del(redisKey)
       this.e.reply('获取二维码失败，请稍后再试')
       return false
     }
 
     res.data.ticket = res?.data?.ticket || res?.data?.url?.split('ticket=')[1]
     if (!res.data.ticket) {
+      await redis.del(redisKey)
       this.e.reply('二维码数据异常，未找到ticket')
       return false
     }
@@ -52,56 +55,57 @@ export default class QrLogin {
     if (!ticket) return false
 
     const redisKey = `Axiu-Plugin:qrLogin:${this.e.user_id}`
-    // 设置5分钟缓存，防重复触发
-    await redis.set(redisKey, JSON.stringify({ GetQrCode: 1 }), { EX: 300 })
+    // 占位键由 qrCodeLogin() 的 SET NX 取得，这里只负责退出时释放
+    try {
+      let res
+      let redisData = { GetQrCode: 1 }
 
-    let res
-    let redisData = { GetQrCode: 1 }
+      for (let n = 1; n < 60; n++) {
+        await sleepAsync(5000)
+        res = await this.user.getData('qrCodeQuery', { device: this.device, ticket }, false)
 
-    for (let n = 1; n < 60; n++) {
-      await sleepAsync(5000)
-      res = await this.user.getData('qrCodeQuery', { device: this.device, ticket }, false)
+        if (res?.retcode && res.retcode !== 0) {
+          await this.e.reply(res?.message || '二维码已过期', true)
+          return false
+        }
 
-      if (res?.retcode && res.retcode !== 0) {
-        await redis.del(redisKey)
-        await this.e.reply(res?.message || '二维码已过期', true)
+        const status = res?.data?.status || res?.data?.stat
+        if (status === 'Scanned' && redisData.GetQrCode === 1) {
+          // 【安全】不记录完整响应：虽无 token 但 user_info 含手机号/实名信息
+          logger.mark(`[Axiu-Plugin] QR status=Scanned user=${this.e?.user_id}`)
+          // 撤回二维码图片
+          if (qrMsgId) {
+            try {
+              this.e.group?.recallMsg?.(qrMsgId) || this.e.friend?.recallMsg?.(qrMsgId)
+            } catch {}
+          }
+          await this.e.reply('二维码已扫描，请确认登录', true)
+          redisData.GetQrCode++
+        }
+        if (status === 'Confirmed') {
+          // 【安全】不记录完整响应：tokens[] 包含明文 stoken，泄露即账号接管
+          logger.mark(`[Axiu-Plugin] QR status=Confirmed user=${this.e?.user_id}`)
+          break
+        }
+      }
+
+      if ((res?.data?.status || res?.data?.stat) !== 'Confirmed') {
+        await this.e.reply('验证超时', true)
         return false
       }
 
-      const status = res?.data?.status || res?.data?.stat
-      if (status === 'Scanned' && redisData.GetQrCode === 1) {
-        // 【安全】不记录完整响应：虽无 token 但 user_info 含手机号/实名信息
-        logger.mark(`[Axiu-Plugin] QR status=Scanned user=${this.e?.user_id}`)
-        // 撤回二维码图片
-        if (qrMsgId) {
-          try {
-            this.e.group?.recallMsg?.(qrMsgId) || this.e.friend?.recallMsg?.(qrMsgId)
-          } catch {}
-        }
-        await this.e.reply('二维码已扫描，请确认登录', true)
-        redisData.GetQrCode++
+      const result = await this._buildLoginResult(res)
+      if (result.error) {
+        await this.e.reply(result.error, true)
+        return false
       }
-      if (status === 'Confirmed') {
-        // 【安全】不记录完整响应：tokens[] 包含明文 stoken，泄露即账号接管
-        logger.mark(`[Axiu-Plugin] QR status=Confirmed user=${this.e?.user_id}`)
-        break
-      }
+
+      return { cookie: result.cookie, stoken: result.stoken }
+    } finally {
+      // 轮询中途抛异常（如接口返回非 JSON）也要释放占位，
+      // 否则用户 5 分钟内都会被判「前置二维码未扫描」
+      await redis.del(redisKey)
     }
-
-    await redis.del(redisKey)
-
-    if ((res?.data?.status || res?.data?.stat) !== 'Confirmed') {
-      await this.e.reply('验证超时', true)
-      return false
-    }
-
-    const result = await this._buildLoginResult(res)
-    if (result.error) {
-      await this.e.reply(result.error, true)
-      return false
-    }
-
-    return { cookie: result.cookie, stoken: result.stoken }
   }
 
   /**

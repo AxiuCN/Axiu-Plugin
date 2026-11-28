@@ -282,6 +282,11 @@ export class ChallengeApp extends plugin {
   }
 
   async challengeRankManage (e) {
+    // 排行开关是「本群」配置，私聊没有 group_id，写进去只会得到一条 undefined 键
+    if (!e.isGroup) {
+      await e.reply('此命令仅在群聊中可用')
+      return true
+    }
     const enable = e.msg.includes('开启')
     const status = enable ? 1 : 0
     await SrChallengeRank.setGroupStatus(e.group_id, status)
@@ -304,6 +309,11 @@ export class ChallengeApp extends plugin {
   }
 
   async gsAbyssRankManage (e) {
+    // 同上：本群配置，私聊无 group_id
+    if (!e.isGroup) {
+      await e.reply('此命令仅在群聊中可用')
+      return true
+    }
     const enable = e.msg.includes('开启')
     const status = enable ? 1 : 0
     await GsChallengeRank.setGroupStatus(e.group_id, status)

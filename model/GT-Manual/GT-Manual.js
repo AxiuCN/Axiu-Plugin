@@ -23,7 +23,13 @@ export default class GT_Manual {
     // 公网环境下 GT-Manual 服务直接暴露，现改为仅监听本地回环地址
     // 需通过反向代理访问时，在配置中将 bindHost 设为 0.0.0.0
     // this.app.listen(this.cfg.Port)
-    this.app.listen(this.cfg.Port, this.cfg.bindHost || '127.0.0.1')
+    const server = this.app.listen(this.cfg.Port, this.cfg.bindHost || '127.0.0.1')
+    // 端口被占用等 listen 失败会以 'error' 事件抛出；不挂监听就变成未捕获异常。
+    // 挂上后只记一条错误日志：手动打码服务不可用，但 Bot 其它功能不受影响。
+    server.on('error', (err) => {
+      const host = this.cfg.bindHost || '127.0.0.1'
+      logger.error(`[loveMys]手动接口启动失败（${host}:${this.cfg.Port}）：${err.code || ''} ${err.message}`)
+    })
 
     // 【安全修复】已禁用 express.static(process.cwd())
     // 原代码将 Yunzai 根目录作为静态文件服务根目录，导致 config/*.yaml、

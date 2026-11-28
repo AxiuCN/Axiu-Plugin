@@ -132,10 +132,13 @@ export default class PassportApi {
     }
 
     let res = await response.text()
-    if (res.startsWith('(')) {
-      res = JSON.parse(res.replace(/\(|\)/g, ''))
-    } else {
-      res = JSON.parse(res)
+    // 接口偶发返回 HTML / 空串（200 但不是 JSON）；这里抛出去会中断调用方
+    // （扫码轮询被中断就不会删占位键，用户 5 分钟内都被判「重复触发」）
+    try {
+      res = res.startsWith('(') ? JSON.parse(res.replace(/\(|\)/g, '')) : JSON.parse(res)
+    } catch {
+      logger.error(`[passportApi][${type}] 返回不是合法 JSON（${String(res).slice(0, 80)}）`)
+      return false
     }
 
     if (!res) {

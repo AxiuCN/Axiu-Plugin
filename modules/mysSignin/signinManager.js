@@ -798,6 +798,33 @@ async function initEnvironment () {
  * @param {string} userId - QQ 号
  * @returns {Promise<{bound: boolean, profiles: Array, message: string}>}
  */
+/**
+ * 解析单个签到配置文件里的开关状态
+ *
+ * 之前用 `raw.includes('genshin:') && raw.includes('checkin: true')` 判断，必然全是 true：
+ * 各游戏键在 cn / os 下都存在，而 `mihoyobbs` 段本身就带 `checkin: true`。
+ *
+ * @param {string} raw - `{qq}_n.yaml` 的文本
+ * @returns {{genshin: boolean, sr: boolean, zzz: boolean, bbs: boolean}}
+ */
+function parseSigninSwitches (raw) {
+  let cfg = {}
+  try { cfg = YAML.parse(raw) || {} } catch { return { genshin: false, sr: false, zzz: false, bbs: false } }
+  const cn = cfg.games?.cn || {}
+  const os = cfg.games?.os || {}
+  // 国服默认视为开启（模板里是 true），国际服必须显式打开总开关
+  const cnOn = cn.enable !== false
+  const osOn = os.enable === true
+  const on = (game) => (cnOn && cn[game]?.checkin === true) || (osOn && os[game]?.checkin === true)
+  const bbs = cfg.mihoyobbs || {}
+  return {
+    genshin: on('genshin'),
+    sr: on('honkai_sr'),
+    zzz: on('zzz'),
+    bbs: bbs.enable === true && bbs.checkin === true
+  }
+}
+
 async function getSigninStatus (userId) {
   const stokenData = await stokenStore.getUserStoken(userId)
   const hasStoken = stokenData && Object.keys(stokenData).length > 0
@@ -807,15 +834,12 @@ async function getSigninStatus (userId) {
 
   for (const cfg of configs) {
     try {
-      const raw = fs.readFileSync(cfg.path, 'utf8')
-      // 简单提取签到开关信息
-      const hasGenshin = raw.includes('genshin:') && raw.includes('checkin: true')
-      const hasSR = raw.includes('honkai_sr:') && raw.includes('checkin: true')
-      const hasZZZ = raw.includes('zzz:') && raw.includes('checkin: true')
-      const hasBBS = raw.includes('mihoyobbs:') &&
-        raw.includes('enable: true') &&
-        raw.includes('checkin: true')
-      profiles.push({ n: cfg.n, games: { genshin: hasGenshin, sr: hasSR, zzz: hasZZZ }, bbs: hasBBS })
+      const sw = parseSigninSwitches(fs.readFileSync(cfg.path, 'utf8'))
+      profiles.push({
+        n: cfg.n,
+        games: { genshin: sw.genshin, sr: sw.sr, zzz: sw.zzz },
+        bbs: sw.bbs
+      })
     } catch {
       profiles.push({ n: cfg.n, games: {}, bbs: false })
     }
@@ -980,6 +1004,7 @@ export {
   deleteUserStoken,
   initEnvironment,
   getSigninStatus,
+  parseSigninSwitches,
   formatUserSigninResult,
   formatSummaryReport,
   buildSigninReport,

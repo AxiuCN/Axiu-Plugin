@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.6.3
+
+- 修复 `#开启/关闭…排行` 在私聊也能执行：没有群号时会把配置写进 `Axiu:…:rank:undefined:cfg` 并回复「已开启本群…」。现在私聊直接提示「此命令仅在群聊中可用」。
+- 修复 `#签到状态` 恒显示三个游戏都开启：原判断是「文件里出现 `genshin:` 且有任意 `checkin: true`」，而各游戏键在 `cn` / `os` 下必然存在、`mihoyobbs` 段又自带 `checkin: true`。改为解析 YAML 后按 `games.cn|os.<game>.checkin`（国际服还要看 `games.os.enable` 总开关）判定。
+- 修复锅巴「云游戏签到」缺字段导致保存即丢配置：面板没有 `cloud_games.os.genshin.enable` 这个开关，表单不提交它，保存时 `?? false` 就把用户手开的**国际服云原神**静默关掉。已补 schema 字段。
+- 修复 `#刷新ck` 替换 `e.reply` 后不还原：中途任何异常都会让框架的错误回复被收集器吞掉，用户收不到任何反馈。改为 `try/finally` 还原。
+- 修复扫码登录的两个并发/异常问题：①「防重复」由「读 Redis → 请求二维码 → 写 Redis」改为**先 `SET NX EX` 占位再请求**，连发两次不再都能通过；②轮询中途抛异常（如接口返回非 JSON 的 200）也会在 `finally` 释放占位，不再把用户锁 5 分钟。
+- 手动过码服务（GT-Manual）的 `listen` 补上 `error` 监听：端口被占用时只记一条错误日志，不再变成未捕获异常。
+- `passportApi` 的响应解析加容错：非 JSON 的 200 响应按失败返回并记日志，不再抛出中断调用方。
+
 ## 2.6.2
 
 - 修复手动过码服务（GT-Manual）的入参守卫（CodeQL `js/reflected-xss` #1/#2 的实际成因）：`tmp` / `isRegister` / `result` 三份内存表改用 `Object.create(null)`，四个路由增加 `key` 白名单（6 位字母）。此前用普通对象时，`constructor` / `__proto__` 等原型链名字会被判为「key 存在」而绕过检查——`GET /GTest/register/constructor` 会让 `res.send` 收到 `Object` 构造函数并抛错，`POST /GTest/validate/__proto__` 带 `{"<目标key>": {...}}` 还能改掉 `result` 的原型，使任意 key 读到伪造的 validate 结果。

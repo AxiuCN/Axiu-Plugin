@@ -174,65 +174,70 @@ export class QrLoginApp extends plugin {
     e._reply = e.reply
     e.reply = (msg) => { sendMsg.push(msg) }
 
-    for (const item of Object.keys(stoken)) {
-      const st = stoken[item]
-      e.region = getServer(st.uid)
-      e.uid = st.uid
-      if (!e?.uid) {
-        logger.mark(`${LOG_PREFIX} [刷新ck] qq:${e?.user_id} uid为空，跳过`)
-        continue
-      }
+    try {
+      for (const item of Object.keys(stoken)) {
+        const st = stoken[item]
+        e.region = getServer(st.uid)
+        e.uid = st.uid
+        if (!e?.uid) {
+          logger.mark(`${LOG_PREFIX} [刷新ck] qq:${e?.user_id} uid为空，跳过`)
+          continue
+        }
 
-      // v1 stoken 换不了 v2 凭证，只能重新扫码
-      if (!String(st?.stoken || '').startsWith('v2_')) {
-        e.reply(`uid:${st.uid},stoken不是v2_格式，无法刷新，请重新扫码登录`)
-        continue
-      }
+        // v1 stoken 换不了 v2 凭证，只能重新扫码
+        if (!String(st?.stoken || '').startsWith('v2_')) {
+          e.reply(`uid:${st.uid},stoken不是v2_格式，无法刷新，请重新扫码登录`)
+          continue
+        }
 
-      // 老 getCookieAccountInfoBySToken 已废弃（-464），改走换票接口：
-      // dst_token_type=2 → ltoken_v2；dst_token_type=4 → cookie_token_v2
-      // 换票必须带 mid，早期条目缺 mid 时只能重新扫码
-      const mid = st.mid || ''
-      if (!mid) {
-        e.reply(`uid:${st.uid},stoken缺少mid，无法刷新，请重新扫码登录`)
-        continue
-      }
-      const ex2 = await user.getData('exchange', { token: st.stoken, mid, dstTokenType: 2 }, false)
-      const ex4 = await user.getData('exchange', { token: st.stoken, mid, dstTokenType: 4 }, false)
-      const ltoken = ex2?.data?.token?.token
-      const cookieToken = ex4?.data?.token?.token
-      if (!ltoken || !cookieToken) {
-        const fail = !ltoken ? ex2 : ex4
-        e.reply(`uid:${st.uid},请求异常：${fail?.message || fail?.retcode}`)
-        continue
-      }
+        // 老 getCookieAccountInfoBySToken 已废弃（-464），改走换票接口：
+        // dst_token_type=2 → ltoken_v2；dst_token_type=4 → cookie_token_v2
+        // 换票必须带 mid，早期条目缺 mid 时只能重新扫码
+        const mid = st.mid || ''
+        if (!mid) {
+          e.reply(`uid:${st.uid},stoken缺少mid，无法刷新，请重新扫码登录`)
+          continue
+        }
+        const ex2 = await user.getData('exchange', { token: st.stoken, mid, dstTokenType: 2 }, false)
+        const ex4 = await user.getData('exchange', { token: st.stoken, mid, dstTokenType: 4 }, false)
+        const ltoken = ex2?.data?.token?.token
+        const cookieToken = ex4?.data?.token?.token
+        if (!ltoken || !cookieToken) {
+          const fail = !ltoken ? ex2 : ex4
+          e.reply(`uid:${st.uid},请求异常：${fail?.message || fail?.retcode}`)
+          continue
+        }
 
-      // 全 v2 cookie + 兼容旧别名（与扫码登录产出一致）
-      e.msg = buildV2Cookie({ stuid: st.stuid, mid, ltoken, cookieToken })
+        // 全 v2 cookie + 兼容旧别名（与扫码登录产出一致）
+        e.msg = buildV2Cookie({ stuid: st.stuid, mid, ltoken, cookieToken })
 
-      if (isGet) {
-        sendMsg.push(`uid:${stoken[item].uid}`, e.msg)
-      } else {
-        // 绑定到 V3 cookie 系统
-        try {
-          const userck = (await import('../../../plugins/genshin/model/user.js')).default
-          e.ck = e.msg
-          await (new userck(e)).bing()
-        } catch (err) {
-          logger.error(`${LOG_PREFIX} 绑定cookie失败: ${err.message}`)
-          e.reply(`uid:${stoken[item].uid},绑定cookie失败：${err.message}`)
+        if (isGet) {
+          sendMsg.push(`uid:${stoken[item].uid}`, e.msg)
+        } else {
+          // 绑定到 V3 cookie 系统
+          try {
+            const userck = (await import('../../../plugins/genshin/model/user.js')).default
+            e.ck = e.msg
+            await (new userck(e)).bing()
+          } catch (err) {
+            logger.error(`${LOG_PREFIX} 绑定cookie失败: ${err.message}`)
+            e.reply(`uid:${stoken[item].uid},绑定cookie失败：${err.message}`)
+          }
         }
       }
-    }
 
-    // 合并转发结果
-    if (sendMsg.length > 0) {
-      // node 匿名：不携带机器人昵称（与 common.makeForwardMsg 一致）
-      const msgList = sendMsg.map(msg => ({ message: msg }))
-      const forwardMsg = e.isGroup
-        ? await e.group.makeForwardMsg(msgList)
-        : await e.friend.makeForwardMsg(msgList)
-      await e._reply(forwardMsg)
+      // 合并转发结果
+      if (sendMsg.length > 0) {
+        // node 匿名：不携带机器人昵称（与 common.makeForwardMsg 一致）
+        const msgList = sendMsg.map(msg => ({ message: msg }))
+        const forwardMsg = e.isGroup
+          ? await e.group.makeForwardMsg(msgList)
+          : await e.friend.makeForwardMsg(msgList)
+        await e._reply(forwardMsg)
+      }
+    } finally {
+      // 还原 e.reply：中途抛异常时否则框架的错误回复会被收集器吞掉
+      e.reply = e._reply
     }
     return true
   }

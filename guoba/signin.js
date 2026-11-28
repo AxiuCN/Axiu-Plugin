@@ -236,6 +236,13 @@ export function getBbsToolsTemplateSchema () {
       label: '启用国际服云游戏签到',
       component: 'Switch'
     },
+    {
+      // 缺了这个字段，锅巴保存时 data['cloud_games.os.genshin.enable'] 恒为 undefined，
+      // 于是 `?? false` 每次把用户手开的国际服云原神关回去
+      field: 'cloud_games.os.genshin.enable',
+      label: '云原神（国际服）',
+      component: 'Switch'
+    },
 
     // 网页活动
     { label: '网页活动', component: 'Divider' },
