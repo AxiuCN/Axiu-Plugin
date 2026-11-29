@@ -45,11 +45,14 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  /* 两栏之间留 16px：左栏是标题的自然宽度，不加间隔时标题末字会贴住昵称 */
+  gap: 16px;
   padding: 48px 30px 0;
 }
 
 .head-left {
-  flex: 1;
+  /* 不让标题被压缩：压缩后 nowrap 的文字会溢出到右栏 */
+  flex: 0 0 auto;
   min-width: 0;
 }
 
@@ -62,15 +65,20 @@ body {
   color: #d3bc8e;
 }
 
+/* 页头两栏：左栏按标题/统计周期的自然宽度占位（不能再被压缩，否则 nowrap 的标题会
+   溢出到右栏、与昵称叠在一起——剧诗 10 个字的名片就触发），右栏吃掉剩余宽度，
+   昵称单行 + 省略号。剧诗标题最长，留给昵称约 5 个汉字；深渊/危战由「统计周期」定宽。 */
 .page-range {
   margin-top: 8px;
   font-size: 22px;
   line-height: 32px;
+  white-space: nowrap;
   color: rgba(255, 255, 255, 0.65);
 }
 
 .head-right {
-  flex-shrink: 0;
+  flex: 1 1 auto;
+  min-width: 0;
   padding-top: 8px;
   text-align: right;
 }
@@ -79,6 +87,9 @@ body {
   font-size: 24px;
   font-weight: 600;
   line-height: 36px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: rgba(255, 255, 255, 0.9);
 }
 

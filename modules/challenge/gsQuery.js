@@ -244,11 +244,21 @@ function buildAbyssData (raw, avatars = {}) {
   })
 
   // 出战次数：接口直接给 reveal_rank（含 value 与 rarity），最多显示 4 个
-  const reveal = (raw.reveal_rank || []).slice(0, 4).map((it) => ({
-    id: it.avatar_id,
-    star: it.rarity || avatars[it.avatar_id]?.star || 5,
-    value: it.value ?? '-'
-  }))
+  // 头像与底图优先用 avatars 映射（含 105 档）；miao 未收录这个角色时落回接口自带字段，
+  // 否则会渲染成「空头像 + 5★ 金底」的破格（模板取 item.starBg || r.starBg、r.face || item.icon）
+  const reveal = (raw.reveal_rank || []).slice(0, 4).map((it) => {
+    const rarity = it.rarity || avatars[it.avatar_id]?.star || 5
+    const known = !!avatars[it.avatar_id]
+    return {
+      id: it.avatar_id,
+      star: rarity,
+      icon: it.avatar_icon || '',
+      starBg: known
+        ? ''
+        : (SP_CHARACTER_ID.includes(Number(it.avatar_id)) ? STAR_BG[105] : (STAR_BG[rarity] || STAR_BG[5])),
+      value: it.value ?? '-'
+    }
+  })
 
   // 楼层卡：全部有记录的楼层，展示顺序由高层到低层（间内仍按第 1/2/3 间升序）
   const floors = [...(raw.floors || [])]
@@ -618,10 +628,13 @@ export async function gsSpiralAbyssQuery (e) {
     await reportGsIfEnabled(e, auth.uid, 0, rawData, scheduleId, !isLast, '深渊')
       .catch(err => logger?.error(`${LOG_PREFIX}[原神] 深渊上报失败:`, err?.message))
 
-    // 收集所有角色 ID（排行统计 + 各间出战）
+    // 收集所有角色 ID（排行统计 + 各间出战 + 出战次数榜）
     const avatarIds = new Set()
     for (const key of ['damage_rank', 'defeat_rank', 'take_damage_rank', 'normal_skill_rank', 'energy_skill_rank']) {
       if (rawData[key]?.[0]?.avatar_id) avatarIds.add(rawData[key][0].avatar_id)
+    }
+    for (const it of rawData.reveal_rank || []) {
+      if (it?.avatar_id) avatarIds.add(it.avatar_id)
     }
     for (const f of rawData.floors || []) {
       for (const l of f.levels || []) {

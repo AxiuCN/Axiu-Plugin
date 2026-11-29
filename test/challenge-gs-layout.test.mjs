@@ -211,4 +211,76 @@ check('官方子集里 tw-mt-4 = 32', /\.tw-mt-4\{margin-top:calc\(16 \* var\(--
 check('赋光标题 26px（官方 26 靠 html[mi18n-lang]，静态页必须明写）',
   /font-size:\s*26px/.test(ruleOf(hardCss, '.plus-block .plus-title')))
 
+/* ==================== 【6】模式标注的两侧装饰 ==================== */
+
+console.log('\n【6】模式标注：官方那两张装饰图（内联 base64 解出为文件）')
+
+const modeLine = ruleOf(hardCss, '.mode-line')
+check('文字 24px / 行高 36（官方 tw-text-xs + tw-leading-[18px]）',
+  /font-size:\s*24px/.test(modeLine) && /line-height:\s*36px/.test(modeLine), modeLine)
+check('文字色为官方 tw-text-gt-l-text-white-3（白 65%）', /rgba\(255, 255, 255, 0\.65\)/.test(modeLine), modeLine)
+check('文字左右内边距 32（官方 tw-px-4）', /padding:\s*0 32px/.test(ruleOf(hardCss, '.mode-line span')))
+check('装饰图 264×16（官方 tw-w-33 / tw-h-2）',
+  /width:\s*264px/.test(ruleOf(hardCss, '.mode-orn')) && /height:\s*16px/.test(ruleOf(hardCss, '.mode-orn')))
+check('两张装饰图文件都在仓库里',
+  ['mode-orn-left.png', 'mode-orn-right.png'].every(f => fs.existsSync(path.join(gsRoot, 'images', f))))
+check('模板引用左右两张图（不再用渐变细线）',
+  /images\/mode-orn-left\.png/.test(hardSrc) && /images\/mode-orn-right\.png/.test(hardSrc) &&
+  !/<i class="mode-orn">/.test(hardSrc))
+
+const modeLineHtml = renderTpl(hardTpl, mkHardData({ modeLabel: '多人模式', mode: 'mp' }))
+check('模式行渲染出两张图与文案',
+  modeLineHtml.ok && modeLineHtml.html.includes('mode-orn-left.png') &&
+  modeLineHtml.html.includes('mode-orn-right.png') && modeLineHtml.html.includes('多人模式'), modeLineHtml.error)
+
+/* ==================== 【7】深渊出战次数榜的兜底字段 ==================== */
+
+console.log('\n【7】深渊出战次数：头像与底图的兜底字段必须有人赋值')
+
+check('出战榜条目补上接口头像（avatar_icon）', /icon: it\.avatar_icon \|\| ''/.test(querySrc))
+check('miao 未收录时按接口 rarity 兜底底图',
+  /SP_CHARACTER_ID\.includes\(Number\(it\.avatar_id\)\) \? STAR_BG\[105\] : \(STAR_BG\[rarity\] \|\| STAR_BG\[5\]\)/.test(querySrc))
+check('已收录的角色不覆盖 avatars 里的底图（105 档才不会被 5★ 顶掉）',
+  /starBg: known\s*\r?\n\s*\? ''/.test(querySrc))
+check('出战榜角色也纳入 avatarIds 收集',
+  /for \(const it of rawData\.reveal_rank \|\| \[\]\) \{\r?\n\s*if \(it\?\.avatar_id\) avatarIds\.add\(it\.avatar_id\)/.test(querySrc))
+
+const abyssTpl = path.join(gsRoot, 'abyss.html')
+const revealFallback = renderTpl(abyssTpl, {
+  uid: '100000001',
+  abyss: {
+    period: '',
+    total: 1,
+    maxFloor: '',
+    total_star: 0,
+    reveal: [{ id: 99999999, star: 4, icon: '/g/new-face.webp', starBg: 'roleStarBg4.7a6c5841.png', value: 3 }],
+    stats: [],
+    floors: []
+  },
+  avatars: {}
+})
+check('avatars 缺条目时用条目自带的 icon 与 starBg 出图（旧数据只有 star）',
+  revealFallback.ok && revealFallback.html.includes('/g/new-face.webp') &&
+  revealFallback.html.includes('roleStarBg4.7a6c5841.png'), revealFallback.error)
+
+/* ==================== 【8】页头：长群名片不能压到标题 ==================== */
+
+console.log('\n【8】页头：长群名片走省略号，不压标题（三页同一套）')
+
+for (const file of ['abyss.css', 'role.css', 'hard.css']) {
+  const css = fs.readFileSync(path.join(gsRoot, file), 'utf8')
+  const head = ruleOf(css, '.page-head')
+  const left = ruleOf(css, '.head-left')
+  const right = ruleOf(css, '.head-right')
+  const name = ruleOf(css, '.head-name')
+  const range = ruleOf(css, '.page-range')
+  // 左栏按标题自然宽度占位（flex 0 0 auto）：一旦允许收缩，nowrap 的标题就会溢出到右栏
+  check(`${file}：左栏不许收缩`, /flex:\s*0 0 auto/.test(left), left)
+  check(`${file}：右栏吃掉剩余宽度且可收缩`, /flex:\s*1 1 auto/.test(right) && /min-width:\s*0/.test(right), right)
+  check(`${file}：两栏间隔 16（标题末字不贴昵称）`, /gap:\s*16px/.test(head), head)
+  check(`${file}：昵称单行 + 省略号`,
+    /white-space:\s*nowrap/.test(name) && /overflow:\s*hidden/.test(name) && /text-overflow:\s*ellipsis/.test(name), name)
+  check(`${file}：统计周期不折行`, /white-space:\s*nowrap/.test(range), range)
+}
+
 finish()
