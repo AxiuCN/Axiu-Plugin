@@ -112,28 +112,31 @@ body {
   background: linear-gradient(90deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0));
 }
 
-/* ===== 最佳纪录（官方 .vi-bg 底图，尺寸按官方实测） ===== */
+/* ===== 最佳纪录（官方 .best-record 的规格） =====
+   官方节点是 `.best-record` + `tw-mb-4 tw-h-7.5 tw-px-4`（mb 32 / 高 60 / 左右内边距 32），
+   底图同 detail_best_bg（690×62 被拉伸到 690×60，官方也是 100% 100%） */
 .best-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 690px;
-  height: 62px;
-  margin: 18px auto 0;
-  padding: 0 30px;
+  height: 60px;
+  margin: 18px auto 32px;
+  padding: 0 32px;
   box-sizing: border-box;
   /* 与「赋光之人」标题条同一张素材（detail_best_bg 690×62），不要换回 best_vi_bg：
-     那张是 626×150 的竖版图，铺进 690×62 会被纵向压到 40%，纹理和两端装饰都不对 */
+     那张是 626×150 的竖版图，铺进条里会被纵向压到 40%，纹理和两端装饰都不对 */
   background-image: url("./images/detail_best_bg.89877db7.png");
   background-size: 100% 100%;
   background-repeat: no-repeat;
   background-position: center center;
 }
 
+/* 官方「最佳纪录」是 `tw-font-medium tw-text-gt-l-text-white-2`，与时间的基准色一致 */
 .best-title {
   font-size: 28px;
   font-weight: 500;
-  color: #fff;
+  color: rgba(255, 255, 255, 0.9);
 }
 
 .best-right {
@@ -141,39 +144,35 @@ body {
   align-items: center;
 }
 
+/* 官方勋章是 `tw-h-9 tw-w-9 tw-mr-[5px]` = 72×72、右距 10（原件 61×61，会被拉大约 1.18 倍） */
 .best-medal {
-  /* 原件 61×61，官方页面把它显示成约 73px（实测可见图形 60px @750），
-     这里按实测值走；徽章会略微溢出布条上下边，与官方一致 */
-  width: 73px;
-  height: 73px;
-  margin-right: 14px;
+  width: 72px;
+  height: 72px;
+  margin-right: 10px;
 }
 
+/* 官方时间用 `tw-text-sm-m`（14 → 28px）；颜色按难度切换：
+   `difficulty > 5 ? tw-text-ys-g-func-yellow(#ffcc33) : tw-text-gt-l-text-white-2` */
 .best-time {
   font-family: Number, YS, sans-serif;
   font-size: 28px;
-  color: #f5d492;
+  color: rgba(255, 255, 255, 0.9);
 }
 
-/* 条与第一张卡之间留出官方截图同款间距（924 图 432→477 ≈ 36） */
-.best-bar + .boss {
-  margin-top: 36px;
+.best-time.is-gold {
+  color: #ffcc33;
 }
 
-/* ===== 收尾分割线（官方在最后一张卡之后画一条，卡与卡之间没有） =====
-   官方实测（924 图折算到 750）：卡底→线 46、线→赋光条顶 80；
-   线在 12px 盒子的垂直中心，故上下 margin 各减 6 */
+/* ===== 收尾分割线（官方 `tw-mx-auto tw-mb-5 tw-mt-1 tw-h-1.5 tw-w-[345px]`） =====
+   官方那张图在 12px 盒子里垂直居中：上 8 / 下 40 / 高 12 / 宽 690。
+   官方容器是 flex 列，卡片的 mb 32 与这里的 8 不折叠（32 + 8 = 卡底→线盒顶 40）；
+   我们这里是普通块级流，两段外边距会折叠，所以上间距直接写 40 才能得到同样的 40。 */
 .tail-divider {
   height: 12px;
-  margin: 40px 30px 74px;
+  margin: 40px 30px 40px;
   background: url("./images/share-divider.png") no-repeat center center;
   background-size: 100% 100%;
   opacity: 0.85;
-}
-
-/* 分割线已自带下间距，第一个赋光区块不再叠一层 */
-.tail-divider + .plus-block {
-  margin-top: 0;
 }
 
 /* ===== 官方卡片的容器定位（盒模型交给官方 class） ===== */
@@ -184,15 +183,20 @@ body {
   box-sizing: border-box;
 }
 
+/* 只写左右居中，不要用 `margin: 0 auto`：第二段赋光带官方 `tw-mt-4`（32），
+   同优先级的简写会把它的 margin-top 一起抹成 0，两段标题就粘在一起 */
 .plus-block {
   width: 690px;
-  margin: 0 auto;
+  margin-left: auto;
+  margin-right: auto;
 }
 
-/* 赋光标题：官方模板写的是 10px，但线上截图实测 ink 高 24.3@750 → 字号约 28px(14 CSS)，
-   以截图为准（用户对照的就是截图） */
+/* 赋光标题：官方模板写的是 `tw-text-[10px]`（抽成 20px），真正生效的是
+   `html[mi18n-lang=zh-cn] .plus-title[data-v-205cb0c1]{font-size:26px}`——而 `mi18n-lang`
+   是官方 JS 运行时 setAttribute 写上去的，我们静态出图没有这个属性，那条规则永不命中。
+   所以这里必须把官方的 26px 明写出来（删掉这条会退回 `tw-text-[10px]` 的 20px）。 */
 .plus-block .plus-title {
-  font-size: 28px;
+  font-size: 26px;
   line-height: 36px;
 }
 

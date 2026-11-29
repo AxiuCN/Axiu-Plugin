@@ -41,7 +41,7 @@
       {{if hard.medal}}
       <img class="best-medal" src="{{_res_path}}challenge/GS/images/{{hard.medal}}">
       {{/if}}
-      <span class="best-time">{{hard.second}}秒</span>
+      <span class="best-time{{if hard.difficulty > 5}} is-gold{{/if}}">{{hard.second}}秒</span>
     </span>
   </div>
 
@@ -123,8 +123,10 @@
   </section>
   {{/each}}
 
-  <!-- ===== 收尾分割线（官方只在最后一张卡之后画一条，卡与卡之间没有） ===== -->
-  {{if hard.bosses && hard.bosses.length}}
+  <!-- ===== 收尾分割线 =====
+       官方只在「单人模式 + 有赋光之人区块」时才画：多人页整段没有（源码里这条线在
+       `mode === 'single'` 且 `plusRoleList/noPlusRoleList` 非空的三元分支里） -->
+  {{if hard.mode === 'single' && ((hard.plus && hard.plus.length) || (hard.noPlus && hard.noPlus.length))}}
   <div class="tail-divider"></div>
   {{/if}}
 

@@ -219,7 +219,7 @@
           <div class="buff-title" data-v-01e78b74><span data-v-01e78b74>奇妙助益 * {{round.buffs.length}}</span></div>
           <div class="not-expand-buff" data-v-01e78b74>
             {{each round.buffs b}}
-            <div data-v-01e78b74><div class="buff-icon" data-v-01e78b74><img src="{{b.icon}}" alt="" data-v-01e78b74></div></div>
+            <div data-v-01e78b74><div class="buff-icon" data-v-01e78b74><img src="{{b.icon}}" alt="" data-v-01e78b74></div>{{if b.enhanced}}<span data-v-01e78b74>已强化</span>{{/if}}</div>
             {{/each}}
           </div>
         </div>
@@ -230,7 +230,7 @@
           <div class="buff-title" data-v-01e78b74><span data-v-01e78b74>神秘收获 * {{round.choices.length}}</span></div>
           <div class="not-expand-buff" data-v-01e78b74>
             {{each round.choices b}}
-            <div data-v-01e78b74><div class="buff-icon" data-v-01e78b74><img src="{{b.icon}}" alt="" data-v-01e78b74></div></div>
+            <div data-v-01e78b74><div class="buff-icon" data-v-01e78b74><img src="{{b.icon}}" alt="" data-v-01e78b74></div>{{if b.enhanced}}<span data-v-01e78b74>已强化</span>{{/if}}</div>
             {{/each}}
           </div>
         </div>

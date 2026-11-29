@@ -8,7 +8,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 
 > **迁移说明**：MCSM 面板管理功能已迁移到独立插件 [MCSM-Plugin](../MCSM-Plugin/)。
 
-> **鸣谢**：感谢 [FurinaWai77](https://github.com/FurinaWai77) 为本项目提供代码审查与修复建议（审查基准 e9c4dae + 7fa4b3d - 88affaf），详见 `.dsh/Axiu-Plugin-code-review-handled.md` 处理归档；签到架构、过码桥接、计划式调度思路借鉴 [Lotus-Plugin](https://github.com/MOPELotus/Lotus-Plugin)，星铁抽卡记录同步思路参考其重制版 Lotus-ReFactor（本地副本位置见 `docs/private/本机工作区.md`，**该目录不入库**）。
+> **鸣谢**：感谢 [FurinaWai77](https://github.com/FurinaWai77) 为本项目提供代码审查与修复建议（审查基准 e9c4dae + 7fa4b3d - 88affaf），详见 `.dsh/已归档外部审核/Axiu-Plugin-code-review-handled.md` 处理归档；签到架构、过码桥接、计划式调度思路借鉴 [Lotus-Plugin](https://github.com/MOPELotus/Lotus-Plugin)，星铁抽卡记录同步思路参考其重制版 Lotus-ReFactor（本地副本位置见 `docs/private/本机工作区.md`，**该目录不入库**）。
 
 当前提供自动入群审核、代发言、米游社过码、扫码登录、抽卡记录管理、星铁终局挑战、原神终局挑战、米游社签到、圣遗物/遗器总榜、排行榜定时刷新十个功能，另有 `#Axiu帮助` 帮助图。
 
@@ -93,4 +93,5 @@ node test/run.mjs --filter=signin  # 只跑文件名含 signin 的
 
 - 第四轮审核（2026-10-04，基准 `e86fca9`）共 11 项 P2 + 1 项 P3，**已逐条回源码核实**；批 A（锅巴 #10/#11）、批 B（扫码 #1）、批 C（星铁抽卡 #2/#3）、批 D（排行 #5 上报总开关 + #4 并发收口）、批 E（刷新汇总 #6；#7 按「不支持外服」不做）、批 F（设备指纹 #8/#9/#12 + 日志级别）**已全部落地**（四轮 12 项闭环） → 明细见 [`docs/待办-审核跟踪.md`](docs/待办-审核跟踪.md)
 - **并列排名 + 隐藏首查**（2026-10-05）：名次键决定名次（战斗/借出移出、只展示）、同键密集并列（1,1,2）、组内按首查先后、首查冻结不展示、名次键取本期最优；**部署后须执行一次 `#刷新…排行` / `*刷新…排行`** → 见 [`docs/模块-挑战与排行.md`](docs/模块-挑战与排行.md)
+- **终局页 UI 评估**（2026-11-29，基准 `9a58c15`，三份包依次修订）：6 处已修——危战最佳纪录条（按官方 `.best-record` 690×60 / 内边距 32 / 勋章 72 / 难度>5 金 `#ffcc33`）、收尾分割线（74→40，且只在「单人 + 有赋光」时渲染）、两段赋光间距（`.plus-block` 不再覆盖 `tw-mt-4`）、赋光标题字号（28→26）、剧诗「已强化」角标、联动角色 105 档底图；回归 `test/challenge-gs-layout.test.mjs`。**待维护者定**：页头长昵称重叠（截断取舍）、单人模式装饰素材（需补两张官方图）、深渊出战榜兜底字段（可选） → 明细见 [`docs/待办-审核跟踪.md`](docs/待办-审核跟踪.md)
 - 未定口径：① ~~#4 的并发收口~~ → **已决（批 D）**：上报与重置共用一把按玩法（base type）的重置锁，锁序固定 resetLock → uidLock；`rebuildAll()`（`#刷新…排行`）一并纳入同一把锁；② ~~两处设备实现是否合并~~ → **已合并**（抽出 `model/mys/deviceFp.js` 共享实现，键名/兜底/注册判据仍按调用方注入，`test/` 零改动）。已决：**#7 不做**（插件只支持国服/B 服，外服判定不在范围）。未统一：两处注册判据 `1[0-9]` vs `18`（仅 10 位 `1x` UID 分歧，实际几乎不触发）

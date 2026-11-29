@@ -131,6 +131,20 @@ const ELEM_ICON = {
   cryo: 'elemicon-cryo.png'
 }
 
+/** 官方稀有度底图：4★ / 5★，以及 105 档（联动/特殊角色专用，官方 image module 1608） */
+const STAR_BG = {
+  4: 'roleStarBg4.7a6c5841.png',
+  5: 'roleStarBg5.1ff411a0.png',
+  105: 'roleStarBg105.fb4dc41d.png'
+}
+
+/**
+ * 官方对这三个 id 一律按 rarity=105 取特殊底图：
+ * 深渊 `getRoleAvatarStyle`、剧诗 `getRoleItemStyle` 都先做 `SP_CHARACTER_ID.includes(id) && (rarity = 105)`，
+ * 危战则传给 `gt-avatar` 的 `star=9999`。漏了这层，埃洛伊会显示成 5★ 金底、奇偶两人显示成 4★ 银底。
+ */
+const SP_CHARACTER_ID = [10000062, 10000117, 10000118]
+
 /**
  * 根据 avatar_id 列表构建 avatars 映射
  * @param {number[]} ids - 角色 ID 数组
@@ -138,13 +152,7 @@ const ELEM_ICON = {
  * @returns {object} { [id]: { id, name, abbr, face, gacha, star, elem, level, cons } }
  */
 function buildAvatarsMap (ids, infoMap = {}) {
-  // 官方稀有度底图（gt-avatar 的 star-bg）：4★ / 5★
-const STAR_BG = {
-  4: 'roleStarBg4.7a6c5841.png',
-  5: 'roleStarBg5.1ff411a0.png'
-}
-
-const ret = {}
+  const ret = {}
   if (!ids || !ids.length) return ret
   const seen = new Set()
   for (const id of ids) {
@@ -169,7 +177,10 @@ const ret = {}
         face: faceUrl,
         gacha: gachaUrl || faceUrl,
         star: char.star || 4,
-        starBg: STAR_BG[char.star || 4] || STAR_BG[4],
+        // 特殊角色走 105 档底图（官方口径），其余按 miao 的稀有度取
+        starBg: SP_CHARACTER_ID.includes(Number(char.id))
+          ? STAR_BG[105]
+          : (STAR_BG[char.star || 4] || STAR_BG[4]),
         elem: char.elem || 'anemo',
         elemIcon: ELEM_ICON[char.elem] || '',
         level: info.level || 0,
@@ -318,9 +329,18 @@ function buildRoleData (raw) {
   const fightStat = detail.fight_statisic || {}
   const roundsData = detail.rounds_data || []
 
+  // 「已强化」标记的开关：官方是 `a.is_enhanced && allDataSchedule`，后者 = `schedule.schedule_id > 3`
+  // （前 3 期数据里这一位还没有）。档期号取不到时按「有完整数据」处理，避免字段缺失时整批标记消失
+  const scheduleId = Number(raw.schedule?.schedule_id ?? raw.schedule?.id ?? NaN)
+  const allScheduleData = !(Number.isFinite(scheduleId) && scheduleId <= 3)
+
   const rounds = roundsData.map((r) => {
     // 辉彩祝福既可能挂在本幕，也可能只有整期一份（同官方两处兜底）
     const splendour = r.splendour_buff || raw.splendour_buff || {}
+    // 奇妙助益 / 神秘收获：图标 + 「已强化」角标（官方在 buff-icon 后加 <span>已强化</span>）
+    const cardList = (list) => (list || [])
+      .map(c => ({ icon: c.icon || '', enhanced: !!c.is_enhanced && allScheduleData }))
+      .filter(c => c.icon)
     return {
       medal: !!r.is_get_medal,
       isTarot: !!r.is_tarot,
@@ -345,9 +365,9 @@ function buildRoleData (raw) {
       buffLevel: splendour.summary?.total_level || 0,
       splendourBuffs: (splendour.buffs || []).map(b => ({ icon: b.icon || '', level: b.level || 0 })).filter(b => b.icon),
       // 奇妙助益：本幕的助益卡
-      buffs: (r.buffs || []).map(b => ({ icon: b.icon || '' })).filter(b => b.icon),
+      buffs: cardList(r.buffs),
       // 神秘收获：本幕的选择卡
-      choices: (r.choice_cards || []).map(c => ({ icon: c.icon || '' })).filter(c => c.icon)
+      choices: cardList(r.choice_cards)
     }
   })
 
