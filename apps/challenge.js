@@ -18,6 +18,7 @@ import { render } from '../components/render.js'
 import { getPluginConfig } from '../components/config.js'
 import SrChallengeRank from '../model/srChallengeRank.js'
 import GsChallengeRank from '../model/gsChallengeRank.js'
+import { getUid, checkUidBing } from '../model/mys/userAuth.js'
 import { queryChallenge, recentPeak, getCurrentChallengeType } from '../modules/challenge/srQuery.js'
 import { handleSrRank, handleSrRankReset, handleSrRankRebuild } from '../modules/challenge/srRank.js'
 import { handleGsRank, handleGsRankReset, handleGsRankRebuild } from '../modules/challenge/gsRank.js'
@@ -158,25 +159,15 @@ export class ChallengeApp extends plugin {
       if (msgMatch) {
         uid = msgMatch[0]
       } else {
-        const prevNoTips = e.noTips
-        e.noTips = true
-        try {
-          const MysInfo = (await import('../../genshin/model/mys/mysInfo.js')).default
-          uid = await MysInfo.getUid(e, true)
-        } catch {}
-        e.noTips = prevNoTips
+        uid = await getUid(e, true)
       }
     }
     if (!uid) {
       await e.reply('未绑定星铁UID，请发送 #扫码登录 绑定账号后重试')
       return null
     }
-    try {
-      const MysInfo = (await import('../../genshin/model/mys/mysInfo.js')).default
-      const result = await MysInfo.checkUidBing(uid, 'sr')
-      const ck = result?.ck
-      if (ck) return { uid, ck }
-    } catch {}
+    const result = await checkUidBing(uid, 'sr')
+    if (result?.ck) return { uid, ck: result.ck }
     await e.reply('尚未绑定Cookie，请发送 #扫码登录 绑定账号后重试')
     return null
   }

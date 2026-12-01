@@ -10,6 +10,7 @@
 
 import { cstMonthLabel, cstDateTime, cstYmdDotted, cstMdHms } from '../../components/cst.js'
 import MysApi from '../../model/mys/mysApi.js'
+import { getUid, checkUidBing } from '../../model/mys/userAuth.js'
 import GsChallengeRank from '../../model/gsChallengeRank.js'
 import { render } from '../../components/render.js'
 import { memberName } from '../../components/memberName.js'
@@ -82,22 +83,16 @@ async function getGsUserAuth (e) {
     if (msgMatch) uid = msgMatch[0]
   }
   if (!uid) {
-    try {
-      const MysInfo = (await import('../../../genshin/model/mys/mysInfo.js')).default
-      const info = await MysInfo.getUid(e, true)
-      if (info) uid = info
-    } catch {}
+    const info = await getUid(e, true)
+    if (info) uid = info
   }
   if (!uid) {
     await e.reply('未绑定原神UID，请先绑定账号后重试')
     return null
   }
 
-  try {
-    const MysInfo = (await import('../../../genshin/model/mys/mysInfo.js')).default
-    const result = await MysInfo.checkUidBing(uid, 'gs')
-    if (result?.ck) return { uid, ck: result.ck }
-  } catch {}
+  const result = await checkUidBing(uid, 'gs')
+  if (result?.ck) return { uid, ck: result.ck }
   await e.reply('尚未绑定Cookie，请发送 #扫码登录 绑定账号后重试')
   return null
 }
