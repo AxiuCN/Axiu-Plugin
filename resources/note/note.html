@@ -1,0 +1,40 @@
+{{extend defaultLayout}}
+
+{{block 'css'}}
+<link rel="stylesheet" type="text/css" href="{{_res_path}}/note/note.css"/>
+{{/block}}
+
+{{block 'main'}}
+<div class="note-page">
+  <div class="note-head">
+    <div class="note-title">{{gameName}}</div>
+    <div class="note-sub">UID {{uid}} · {{nowText}}</div>
+  </div>
+
+  <div class="note-main">
+    <div class="note-main-label">{{main.label}}</div>
+    <div class="note-main-value">{{main.current}}<span class="note-main-max">/{{main.max}}</span></div>
+    <div class="note-bar"><div class="note-bar-in" style="width:{{main.percent}}%"></div></div>
+    <div class="note-main-sub">{{main.recoverText}}</div>
+  </div>
+
+  <div class="note-stats">
+    {{each stats item}}
+    <div class="note-stat">
+      <div class="note-stat-k">{{item.label}}</div>
+      <div class="note-stat-v">{{item.value}}</div>
+      {{if item.note}}<div class="note-stat-n">{{item.note}}</div>{{/if}}
+    </div>
+    {{/each}}
+  </div>
+
+  {{if expeditions.length}}
+  <div class="note-exp">
+    <div class="note-exp-title">探索派遣</div>
+    {{each expeditions item}}
+    <div class="note-exp-row"><span>{{item.title}}</span><span class="note-exp-time">{{item.remainText}}</span></div>
+    {{/each}}
+  </div>
+  {{/if}}
+</div>
+{{/block}}
