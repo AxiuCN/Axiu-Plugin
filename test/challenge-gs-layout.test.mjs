@@ -283,4 +283,13 @@ for (const file of ['abyss.css', 'role.css', 'hard.css']) {
   check(`${file}：统计周期不折行`, /white-space:\s*nowrap/.test(range), range)
 }
 
+/* ==================== 【9】出图倍率的结论取证脚本 ==================== */
+
+console.log('\n【9】出图倍率：只留取证脚本（1.5 倍需宿主渲染器支持，插件侧无法自行放大）')
+
+check('提供「布局不变」的取证脚本', fs.existsSync(path.join(pluginRoot, 'scripts', 'check-dpr-layout.mjs')))
+check('插件不向宿主传渲染器不认的字段（避免无效代码）',
+  !/deviceScaleFactor/.test(fs.readFileSync(path.join(pluginRoot, 'components', 'render.js'), 'utf8')) &&
+  !/'jpeg',\s*GS_RENDER_SCALE/.test(querySrc))
+
 finish()
