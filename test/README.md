@@ -58,6 +58,7 @@ node test/srGacha-merge.test.mjs  # 单跑（任意 cwd 均可）
 | `sr-gacha-cookie.test.mjs` | 星铁抽卡取凭据口径（`model/qrUser.js` + `apps/srGachaLog.js`）：`getCookie` 默认原神 / `'sr'` 取星铁且不覆盖调用方目标 uid、星铁无 CK 或 UID 时不借用原神 CK 与原神注册 UID、`getCookieForUid` 按目标 UID 的 ltuid 取同账号 CK（查不到返回 null）；入口级拒绝与放行、显式目标 UID 的 CK 与 region、目标未绑定则拒绝；stoken 分支只接受目标 UID 或同 ltuid 条目（别的账号 stoken 不被换票、无 stoken 条目不遮挡同账号可用条目、同账号跨游戏 stoken 换票两次且带 dst=2/4 + mid、不再调用已废弃的 `bbsGetCookie`、非 v2 或缺 mid 一次换票都不发并回落账号 CK）、命令正则允许末尾附带 9~10 位 UID | 无（内存替身，无真实 stoken 目录） |
 | `gs-gacha-merge-order.test.mjs` | 原神抽卡合并 `mergeJson` 排序（从源码 VM 提取函数执行）：19 位相邻 ID 新记录在前（含 `Number` 精度相等的前提断言）、远端覆盖本地与去重、不同长度数值降序、空输入；静态约束不得再用 `Number(...)` 相减、必须是 `localeCompare` + `numeric` | 无 |
 | `test/proxy-speak-identity.test.mjs` | 代发言注入事件的身份字段（`_buildProxyEvent`）：`originalUserId` / `mainUserId` 必须被清掉（否则 genshin `NoteUser.create` 优先按原用户建档、`mainUserI
+| `ledger.test.mjs` | 札记整形（`model/mys/ledger.js`）：月份解析（数字/中文/默认/最近三个月/跨年 YYYYMM）、金额缩写、原神与星铁字段映射、来源配色 | 无（纯函数 + 合成数据） |
 | `role-index.test.mjs` | 数据总览整形（`model/mys/roleIndex.js`）：上限防呆（超上限只显示已获得）、宝箱获取率等级与超限、家园行、探索地区跳过/合并（层岩地下、沉玉谷三处、声望、供奉）、七圣卡片、上限表读取 | 无（纯函数 + 合成数据） |
 | `note.test.mjs` | 实时便笺整形（`model/mys/note.js`）：时长/百分比工具、原神与星铁字段映射、恢复时间文案、派遣状态、超上限夹取 | 无（纯函数 + 合成数据） |
 | `account-model.test.mjs` | 账号视图与级联删除（`model/mys/accountView.js` / `accountOps.js` / `checkCkStatus.js`）：ck / sk / 注册三类来源、全局序号与当前 UID、删 ck 保留 sk、删 sk 连带 CK、删 uid 只删注册、CK 状态四档（0/1/2/3） | 无（`AXIU_DB_STORAGE` + `AXIU_STOKEN_DIR` 临时目录 + stub fetch） |
