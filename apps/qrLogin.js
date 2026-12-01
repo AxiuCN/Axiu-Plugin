@@ -11,6 +11,7 @@ import { getServer } from '../model/mys/passportUtils.js'
 import { render } from '../components/render.js'
 import { getPluginConfig } from '../components/config.js'
 import { buildV2Cookie } from '../components/mysCookie.js'
+import { bindCk } from '../model/mys/ckBind.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
 export class QrLoginApp extends plugin {
@@ -96,11 +97,11 @@ export class QrLoginApp extends plugin {
       e.msg = loginRes.cookie
       e.raw_message = loginRes.cookie
       try {
-        const userck = (await import('../../../plugins/genshin/model/user.js')).default
-        await (new userck(e)).bing()
+        await bindCk(e, loginRes.cookie)
         logger?.info(`${LOG_PREFIX} 扫码登录自动绑定CK成功: QQ=${e.user_id}`)
       } catch (err) {
         logger?.warn(`${LOG_PREFIX} 自动绑定CK失败: QQ=${e.user_id} ${err.message}`)
+        e.reply(`自动绑定CK失败：${err.message}`)
       }
     } finally {
       e.reply = origReply
@@ -216,9 +217,8 @@ export class QrLoginApp extends plugin {
         } else {
           // 绑定到 V3 cookie 系统
           try {
-            const userck = (await import('../../../plugins/genshin/model/user.js')).default
             e.ck = e.msg
-            await (new userck(e)).bing()
+            await bindCk(e, e.msg)
           } catch (err) {
             logger.error(`${LOG_PREFIX} 绑定cookie失败: ${err.message}`)
             e.reply(`uid:${stoken[item].uid},绑定cookie失败：${err.message}`)

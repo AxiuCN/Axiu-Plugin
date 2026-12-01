@@ -18,8 +18,12 @@ process.env.AXIU_DB_STORAGE = dbFile
 
 // fetch 桩必须在 import 模型之前：框架的 node-fetch 是 `export default global.fetch` 的薄封装
 const fetchCalls = []
+let fetchMode = 'ok'
 globalThis.fetch = async url => {
   fetchCalls.push(String(url))
+  if (fetchMode === 'expired') {
+    return { ok: true, json: async () => ({ retcode: -100, message: '登录失效，请重新登录' }) }
+  }
   return {
     ok: true,
     json: async () => ({
@@ -142,6 +146,49 @@ console.log('=== 查询池 ===')
   const countKey = [...store.zsets.keys()].find(k => k.endsWith('query-detail-count'))
   check('查询池写了计数表', !!countKey, [...store.zsets.keys()].join(','))
   check('计数表记录了该账号', store.zsets.get(countKey)?.has('90000002'), JSON.stringify([...(store.zsets.get(countKey) || new Map())]))
+}
+
+console.log('=== 绑定链路（bindCk）===')
+{
+  const { bindCk } = await importMod('model/mys/ckBind.js')
+  const COOKIE = 'ltuid=90000003;account_id=90000003;cookie_token=z;'
+  const ev = { user_id: '10003' }
+  const bound = await bindCk(ev, COOKIE)
+  check('bindCk 写库并返回角色', bound.ltuid === '90000003' && bound.uids.gs[0] === '100000002', JSON.stringify(bound.uids))
+  check('绑定后回写 e.user', ev.user?.qq === '10003')
+  check('用户行记录了该账号', (await UserDB.find('10003')).ltuids === '90000003')
+
+  const again = await bindCk(ev, COOKIE)
+  check('同一 QQ 重复绑定不报错', again.ltuid === '90000003')
+
+  let rejected
+  try {
+    await bindCk({ user_id: '10004' }, COOKIE)
+  } catch (err) {
+    rejected = err
+  }
+  check('其他 QQ 绑定同一 CK 被拒绝', /已绑定其他 QQ/.test(rejected?.message || ''), rejected?.message)
+  check('被拒时未写入该用户', !(await UserDB.find('10004')).ltuids)
+
+  fetchMode = 'expired'
+  let expired
+  try {
+    await bindCk({ user_id: '10005' }, 'ltuid=90000005;account_id=90000005;cookie_token=w;')
+  } catch (err) {
+    expired = err
+  }
+  check('CK 失效时抛出可读原因', /失效/.test(expired?.message || ''), expired?.message)
+  check('失效账号未落库', !(await MysUserDB.find('90000005')))
+  check('失效时未写入用户', !(await UserDB.find('10005')).ltuids)
+  fetchMode = 'ok'
+
+  let badCookie
+  try {
+    await bindCk({ user_id: '10006' }, 'cookie_token=no-ltuid;')
+  } catch (err) {
+    badCookie = err
+  }
+  check('缺少 ltuid 时直接拒绝', /ltuid/.test(badCookie?.message || ''), badCookie?.message)
 }
 
 finish()

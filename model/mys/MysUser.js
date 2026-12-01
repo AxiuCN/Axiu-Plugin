@@ -215,8 +215,9 @@ export default class MysUser extends BaseModel {
         if (serv === 'hoyolab') this.type = 'hoyolab'
         break
       }
-      if (roleRes?.retcode * 1 === -100) msg = '该ck已失效，请重新登录获取'
-      msg = roleRes?.message || 'error'
+      if (!roleRes) msg = '角色列表请求失败（网络异常）'
+      else if (roleRes.retcode * 1 === -100) msg = '该ck已失效，请重新登录获取'
+      else msg = roleRes.message || 'error'
     }
 
     if (!res) return err(msg)
@@ -263,7 +264,12 @@ export default class MysUser extends BaseModel {
       mys: 'https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie',
       hoyolab: 'https://sg-public-api.hoyolab.com/binding/api/getUserGameRolesByCookie'
     }
-    let res = await fetch(url[serv], { method: 'get', headers: { Cookie: this.ck } })
+    // 宿主 fetch 为 undici：timeout 选项会被忽略，统一用 AbortSignal
+    let res = await fetch(url[serv], {
+      method: 'get',
+      headers: { Cookie: this.ck },
+      signal: AbortSignal.timeout(10000)
+    })
     if (!res.ok) return false
     res = await res.json()
     return res

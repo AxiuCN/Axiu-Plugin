@@ -441,10 +441,10 @@ export default class MysSrApi extends MysApi {
         cookieToken
       })
 
-      // 更新账号级 ck 数据（对齐 genshin ckRefresh：不调用 user.js bing()，刷新不改变 QQ↔账号 归属）
+      // 更新账号级 ck 数据（不经过 addMysUser：刷新不改变 QQ↔账号 归属）
       // 仅让所有引用该账号的查询/用户拿到新 ck，防止刷新把账号挂到与查询无关的用户名下
       try {
-        const MysUser = (await import('../../../genshin/model/mys/MysUser.js')).default
+        const MysUser = (await import('./MysUser.js')).default
         const mys = await MysUser.create(found.stoken.stuid)
         if (!mys) {
           logger.warn(`${LOG_PREFIX}[MysSrApi] 无账号记录可更新 ltuid:${found.stoken.stuid}`)

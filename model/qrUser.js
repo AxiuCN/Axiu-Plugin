@@ -64,7 +64,7 @@ export default class QrUser {
   async getCookie (e, game = 'gs') {
     let skuid, cookie, uid
 
-    // 尝试从 genshin 插件获取（V3 运行时）：UID 与 CK 都按目标游戏取
+    // 从 V3 用户模型取（框架 Proxy 或本插件 NoteUser，接口同形）：UID 与 CK 都按目标游戏取
     if (e?.user?.getUid) {
       uid = e.user.getUid(game)
       cookie = (e.user.getMysUser ? e.user.getMysUser(game) : e.user.mysUser)?.ck
