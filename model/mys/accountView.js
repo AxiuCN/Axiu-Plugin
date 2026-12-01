@@ -1,0 +1,128 @@
+/**
+ * 账号视图 — 把 sk / ck / uid 三层合成一份「当前 QQ 的账号全貌」
+ *
+ * 视图与删除命令共用同一份数据与**全局序号**（`#uid` 图的行号），
+ * 保证「图上第 N 行」与「#删除xx N」始终指同一条。
+ */
+import stokenStore from '../stokenStore.js'
+
+export const GAMES = [
+  { key: 'gs', name: '原神', mark: '#' },
+  { key: 'sr', name: '星穹铁道', mark: '*' },
+  { key: 'zzz', name: '绝区零', mark: '%' }
+]
+
+/**
+ * 由 sk 条目里的 region 推断游戏（seachUid 只抓原神与星铁）
+ * @param {string} region 区服标识
+ * @returns {'gs'|'sr'}
+ */
+export function gameOfRegion (region = '') {
+  return /^prod_/.test(String(region)) ? 'sr' : 'gs'
+}
+
+/**
+ * 读当前 QQ 的 sk 账号（按 stuid 聚合多角色）
+ * @param {string|number} qq QQ 号
+ * @returns {Promise<object[]>} 账号列表（带序号）
+ */
+export async function listSkAccounts (qq) {
+  const data = await stokenStore.getUserStoken(qq)
+  const map = new Map()
+  for (const [key, st] of Object.entries(data || {})) {
+    const stuid = String(st?.stuid || '')
+    if (!stuid) continue
+    let acc = map.get(stuid)
+    if (!acc) {
+      acc = { stuid, stoken: String(st?.stoken || ''), mid: String(st?.mid || ''), ltoken: String(st?.ltoken || ''), uids: [] }
+      map.set(stuid, acc)
+    }
+    acc.uids.push({
+      uid: String(st?.uid || key),
+      game: gameOfRegion(st?.region),
+      region: st?.region || '',
+      regionName: st?.region_name || ''
+    })
+  }
+  return [...map.values()].map((acc, i) => ({
+    index: i + 1,
+    ...acc,
+    isV2: acc.stoken.startsWith('v2_'),
+    canExchange: acc.stoken.startsWith('v2_') && !!acc.mid
+  }))
+}
+
+/**
+ * 构建当前 QQ 的账号视图
+ * @param {object} user NoteUser 实例
+ * @returns {Promise<{qq: string, games: object[], rows: object[], skAccounts: object[]}>}
+ */
+export async function buildAccountView (user) {
+  const qq = String(user.qq)
+  const skAccounts = await listSkAccounts(qq)
+
+  const games = GAMES.map(g => ({
+    ...g,
+    currentUid: String(user.getUid(g.key) || ''),
+    uidList: []
+  }))
+  const gameMap = new Map(games.map(g => [g.key, g]))
+
+  // CK 带来的 UID
+  const ckRows = []
+  for (const [ltuid, mys] of Object.entries(user.mysUsers || {})) {
+    if (!mys) continue
+    for (const g of GAMES) {
+      for (const uid of mys.uids?.[g.key] || []) {
+        ckRows.push({ uid: String(uid), game: g.key, source: 'ck', ltuid: String(ltuid) })
+      }
+    }
+  }
+
+  // sk 带来、且 CK 未覆盖的 UID
+  const skRows = []
+  for (const acc of skAccounts) {
+    for (const u of acc.uids) skRows.push({ uid: u.uid, game: u.game, source: 'sk', stuid: acc.stuid })
+  }
+
+  // 手动注册的 UID
+  const regRows = []
+  for (const g of GAMES) {
+    for (const uid of Object.keys(user._games?.[g.key]?.data || {})) {
+      regRows.push({ uid: String(uid), game: g.key, source: 'reg' })
+    }
+  }
+
+  const rows = []
+  for (const g of games) {
+    const seen = new Set()
+    const push = ds => {
+      if (seen.has(ds.uid)) return
+      seen.add(ds.uid)
+      const item = {
+        ...ds,
+        no: rows.length + 1,
+        current: String(ds.uid) === g.currentUid
+      }
+      rows.push(item)
+      gameMap.get(g.key).uidList.push(item)
+    }
+    for (const ds of ckRows) if (ds.game === g.key) push(ds)
+    for (const ds of skRows) if (ds.game === g.key) push(ds)
+    for (const ds of regRows) if (ds.game === g.key) push(ds)
+  }
+
+  return { qq, games, rows, skAccounts }
+}
+
+/**
+ * 按视图序号取行
+ * @param {object} user NoteUser 实例
+ * @param {number|string} index 序号（1 起）
+ * @returns {Promise<{view: object, row: object}|null>}
+ */
+export async function resolveRow (user, index) {
+  const view = await buildAccountView(user)
+  const row = view.rows[Number(index) - 1]
+  return row ? { view, row } : null
+}

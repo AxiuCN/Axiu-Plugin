@@ -1,0 +1,182 @@
+/**
+ * 账号视图与删除级联（model/mys/accountView.js、accountOps.js、checkCkStatus.js）
+ *
+ * 覆盖：
+ * - 视图：ck / sk / 手动注册三类来源、全局序号、当前 UID 标记
+ * - 级联：删 ck 保留 sk；删 sk 连带 CK；删 uid 只删注册
+ * - CK 状态：正常 / 只能查角色 / 只能查体力 / 失效 四档
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { importMod, installFrameworkStubs, checker, tmpDir } from './_helper.mjs'
+
+const dbFile = path.join(tmpDir, 'account-model.db')
+fs.rmSync(dbFile, { force: true })
+process.env.AXIU_DB_STORAGE = dbFile
+
+const stokenDir = path.join(tmpDir, 'stoken')
+fs.rmSync(stokenDir, { recursive: true, force: true })
+fs.mkdirSync(stokenDir, { recursive: true })
+process.env.AXIU_STOKEN_DIR = stokenDir
+
+/** 按 ltuid 末两位生成角色，保证各测试用户互不共用账号 */
+const uidOf = (prefix, ltuid) => `${prefix}00000${ltuid.slice(-2)}`
+const ROLES = {}
+for (const ltuid of ['96000001', '96000009', '96000011', '96000012', '96000013', '96000014', '96000015']) {
+  const games = ['96000009', '96000012', '96000014'].includes(ltuid)
+    ? [['hk4e_cn', '1'], ['hkrpg_cn', '2']]
+    : [['hk4e_cn', '1'], ['hkrpg_cn', '2'], ['nap_cn', '3']]
+  ROLES[ltuid] = games.map(([biz, p]) => ({ game_biz: biz, game_uid: uidOf(p, ltuid) }))
+}
+
+let failAt = ''
+globalThis.fetch = async (url, options = {}) => {
+  const u = String(url)
+  const cookie = options?.headers?.Cookie || options?.headers?.cookie || ''
+  const ltuid = /(?:ltuid|account_id)=(\d+)/.exec(cookie)?.[1]
+
+  if (u.includes('binding/api/getUserGameRolesByCookie')) {
+    return { ok: true, json: async () => ({ retcode: 0, data: { list: ROLES[ltuid] || [] } }) }
+  }
+  if (u.includes('device-fp/api/getFp')) {
+    return { ok: true, json: async () => ({ retcode: 0, data: { device_fp: 'FP-STUB' } }) }
+  }
+  if (u.includes('dailyNote') || u.includes('api/note')) {
+    if (failAt === 'note') return { ok: true, json: async () => ({ retcode: -100, message: '登录失效' }) }
+    return { ok: true, json: async () => ({ retcode: 0, data: { current_resin: 1 } }) }
+  }
+  if (u.includes('character/list')) {
+    if (failAt === 'character') return { ok: true, json: async () => ({ retcode: 1034, message: '验证码' }) }
+    return { ok: true, json: async () => ({ retcode: 0, data: { list: [] } }) }
+  }
+  if (u.includes('calculate/v1/sync/avatar/detail')) {
+    if (failAt === 'detail') return { ok: true, json: async () => ({ retcode: -1002, message: '伙伴不存在' }) }
+    return { ok: true, json: async () => ({ retcode: 0, data: { avatar: {} } }) }
+  }
+  return { ok: true, json: async () => ({ retcode: 0, data: {} }) }
+}
+
+installFrameworkStubs()
+const { check, finish } = checker()
+
+const { default: NoteUser } = await importMod('model/mys/NoteUser.js')
+const { bindCk } = await importMod('model/mys/ckBind.js')
+const { buildAccountView } = await importMod('model/mys/accountView.js')
+const { deleteUid, deleteCk, deleteSk } = await importMod('model/mys/accountOps.js')
+const { checkCkStatus } = await importMod('model/mys/checkCkStatus.js')
+const { default: stokenStore } = await importMod('model/stokenStore.js')
+
+const ckOf = ltuid => `ltuid=${ltuid};account_id=${ltuid};cookie_token=t;`
+const skEntry = (ltuid, uid, region) => ({
+  stuid: ltuid,
+  stoken: 'v2_xyz',
+  mid: 'MID1',
+  uid,
+  region,
+  region_name: region.startsWith('prod') ? '星穹列车' : '天空岛'
+})
+const sourceOf = (view, uid) => view.rows.find(r => r.uid === uid)?.source
+
+console.log('=== 视图：三类来源与序号 ===')
+const QQ_VIEW = '60001'
+await bindCk({ user_id: QQ_VIEW }, ckOf('96000001'))
+await bindCk({ user_id: QQ_VIEW }, ckOf('96000009'))
+// sk-only 账号：两个角色
+await stokenStore.saveBingStoken(QQ_VIEW, {
+  [uidOf('1', '96000019')]: skEntry('96000019', uidOf('1', '96000019'), 'cn_gf01'),
+  [uidOf('2', '96000019')]: skEntry('96000019', uidOf('2', '96000019'), 'prod_gf_cn')
+})
+const viewUser = await NoteUser.create(QQ_VIEW)
+viewUser.addRegUid('123456789', 'gs')
+const view0 = await buildAccountView(viewUser)
+{
+  check('ck 来源被识别', sourceOf(view0, uidOf('1', '96000001')) === 'ck', JSON.stringify(view0.rows.map(r => r.uid + ':' + r.source)))
+  check('sk 来源被识别（只有 sk 的账号）', sourceOf(view0, uidOf('1', '96000019')) === 'sk')
+  check('注册来源被识别', sourceOf(view0, '123456789') === 'reg')
+  check('同账号多角色按 stuid 聚合', view0.skAccounts.length === 1 && view0.skAccounts[0].uids.length === 2, JSON.stringify(view0.skAccounts))
+  check('序号与行序一致', view0.rows.every((r, i) => r.no === i + 1))
+  check('当前 UID 被标记', view0.rows.find(r => r.current)?.uid === String(viewUser.getUid('gs')))
+}
+
+console.log('=== 删 ck：保留 sk ===')
+const QQ_CK = '60002'
+await bindCk({ user_id: QQ_CK }, ckOf('96000011'))
+await bindCk({ user_id: QQ_CK }, ckOf('96000012'))
+await stokenStore.saveBingStoken(QQ_CK, {
+  [uidOf('1', '96000012')]: skEntry('96000012', uidOf('1', '96000012'), 'cn_gf01'),
+  [uidOf('2', '96000012')]: skEntry('96000012', uidOf('2', '96000012'), 'prod_gf_cn')
+})
+{
+  const user = await NoteUser.create(QQ_CK)
+  const view = await buildAccountView(user)
+  await deleteCk(user, view.rows.find(r => r.uid === uidOf('1', '96000011')))
+
+  const after = await buildAccountView(user)
+  check('被删 CK 的角色消失', !after.rows.some(r => r.uid === uidOf('1', '96000011')))
+  check('另一个 CK 不受影响', sourceOf(after, uidOf('1', '96000012')) === 'ck')
+  check('stoken 文件保留', Object.keys(await stokenStore.getUserStoken(QQ_CK)).length === 2)
+}
+
+console.log('=== 删 sk：连带 CK ===')
+const QQ_SK = '60003'
+await bindCk({ user_id: QQ_SK }, ckOf('96000013'))
+await bindCk({ user_id: QQ_SK }, ckOf('96000014'))
+await stokenStore.saveBingStoken(QQ_SK, {
+  [uidOf('1', '96000014')]: skEntry('96000014', uidOf('1', '96000014'), 'cn_gf01'),
+  [uidOf('2', '96000014')]: skEntry('96000014', uidOf('2', '96000014'), 'prod_gf_cn')
+})
+{
+  const user = await NoteUser.create(QQ_SK)
+  const view = await buildAccountView(user)
+  await deleteSk(user, view.rows.find(r => r.uid === uidOf('1', '96000014')))
+
+  const after = await buildAccountView(user)
+  check('stoken 条目被清空', Object.keys(await stokenStore.getUserStoken(QQ_SK)).length === 0)
+  check('连带 CK 被删除', !after.rows.some(r => r.ltuid === '96000014' && r.source === 'ck'))
+  check('该账号角色消失', !after.rows.some(r => r.uid === uidOf('1', '96000014') || r.uid === uidOf('2', '96000014')))
+  check('其他账号的 CK 不受影响', sourceOf(after, uidOf('2', '96000013')) === 'ck')
+}
+
+console.log('=== 删 uid：只删注册 ===')
+const QQ_UID = '60004'
+await bindCk({ user_id: QQ_UID }, ckOf('96000015'))
+{
+  const user = await NoteUser.create(QQ_UID)
+  user.addRegUid('123456789', 'gs')
+  const view = await buildAccountView(user)
+  await deleteUid(user, view.rows.find(r => r.uid === '123456789'))
+
+  const after = await buildAccountView(user)
+  check('注册 UID 被删除', !after.rows.some(r => r.uid === '123456789'))
+  check('CK 不受影响', sourceOf(after, uidOf('1', '96000015')) === 'ck')
+
+  let errCk
+  try {
+    await deleteUid(user, after.rows.find(r => r.uid === uidOf('1', '96000015')))
+  } catch (err) {
+    errCk = err
+  }
+  check('对 ck 行用 #删除uid 会报错', /不是手动绑定/.test(errCk?.message || ''), errCk?.message)
+}
+
+console.log('=== CK 状态四档 ===')
+{
+  failAt = ''
+  const ok = await checkCkStatus(ckOf('96000001'))
+  check('正常', ok.status === 0 && ok.uids.length === 3, JSON.stringify(ok))
+
+  failAt = 'detail'
+  const s1 = await checkCkStatus(ckOf('96000001'))
+  check('只能查角色（详情失败→1）', s1.status === 1, JSON.stringify(s1))
+
+  failAt = 'character'
+  const s2 = await checkCkStatus(ckOf('96000001'))
+  check('只能查体力（角色失败→2）', s2.status === 2, JSON.stringify(s2))
+
+  failAt = 'note'
+  const s3 = await checkCkStatus(ckOf('96000001'))
+  check('失效（便笺失败→3）', s3.status === 3, JSON.stringify(s3))
+  failAt = ''
+}
+
+finish()

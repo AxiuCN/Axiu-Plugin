@@ -8,6 +8,12 @@ import lodash from 'lodash'
 const plugin = 'Axiu-Plugin'
 const _path = process.cwd()
 
+/** stoken 目录：测试用 AXIU_STOKEN_DIR 重定向（自动补目录分隔符），生产不设该变量 */
+const stokenDir = () => {
+  const dir = process.env.AXIU_STOKEN_DIR || `./plugins/${plugin}/data/stoken/`
+  return /[\\/]$/.test(dir) ? dir : dir + '/'
+}
+
 class StokenStore {
   /** 通用 YAML 读取 */
   getfileYaml (path, name) {
@@ -32,7 +38,7 @@ class StokenStore {
   async getUserStoken (userId) {
     try {
       const ck = YAML.parse(
-        fs.readFileSync(`plugins/${plugin}/data/stoken/${userId}.yaml`, 'utf8')
+        fs.readFileSync(`${stokenDir()}${userId}.yaml`, 'utf8')
       )
       return ck || {}
     } catch (ex) {
@@ -43,7 +49,7 @@ class StokenStore {
   /** 读取全部用户绑定的 stoken */
   async getBingStoken () {
     const ck = []
-    const dir = `plugins/${plugin}/data/stoken/`
+    const dir = stokenDir()
     if (!fs.existsSync(dir)) return ck
     const files = fs.readdirSync(dir).filter(file => file.endsWith('.yaml'))
 
@@ -80,13 +86,13 @@ class StokenStore {
    *  权限：目录 0700 / 文件 0600，仅 Bot 运行用户可读（stoken 为高权限凭据）
    */
   saveBingStoken (userId, data) {
-    const file = `./plugins/${plugin}/data/stoken/${userId}.yaml`
+    const file = `${stokenDir()}${userId}.yaml`
     if (lodash.isEmpty(data)) {
       fs.existsSync(file) && fs.unlinkSync(file)
       return
     }
     // 确保目录存在（0700）
-    const dir = `./plugins/${plugin}/data/stoken/`
+    const dir = stokenDir()
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
 
     let ck = {}
@@ -112,7 +118,7 @@ class StokenStore {
    * @returns {boolean} 是否删除了条目
    */
   deleteStokenEntry (userId, uid) {
-    const file = `./plugins/${plugin}/data/stoken/${userId}.yaml`
+    const file = `${stokenDir()}${userId}.yaml`
     try {
       if (!fs.existsSync(file)) return false
       const ck = YAML.parse(fs.readFileSync(file, 'utf8')) || {}
