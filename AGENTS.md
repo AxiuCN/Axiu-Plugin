@@ -43,6 +43,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 米游社过码（captchaHandler / test_nine / GT-Manual） | [`docs/模块-过码.md`](docs/模块-过码.md) |
 | 扫码登录、原神/星铁抽卡记录、星铁 CK 自动刷新 | [`docs/模块-扫码与抽卡.md`](docs/模块-扫码与抽卡.md) |
 | 米游社签到（命令 / 定时任务 / Python 桥接） | [`docs/模块-签到.md`](docs/模块-签到.md) |
+| 账号管理（sk / ck / uid 三层、视图与删除命令、级联、序号） | [`docs/模块-账号管理.md`](docs/模块-账号管理.md) |
 | 星铁终局挑战、原神终局挑战与两套排行榜 | [`docs/模块-挑战与排行.md`](docs/模块-挑战与排行.md) |
 | 圣遗物/遗器总榜、排行榜定时刷新（miao 群排行摊平） | [`docs/模块-圣遗物总榜.md`](docs/模块-圣遗物总榜.md) |
 | 入群审核、代发言、插件帮助 | [`docs/模块-审核与杂项.md`](docs/模块-审核与杂项.md) |
