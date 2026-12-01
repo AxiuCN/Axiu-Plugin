@@ -1,0 +1,57 @@
+{{extend defaultLayout}}
+
+{{block 'css'}}
+<link rel="stylesheet" type="text/css" href="{{_res_path}}/role-index/explore.css"/>
+{{/block}}
+
+{{block 'main'}}
+<div class="ri-page">
+  <div class="ri-head">
+    {{if avatar}}<img class="ri-avatar" src="{{avatar}}"/>{{/if}}
+    <div class="ri-head-main">
+      <div class="ri-name">{{name}}<span class="ri-lv">{{if level}}Lv.{{level}}{{/if}}</span></div>
+      <div class="ri-sub">{{region}} | UID {{uid}}</div>
+    </div>
+    <div class="ri-time">{{nowText}}</div>
+  </div>
+
+  <div class="ri-tab">数据总览</div>
+  <div class="ri-grid">
+    {{each lines row}}
+    <div class="ri-row">
+      {{each row item}}
+      <div class="ri-item">
+        <div class="ri-num"{{if item.color}} style="color:{{item.color}}"{{/if}}>{{item.text}}</div>
+        <div class="ri-label">{{item.label}}</div>
+      </div>
+      {{/each}}
+    </div>
+    {{/each}}
+  </div>
+
+  {{if cards}}
+  <div class="ri-tab">七圣召唤</div>
+  <div class="ri-cards">
+    <div class="ri-card-level">{{cards.level}}</div>
+    <div class="ri-card-rows">
+      <div class="ri-card-row"><span>已收集角色牌</span><b>{{cards.avatar}}</b></div>
+      <div class="ri-card-row"><span>已收集行动牌</span><b>{{cards.action}}</b></div>
+    </div>
+  </div>
+  {{/if}}
+
+  <div class="ri-tab">地图探索</div>
+  <div class="ri-areas">
+    {{each areas area}}
+    <div class="ri-area">
+      <img class="ri-area-icon" src="{{_res_path}}/role-index/areas/{{area.icon}}"/>
+      <div class="ri-area-lines">
+        {{each area.lines line}}
+        <div class="ri-area-line"><span class="ri-area-name">{{line.name}}</span><span class="ri-area-val">{{line.text}}</span></div>
+        {{/each}}
+      </div>
+    </div>
+    {{/each}}
+  </div>
+</div>
+{{/block}}

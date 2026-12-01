@@ -1,0 +1,140 @@
+/* 数据总览 */
+.ri-page {
+  width: 750px;
+  padding: 24px 26px 14px;
+  background: #f3f4f8;
+  font-family: Number, YS, sans-serif;
+  color: #3b3f4c;
+}
+.ri-head {
+  display: flex;
+  align-items: center;
+  background: #fff;
+  border-radius: 16px;
+  padding: 16px 20px;
+  box-shadow: 0 2px 10px rgba(60, 70, 100, 0.07);
+}
+.ri-avatar {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #e8eaf1;
+  margin-right: 16px;
+}
+.ri-head-main { flex: 1; min-width: 0; }
+.ri-name {
+  font-size: 30px;
+  font-weight: 700;
+  color: #2f3340;
+}
+.ri-lv {
+  margin-left: 10px;
+  font-size: 20px;
+  font-weight: 500;
+  color: #8a8f9e;
+}
+.ri-sub {
+  margin-top: 4px;
+  font-size: 19px;
+  color: #8a8f9e;
+}
+.ri-time {
+  font-size: 18px;
+  color: #a6abb9;
+}
+
+.ri-tab {
+  margin: 20px 0 10px;
+  padding-left: 10px;
+  border-left: 6px solid #7db8ff;
+  font-size: 24px;
+  font-weight: 700;
+  color: #4a4f5e;
+}
+.ri-grid {
+  background: #fff;
+  border-radius: 14px;
+  padding: 8px 10px;
+}
+.ri-row {
+  display: flex;
+  padding: 6px 0;
+}
+.ri-item {
+  flex: 1;
+  text-align: center;
+  min-width: 0;
+}
+.ri-num {
+  font-size: 24px;
+  font-weight: 700;
+  color: #2f3340;
+  white-space: nowrap;
+}
+.ri-label {
+  margin-top: 2px;
+  font-size: 17px;
+  color: #9aa0b2;
+}
+
+.ri-cards {
+  display: flex;
+  align-items: center;
+  background: #fff;
+  border-radius: 14px;
+  padding: 16px 22px;
+}
+.ri-card-level {
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  background: #f3e9d7;
+  color: #a97f43;
+  font-size: 30px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 66px;
+  margin-right: 20px;
+}
+.ri-card-rows { flex: 1; }
+.ri-card-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 20px;
+  color: #6b7285;
+  padding: 4px 0;
+}
+.ri-card-row b { color: #3b3f4c; }
+
+.ri-areas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.ri-area {
+  width: 335px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  background: #2f3a56;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+.ri-area-icon {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  margin-right: 12px;
+}
+.ri-area-lines { flex: 1; min-width: 0; }
+.ri-area-line {
+  display: flex;
+  justify-content: space-between;
+  font-size: 18px;
+  line-height: 24px;
+  color: #dfe4f2;
+}
+.ri-area-name { color: #b9c2da; }
+.ri-area-val { font-weight: 700; }

@@ -1,0 +1,24 @@
+# 数据总览的「上限」表（接口只给已获得数，总数需随版本手工维护）
+# 已获得 > 上限时，界面只显示已获得数并标「上限待更新」，不计算百分比
+
+achievement: 1844
+avatar: 121
+level: 60
+
+magic_chest: 416
+luxurious_chest: 410
+precious_chest: 1073
+exquisite_chest: 3372
+common_chest: 3838
+
+way_point: 839
+domain: 74
+
+anemoculus: 66
+geoculus: 131
+electroculus: 181
+dendroculus: 271
+hydroculus: 271
+pyroculus: 271
+moonoculus: 271
+iceculus: 140
