@@ -39,7 +39,7 @@ console.log('=== 调用点必须复用组件（静态约束） ===')
     'model/qrUser.js',
     'apps/qrLogin.js',
     'apps/srGachaLog.js',
-    'model/mys/mysSrApi.js',
+    'model/mys/ckRefresh.js',
     'modules/mysSignin/signinManager.js'
   ]
   const missing = callers.filter(rel => !/buildV2Cookie/.test(fs.readFileSync(path.join(pluginRoot, rel), 'utf8')))

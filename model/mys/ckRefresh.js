@@ -1,0 +1,164 @@
+/**
+ * CK 自动刷新 — 接口返回 10001 + login 时用 stoken 换票刷新并重试原请求
+ *
+ * 与 genshin ckRefresh 的差别：
+ * - 走 v2 换票接口（dst=2 换 ltoken_v2、dst=4 换 cookie_token_v2）；旧的
+ *   getCookieAccountInfoBySToken 已废弃，返回 -464
+ * - 写库用本插件自有 MysUser，只更新账号级 ck，**不经过 addMysUser**：
+ *   刷新不改变 QQ↔账号 归属，避免把账号挂到触发查询的人名下
+ *
+ * 并发语义：同一 ltuid 的多个并发请求只有第一个刷新，其余等待其结果。
+ */
+import stokenStore from '../stokenStore.js'
+import QrUser from '../qrUser.js'
+import { buildV2Cookie } from '../../components/mysCookie.js'
+import { LOG_PREFIX } from '../../components/constants.js'
+
+/** Map<ltuid, Promise<string|null>> 刷新互斥 */
+const refreshLocks = new Map()
+
+/** 从 cookie 串取 ltuid */
+function getLtuid (cookie) {
+  if (typeof cookie !== 'string') return cookie?.ltuid || cookie?.account_id || ''
+  const matched = cookie.match(/(?:^|[;&]\s*)(?:ltuid|account_id)=([^;&\s]+)/i)
+  return matched ? matched[1] : ''
+}
+
+/**
+ * 按 ltuid 查找 stoken 条目
+ * @param {string} ltuid 米游社账号 ID
+ * @returns {Promise<{userId: string, stoken: object}|null>}
+ */
+export async function findStokenByLtuid (ltuid) {
+  try {
+    const allStokens = await stokenStore.getBingStoken()
+    for (const userStokens of allStokens) {
+      for (const st of Object.values(userStokens)) {
+        if (String(st?.stuid) === String(ltuid)) {
+          return { userId: String(st.userId), stoken: st }
+        }
+      }
+    }
+  } catch (err) {
+    logger?.error(`${LOG_PREFIX}[CK自动刷新] 搜索 stoken 失败: ${err.message}`)
+  }
+  return null
+}
+
+/**
+ * 用 stoken 换一套新 cookie
+ * @param {{userId: string, stoken: object}} found
+ * @returns {Promise<string|null>}
+ */
+async function exchangeCookie (found) {
+  const st = found.stoken || {}
+  const mid = st.mid || ''
+  if (!String(st.stoken || '').startsWith('v2_') || !mid) {
+    logger?.warn(`${LOG_PREFIX}[CK自动刷新] stoken 不可换票（非 v2 或缺少 mid）ltuid:${st.stuid}`)
+    return null
+  }
+
+  const qrUser = new QrUser({ user_id: found.userId, uid: st.uid })
+  const ex2 = await qrUser.getData('exchange', { token: st.stoken, mid, dstTokenType: 2 }, false)
+  const ex4 = await qrUser.getData('exchange', { token: st.stoken, mid, dstTokenType: 4 }, false)
+  const ltoken = ex2?.data?.token?.token
+  const cookieToken = ex4?.data?.token?.token
+  if (!ltoken || !cookieToken) {
+    const fail = !ltoken ? ex2 : ex4
+    logger?.warn(`${LOG_PREFIX}[CK自动刷新] 换票失败 ltuid:${st.stuid}: ${fail?.message || fail?.retcode}`)
+    return null
+  }
+
+  return buildV2Cookie({ stuid: st.stuid, mid, ltoken, cookieToken })
+}
+
+/**
+ * 刷新并回写账号级 ck
+ * @param {string} ltuid 米游社账号 ID
+ * @param {{userId: string, stoken: object}} found
+ * @returns {Promise<string|null>} 新 cookie，失败返回 null
+ */
+async function doRefresh (ltuid, found) {
+  logger?.info(`${LOG_PREFIX}[CK自动刷新] 检测到 ck 失效 ltuid:${ltuid}，尝试用 stoken 刷新`)
+  const cookie = await exchangeCookie(found)
+  if (!cookie) return null
+
+  try {
+    // 动态 import：MysUser 将来接 checkCkStatus 时会反向依赖 MysApi，避免静态循环
+    const { default: MysUser } = await import('./MysUser.js')
+    const mys = await MysUser.create(ltuid)
+    if (!mys) {
+      logger?.warn(`${LOG_PREFIX}[CK自动刷新] 无账号记录可更新 ltuid:${ltuid}`)
+      return null
+    }
+    mys.setCkData({ ck: cookie })
+    await mys.save()
+    logger?.info(`${LOG_PREFIX}[CK自动刷新] ck 刷新成功 ltuid:${ltuid}`)
+    return cookie
+  } catch (err) {
+    logger?.error(`${LOG_PREFIX}[CK自动刷新] 账号 ck 写入失败: ${err.message}`)
+    return null
+  }
+}
+
+/**
+ * 刷新当前请求所用 cookie 并重试原请求
+ * @param {object} mysApi MysApi 实例
+ * @param {string} type 接口类型
+ * @param {object} data 请求参数
+ * @param {boolean} cached 是否写缓存
+ * @returns {Promise<object|false>} 重试结果；无法刷新时返回 false
+ */
+export async function refreshAndRetry (mysApi, type, data, cached, found = null) {
+  const ltuid = found ? String(found.stoken.stuid) : getLtuid(mysApi.cookie)
+  if (!ltuid) return false
+
+  if (!found) found = await findStokenByLtuid(ltuid)
+  if (!found) return false
+
+  let newCookie
+  const running = refreshLocks.get(ltuid)
+  if (running) {
+    logger?.info(`${LOG_PREFIX}[CK自动刷新] ltuid:${ltuid} 已有刷新进行中，等待结果`)
+    newCookie = await running
+  } else {
+    let resolveLock
+    const lock = new Promise(resolve => (resolveLock = resolve))
+    refreshLocks.set(ltuid, lock)
+    try {
+      newCookie = await doRefresh(ltuid, found)
+    } finally {
+      resolveLock(newCookie)
+      refreshLocks.delete(ltuid)
+    }
+  }
+
+  if (!newCookie) return false
+
+  mysApi.cookie = newCookie
+  mysApi._ckRefreshing = true
+  try {
+    return await mysApi.getData(type, data, cached)
+  } finally {
+    delete mysApi._ckRefreshing
+  }
+}
+
+/**
+ * MysApi.getData 末尾的钩子：仅拦截 10001 + login
+ * @param {object} mysApi MysApi 实例
+ * @param {string} type 接口类型
+ * @param {object} data 请求参数
+ * @param {boolean} cached 是否写缓存
+ * @param {object} res 原响应
+ * @returns {Promise<object>}
+ */
+export async function tryRefreshCk (mysApi, type, data, cached, res) {
+  if (!res || Number(res.retcode) !== 10001) return res
+  if (!/(登录|login)/i.test(res.message || '')) return res
+  // 已刷新过一次就不再递归
+  if (mysApi._ckRefreshing) return res
+
+  const retried = await refreshAndRetry(mysApi, type, data, cached)
+  return retried || res
+}

@@ -43,7 +43,7 @@ export default class LoveMys {
     let res
     let { uid, cookie, game } = data
     if (e?.game) game = e?.game
-    let vali = new MysApi(uid, cookie, game, data.option || {}, data._device || '')
+    let vali = new MysApi(uid, cookie, { ...(data.option || {}), game, device: data._device || '' })
 
     try {
       let challenge_game = game === 'zzz' ? '8' : game === 'sr' ? '6' : '2'

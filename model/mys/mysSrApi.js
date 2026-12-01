@@ -5,17 +5,12 @@
 
 import md5 from 'md5'
 import fetch from 'node-fetch'
-import MysApi from '../../../genshin/model/mys/mysApi.js'
+import MysApi from './mysApi.js'
 import SRApiTool from './srApiTool.js'
 import { generateSeed } from './srApiTool.js'
 import { fetchDeviceFp } from './deviceFp.js'
-import stokenStore from '../stokenStore.js'
-import QrUser from '../qrUser.js'
+import { findStokenByLtuid, refreshAndRetry } from './ckRefresh.js'
 import { LOG_PREFIX } from '../../components/constants.js'
-import { buildV2Cookie } from '../../components/mysCookie.js'
-
-/** 每个 ltuid 一个互斥锁，防止星铁侧并发请求重复刷新同一 CK */
-const _srRefreshLocks = new Map()
 
 /** 请求超时（毫秒）— 宿主 fetch 为 undici，timeout 选项被静默忽略，统一用 AbortSignal
  *  普通请求与设备指纹/设备注册等前置请求共用同一时限，冷缓存时辅助请求不会无限拖住查询
@@ -380,91 +375,6 @@ export default class MysSrApi extends MysApi {
     return res
   }
 
-  // ==================== CK 自动刷新（星铁自实现，不依赖 genshin 补丁） ====================
-
-  /**
-   * 从 stoken 存储查找与 ltuid 匹配的条目
-   * @param {string} ltuid - 米游社账号 ID
-   * @returns {Promise<{userId: string, stoken: object}|null>}
-   */
-  async _findStokenByLtuid (ltuid) {
-    try {
-      const allStokens = await stokenStore.getBingStoken()
-      for (const userStokens of allStokens) {
-        for (const [, st] of Object.entries(userStokens)) {
-          if (String(st?.stuid) === String(ltuid)) {
-            return { userId: String(st.userId), stoken: st }
-          }
-        }
-      }
-    } catch (err) {
-      logger.error(`${LOG_PREFIX}[MysSrApi] 搜索stoken失败: ${err.message}`)
-    }
-    return null
-  }
-
-  /**
-   * 用 stoken 刷新 CK 并绑定（单次刷新，互斥锁在 _refreshCkAndRetry 里管理）
-   * @param {{userId: string, stoken: object}} found
-   * @returns {Promise<string|null>} 完整新 cookie，失败返回 null
-   */
-  async _doRefreshCk (found) {
-    try {
-      const qrUser = new QrUser({
-        user_id: found.userId,
-        uid: found.stoken.uid
-      })
-
-      // 老的 getCookieAccountInfoBySToken 已废弃（-464「请使用最新版本产品/链接」），改走换票接口：
-      // dst_token_type=2 → ltoken_v2；dst_token_type=4 → cookie_token_v2
-      // 换票必须带 mid，早期条目缺 mid 或非 v2 stoken 时只能让用户重新扫码
-      const mid = found.stoken?.mid || ''
-      if (!String(found.stoken?.stoken || '').startsWith('v2_') || !mid) {
-        logger.warn(`${LOG_PREFIX}[MysSrApi] stoken 不可换票（非 v2 或缺少 mid），请重新扫码 ltuid:${found.stoken.stuid}`)
-        return null
-      }
-
-      const ex2 = await qrUser.getData('exchange', { token: found.stoken.stoken, mid, dstTokenType: 2 }, false)
-      const ex4 = await qrUser.getData('exchange', { token: found.stoken.stoken, mid, dstTokenType: 4 }, false)
-      const ltoken = ex2?.data?.token?.token
-      const cookieToken = ex4?.data?.token?.token
-      if (!ltoken || !cookieToken) {
-        const fail = !ltoken ? ex2 : ex4
-        logger.warn(`${LOG_PREFIX}[MysSrApi] 刷新失败 ltuid:${found.stoken.stuid}: ${fail?.message || fail?.retcode}`)
-        return null
-      }
-
-      const fullCookie = buildV2Cookie({
-        stuid: found.stoken.stuid,
-        mid,
-        ltoken,
-        cookieToken
-      })
-
-      // 更新账号级 ck 数据（不经过 addMysUser：刷新不改变 QQ↔账号 归属）
-      // 仅让所有引用该账号的查询/用户拿到新 ck，防止刷新把账号挂到与查询无关的用户名下
-      try {
-        const MysUser = (await import('./MysUser.js')).default
-        const mys = await MysUser.create(found.stoken.stuid)
-        if (!mys) {
-          logger.warn(`${LOG_PREFIX}[MysSrApi] 无账号记录可更新 ltuid:${found.stoken.stuid}`)
-          return null
-        }
-        mys.setCkData({ ck: fullCookie })
-        await mys.save()
-      } catch (err) {
-        logger.error(`${LOG_PREFIX}[MysSrApi] 更新账号ck失败: ${err.message}`)
-        return null
-      }
-
-      logger.info(`${LOG_PREFIX}[MysSrApi] CK自动刷新成功 ltuid:${found.stoken.stuid}`)
-      return fullCookie
-    } catch (err) {
-      logger.error(`${LOG_PREFIX}[MysSrApi] _doRefreshCk 异常: ${err.message}`)
-      return null
-    }
-  }
-
   /**
    * CK 失效（10001）→ stoken 刷新 → 重试
    * @param {object} e - 消息 event
@@ -479,50 +389,22 @@ export default class MysSrApi extends MysApi {
       this.cookie?.match(/account_id=(\d+)/)?.[1]
     if (!ltuid) return res
 
-    const found = await this._findStokenByLtuid(ltuid)
+    const found = await findStokenByLtuid(ltuid)
     if (!found) {
       logger.mark(`${LOG_PREFIX}[MysSrApi][UID:${this.uid}] ck失效但无匹配stoken`)
       return res
     }
 
-    // 互斥锁：同一 ltuid 并发请求仅第一个刷新，其余等待其结果
-    const existing = _srRefreshLocks.get(ltuid)
-    if (existing) {
-      const newCookie = await existing
-      if (!newCookie) return res
-      this.cookie = newCookie
-      const retryRes = await this.getData(type, data)
-      return retryRes && Number(retryRes.retcode) === 0 ? retryRes : res
-    }
-
-    let resolveLock
-    const lockPromise = new Promise(resolve => { resolveLock = resolve })
-    _srRefreshLocks.set(ltuid, lockPromise)
-
-    try {
-      const newCookie = await this._doRefreshCk(found)
-      resolveLock(newCookie)
-
-      if (!newCookie) {
-        e.reply?.(`UID:${this.uid}，sk已失效，请重新扫码登录`)
-        return res
-      }
-
-      this.cookie = newCookie
-      // 用新 cookie 重试（注意：与首次请求同 data，命中无 10001 缓存则走真实请求）
-      const retryRes = await this.getData(type, data)
-      if (retryRes && Number(retryRes.retcode) === 0) {
-        e.reply?.(`UID:${this.uid}，ck已失效，已自动刷新成功`)
-        return retryRes
-      }
+    const retryRes = await refreshAndRetry(this, type, data, false, found)
+    if (!retryRes) {
+      e.reply?.(`UID:${this.uid}，sk已失效，请重新扫码登录`)
       return res
-    } catch (err) {
-      logger.error(`${LOG_PREFIX}[MysSrApi] 刷新流程异常: ${err.message}`)
-      resolveLock(null)
-      return res
-    } finally {
-      _srRefreshLocks.delete(ltuid)
     }
+    if (Number(retryRes.retcode) === 0) {
+      e.reply?.(`UID:${this.uid}，ck已失效，已自动刷新成功`)
+      return retryRes
+    }
+    return res
   }
 }
 

@@ -66,7 +66,8 @@ export default class getDeviceFp {
    */
   static async Fp (uid, ck, game) {
     const ltuid = this._resolveLtuid(ck, uid)
-    const mysapi = new MysApi(uid, ck, game)
+    // 第三参是选项对象（与 genshin 契约同形）；调用方历史上有传字符串的，这里兼容
+    const mysapi = new MysApi(uid, ck, { game: typeof game === 'object' ? game?.game : game })
     return fetchDeviceFp({
       uid,
       ltuid,
