@@ -4,7 +4,7 @@
  *  命令3: #获取抽卡链接 — stoken→authkey→返回 URL（仅私聊）
  *
  *  三个命令各有独立的 5 分钟频率限制锁。
- *  星铁抽卡记录见 apps/srGachaLog.js（stoken→authkey→genshin GachaLog 全量拉取）
+ *  星铁抽卡记录见 apps/srGachaLog.js（官方抽卡小程序接口 → 镜像 srJson）
  */
 
 import plugin from '../../../lib/plugins/plugin.js'
@@ -13,6 +13,7 @@ import QrUser from '../model/qrUser.js'
 import { getServer } from '../model/mys/passportUtils.js'
 import { LOG_PREFIX } from '../components/constants.js'
 import { tryAcquireGachaLock, gachaLockRemaining, getUidFromNoteUser, getAuthKey } from '../components/gachaUtils.js'
+import GachaStore from '../model/mys/gachaStore.js'
 
 /** 卡池类型 → 中文名 */
 const TYPE_NAME = {
@@ -82,12 +83,11 @@ export class gsGachaLog extends plugin {
 
     const authkey = authkeyRes.data.authkey
 
-    // 构造抽卡 URL → 委托 genshin 插件
+    // 构造抽卡 URL → 自有 GachaStore 拉取并合并
     e.msg = `https://public-operation-hk4e.mihoyo.com/gacha_info/api/getGachaLog?authkey_ver=1&sign_type=2&auth_appid=webview_gacha&init_type=301&gacha_id=fecafa7b6560db5f3182222395d88aaa6aaac1bc&timestamp=${Math.floor(Date.now() / 1000)}&lang=zh-cn&device_type=mobile&plat_type=ios&region=${e.region}&authkey=${encodeURIComponent(authkey)}&game_biz=hk4e_cn&gacha_type=301&page=1&size=5&end_id=0`
 
     try {
-      const GachaLog = (await import('../../genshin/model/gachaLog.js')).default
-      await (new GachaLog(e)).logUrl()
+      await new GachaStore(e).logUrl()
     } catch (err) {
       logger.error(`${LOG_PREFIX} 更新抽卡记录失败: ${err.message}`)
       e.reply(`更新抽卡记录失败：${err.message}`)
@@ -142,17 +142,17 @@ export class gsGachaLog extends plugin {
     if (!this.e.uid) {
       this.e.uid = e?.runtime?.user?._regUid || await getUidFromNoteUser(this.e)
     }
-    const GachaLog = (await import('../../genshin/model/gachaLog.js')).default
-    const gacha = new GachaLog(e)
+    const gacha = new GachaStore(e)
     gacha.uid = this.e.uid
-    const url = this.e.msg
-    const param = gacha.dealUrl(url)
+    const param = gacha.dealUrl(this.e.msg)
     if (!param) {
+      this.e.reply('链接复制错误')
       this.finish('logUrl')
       return
     }
-    if (!await gacha.checkUrl(param)) {
-      this.e.reply('链接错误或已失效')
+    const check = await gacha.checkUrl(param)
+    if (!check.ok) {
+      this.e.reply(check.reason)
       this.finish('logUrl')
       return
     }
@@ -223,8 +223,7 @@ export class gsGachaLog extends plugin {
 
     // 逐池子合并写入本地
     const msg = []
-    const GachaLog = (await import('../../genshin/model/gachaLog.js')).default
-    const gachaLog = new GachaLog(this.e)
+    const gachaLog = new GachaStore(this.e)
     gachaLog.uid = this.e.uid
 
     for (const type of Object.keys(data)) {

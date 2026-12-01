@@ -1,4 +1,4 @@
-/** HSR API 客户端 — 继承 genshin MysApi
+/** HSR API 客户端 — 继承自有 MysApi
  *  移植自 StarRail-plugin runtime/MysSRApi.js
  *  覆盖 getServer / getUrl / getData / getHeaders / checkCode 适配星铁
  */
@@ -355,7 +355,7 @@ export default class MysSrApi extends MysApi {
       }
       default:
         if (res.retcode === 10001 && /(登录|login)/i.test(res.message)) {
-          // CK 失效 → stoken 自动刷新重试（Axiu 自实现，不依赖 genshin 补丁）
+          // CK 失效 → stoken 自动刷新重试（model/mys/ckRefresh.js）
           logger.mark(`[Axiu-Plugin][MysSrApi][UID:${this.uid}] ck失效，尝试自动刷新...`)
           res = await this._refreshCkAndRetry(e, res, type, data)
           if (Number(res.retcode) === 0) break

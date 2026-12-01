@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.7.0
+
+- **模型层自持**：新增 `model/db/`（`Users` / `MysUsers` / `UserGames`，与 genshin 共用同一份框架库、列逐字段一致）与 `model/mys/` 用户模型（`NoteUser` / `MysUser` / `DailyCache` / `MysUtil` / 实例缓存）。建连与建表推迟到首次查询（`ready()`），模块 import 阶段不产生 IO。
+- **CK 绑定自持**：扫码登录与 `#刷新ck` 改走 `model/mys/ckBind.js`（`setCkData` → `reqMysUid` 补全角色 → `addMysUser` → 查询池），不再调用 genshin 的 `user.js bing()`。归属校验保留：账号已归属其他 QQ 时拒绝挂载，并提示需原绑定者发送 `#删除ck`。
+- **查询鉴权自持**：`model/mys/userAuth.js` 承接原 `MysInfo.getUid` / `checkUidBing`（事件 UID / 消息内 UID / 群名片 UID / @目标用户 四条路径 + 自动登记）；原神终局与星铁挑战不再 import genshin 的 `mysInfo.js`。取 UID 全程静默，回执只由调用方给——修掉「一条命令两条请绑定」。
+- **API 客户端自持**：`mysApi` 构造改为 `(uid, cookie, { game, device, log })`（与 genshin 契约同形）、`getHeaders(query, body)` 两参签名、补 `generateSeed`；`apiTool` 并入 genshin 的 gs / sr / zzz 全量端点，另加过码平台与设备注册端点。CK 刷新（10001 + login）统一收在 `model/mys/ckRefresh.js`：stoken → v2 换票（dst=2/4）→ 写账号级 ck → 重试，按 ltuid 互斥；原神与星铁共用，星铁不再自带一份实现。
+- **抽卡存储自持**：`model/mys/gachaStore.js` 承接 `dealUrl` / `checkUrl` / 拉取 / `readJson` / `writeJson`，路径（`data/gachaJson`、`data/srJson`）、JSON 格式（制表符缩进）与 authkey 缓存键（`Yz:genshin:gachaLog:url:`）与 genshin 一致，两插件可互相读写；三个原神抽卡命令不再依赖 genshin 的 `GachaLog`。`#更新抽卡记录` 的回执改为「正在更新… / 更新完成：角色 +N、武器 +M」，不再附带 genshin 命令的使用提示。
+- 测试：新增 `user-model`、`user-auth`、`mysapi-contract`、`gacha-store` 四个套件，全量 28 套全绿；`mys-cookie` 的静态调用点约束改为指向 `ckRefresh`。
+- 已知：`model/stokenStore.js` 仍读取 genshin 的 `data/MysCookie/<qq>.yaml` 作为 stoken 回退（文件路径兼容，不是代码依赖）。
+
 ## 2.6.7
 
 - 危战页按米游社原版校正五处版式（原值多是按截图反测的，这次拿到了官方 `.best-record` / `Plus` / 分割线 / 模式行的 class 依据）：

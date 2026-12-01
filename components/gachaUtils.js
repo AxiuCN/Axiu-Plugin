@@ -33,7 +33,7 @@ export async function gachaLockRemaining (lockKey) {
 /** 通过 NoteUser 获取指定游戏的绑定 UID */
 export async function getUidFromNoteUser (e, game = 'gs') {
   try {
-    const NoteUser = (await import('../../genshin/model/mys/NoteUser.js')).default
+    const NoteUser = (await import('../model/mys/NoteUser.js')).default
     const user = await NoteUser.create(e.user_id || e)
     const uid = game === 'sr' ? user?.getUid?.('sr') : user?.uid
     return uid || null
@@ -69,8 +69,8 @@ export async function getAuthKey (e, gameBiz = 'hk4e_cn') {
   // 方式2：Redis 缓存（之前通过 URL 提交过的）
   if (e.uid) {
     try {
-      const GachaLog = (await import('../../genshin/model/gachaLog.js')).default
-      const gacha = new GachaLog(e)
+      const GachaStore = (await import('../model/mys/gachaStore.js')).default
+      const gacha = new GachaStore(e)
       gacha.uid = e.uid
       const cached = await redis.get(`${gacha.urlKey}${gacha.uid}`)
       if (cached) return cached

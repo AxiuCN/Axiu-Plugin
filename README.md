@@ -94,14 +94,14 @@ pnpm install --filter=Axiu-Plugin
 
 ### 抽卡记录
 
-整合 Mihoyo 官方 API 和提瓦特小助手两种抽卡记录获取方式，统一保存到 genshin 插件的本地 GachaLog 存储。小助手功能移植自天如插件（TianRu-plugin）。
+整合 Mihoyo 官方 API 和提瓦特小助手两种抽卡记录获取方式，统一保存到本地抽卡记录（路径与 JSON 结构对齐 genshin 的 GachaLog，两插件可互相读写）。小助手功能移植自天如插件（TianRu-plugin）。
 
 | 命令 | 说明 |
 |------|------|
 | `#更新抽卡记录` | 通过 Mihoyo 官方 API 增量更新原神抽卡记录（可获取近 12 个月数据） |
 | `#更新小助手抽卡记录 [链接]` | 从提瓦特小助手（lelaer.com）导入全历史 UIGF 记录 |
 | `#获取抽卡链接` | 生成米游社抽卡链接供手动使用（仅私聊） |
-| `*更新星铁抽卡记录` | 走官方抽卡小程序接口同步（badge login + `rpg_gacha_record`）：cookie 换 `e_hkrpg_token` → 拉 6 个池的五星列表 / 垫抽 / 池统计，镜像进 genshin 的 `srJson`（星铁**没有**可用的外部 authkey，不走全量拉取） |
+| `*更新星铁抽卡记录` | 走官方抽卡小程序接口同步（badge login + `rpg_gacha_record`）：cookie 换 `e_hkrpg_token` → 拉 6 个池的五星列表 / 垫抽 / 池统计，镜像进本地 `srJson`（结构对齐 genshin，gcLog 系查询可直接读）（星铁**没有**可用的外部 authkey，不走全量拉取） |
 | `*获取星铁抽卡链接` | 提示星铁不支持外部抽卡链接，改用 `*更新星铁抽卡记录` 或手动粘贴游戏内链接导入 |
 
 - 各命令有独立的 5 分钟 CD
@@ -148,7 +148,7 @@ pnpm install --filter=Axiu-Plugin
 - 仲裁额外支持 `往期`（显示三期历史）
 - `*星铁` 前缀可选
 - 查询遇到验证码时自动调用本插件过码平台
-- 星铁 API 返回 10001（CK 过期）时自动用已绑定的 stoken 刷新 cookie 并重试（本插件自实现；原神侧同理由 genshin 插件处理）
+- 接口返回 10001（CK 过期）时自动用已绑定的 stoken 刷新 cookie 并重试，原神与星铁共用 `model/mys/ckRefresh.js`
 
 **终局挑战排行** — 在群聊中查询挑战数据时自动上报成绩，支持群内排名。
 
