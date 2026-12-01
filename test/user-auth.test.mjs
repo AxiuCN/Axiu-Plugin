@@ -2,7 +2,7 @@
  * 查询鉴权（model/mys/userAuth.js）—— 取 UID 与按 UID 找 CK
  *
  * 覆盖：
- * - 事件带 UID / 消息内 UID / 群名片 UID / @目标用户 四条取 UID 路径
+ * - 事件带 UID（新用户自动登记、老用户不改主 UID、matchMsgUid=false 时不采信）/ 消息内 UID / 群名片 UID / @目标用户
  * - 无任何 UID 时返回 false 且不回复（回执由调用方给，避免一条命令回两条「请绑定」）
  * - 取到的新 UID 会登记进用户库（autoRegUid）
  * - checkUidBing 只认 UID 本人绑定的 CK，游戏之间不串
@@ -68,6 +68,28 @@ console.log('=== 取 UID 的四条路径 ===')
 
   const cardUid = await getUid({ user_id: '30004', msg: 'hello', sender: { card: '昵称 555666777' } }, true)
   check('群名片内 UID 兜底', cardUid === '555666777', String(cardUid))
+}
+
+console.log('=== 事件自带 UID（命令参数） ===')
+{
+  // 新用户：e.uid 直接登记为主 UID
+  const fresh = await getUid({ user_id: '30006', uid: '444555666' }, true)
+  check('新用户按事件 UID 登记', fresh === '444555666', String(fresh))
+  const freshRow = await UserDB.find('30006')
+  check('事件 UID 成为主 UID', freshRow.games.gs.uid === '444555666', freshRow.games.gs.uid)
+  check('事件 UID 写入注册表', freshRow.games.gs.data['444555666']?.type === 'reg', JSON.stringify(freshRow.games.gs))
+
+  // 已绑定用户：e.uid 只作为本次查询目标，不抢主 UID、也不登记
+  const bound = await getUid({ user_id: '30001', uid: '555666777' }, true)
+  check('老用户按事件 UID 查询', bound === '555666777', String(bound))
+  const boundRow = await UserDB.find('30001')
+  check('老用户主 UID 不被切换', boundRow.games.gs.uid === '100000002', boundRow.games.gs.uid)
+  const boundUser = await NoteUser.create('30001')
+  check('事件 UID 不被登记进注册表', !boundUser.getUidData('555666777', 'gs'), JSON.stringify(boundUser.getUidData('555666777', 'gs')))
+
+  // matchMsgUid=false：不采信事件 UID，回落当前绑定
+  const ignored = await getUid({ user_id: '30006', uid: '999888777' }, false)
+  check('matchMsgUid=false 时不采信事件 UID', ignored === '444555666', String(ignored))
 }
 
 console.log('=== 边界 ===')
