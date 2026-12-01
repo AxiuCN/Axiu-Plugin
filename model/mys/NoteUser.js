@@ -1,0 +1,398 @@
+/**
+ * Bot 用户类（主键 QQ）— 对齐 genshin model/mys/NoteUser.js 的公开形状
+ *
+ * 一个 QQ 可绑定多个米游社账号（MysUser），并可注册未绑定 CK 的 UID。
+ * 与上游的差别：`addMysUser()` 带归属校验（一个 CK 只能对应一个 QQ），
+ * 已归属他人时只告警跳过，不覆盖、不静默转移。
+ */
+import lodash from 'lodash'
+import BaseModel from './BaseModel.js'
+import MysUser from './MysUser.js'
+import MysUtil from './MysUtil.js'
+import { UserDB } from '../db/index.js'
+
+export default class NoteUser extends BaseModel {
+  constructor (qq) {
+    super()
+    // 检查实例缓存
+    const cacheObj = this._getThis('user', qq)
+    if (cacheObj) return cacheObj
+    this.qq = qq
+    return this._cacheThis()
+  }
+
+  // ==================== 旧接口（调用即告警） ====================
+
+  get uid () {
+    console.warn('NoteUser.uid 默认返回原神UID，可更改为 user.getUid(game)')
+    return this.getUid()
+  }
+
+  get ckUids () {
+    console.warn('NoteUser.ckUids 默认返回原神UID，可更改为 user.getCkUidList(game)')
+    return lodash.map(this.getCkUidList('gs'), ds => ds.uid)
+  }
+
+  get cks () {
+    console.warn('NoteUser.cks 即将废弃')
+    const cks = {}
+    if (!this.hasCk) return cks
+    for (const ltuid in this.mysUsers) {
+      const mys = this.mysUsers[ltuid]
+      if (mys && mys.ltuid && mys.uid) {
+        cks[ltuid] = cks[ltuid] || {
+          ckData: mys.getCkInfo(),
+          ck: mys.ck,
+          uids: mys.getUids()
+        }
+      }
+    }
+    return cks
+  }
+
+  /** 当前用户是否具备 CK */
+  get hasCk () {
+    return !lodash.isEmpty(this.mysUsers)
+  }
+
+  // ==================== 构造与持久化 ====================
+
+  /**
+   * 创建 NoteUser 实例
+   * @param {string|number|object} qq QQ 号或事件对象（传入事件时识别 e.user_id 并回写 e.user）
+   * @param {boolean|object} db 复用已读出的数据库行
+   * @returns {Promise<NoteUser>}
+   */
+  static async create (qq, db = false) {
+    // 兼容处理传入 e
+    if (qq && qq.user_id) {
+      const e = qq
+      let id = e.originalUserId || e.user_id
+      const mainId = await redis.get(`Yz:NoteUser:mainId:${e.user_id}`)
+      if (mainId) {
+        id = mainId
+        e.mainUserId = mainId
+        e.originalUserId = e.originalUserId || e.user_id
+      }
+      const user = await NoteUser.create(id)
+      e.user = user
+      return user
+    }
+
+    const user = new NoteUser(qq)
+    await user.initDB(db)
+    return user
+  }
+
+  /**
+   * 遍历全部用户
+   * @param {(user: NoteUser) => Promise<void>|void} fn
+   * @returns {Promise<void>}
+   */
+  static async forEach (fn) {
+    const dbs = await UserDB.findAll()
+    for (const db of dbs) {
+      await fn(await NoteUser.create(db.id, db))
+    }
+  }
+
+  /**
+   * 读库并初始化实例（无缓存时）
+   * @param {boolean|object} db 复用已读出的数据库行
+   * @returns {Promise<void>}
+   */
+  async initDB (db = false) {
+    if (this.db && !db) return
+    if (db && db !== true) {
+      this.db = db
+    } else {
+      this.db = await UserDB.find(this.qq, 'qq')
+    }
+    await this.initMysUser()
+    this._games = this.db.games
+    await this.save()
+  }
+
+  /** 按 ltuids 装载 MysUser 实例 */
+  async initMysUser () {
+    const ltuids = this.db?.ltuids || ''
+    this.mysUsers = {}
+    for (const ltuid of ltuids.split(',')) {
+      const mys = await MysUser.create(ltuid)
+      if (mys) this.mysUsers[ltuid] = mys
+    }
+  }
+
+  async save () {
+    await this.db.saveDB(this)
+  }
+
+  // ==================== UID 查询 ====================
+
+  /**
+   * 取 UID 映射
+   * @param {string} game 游戏标识
+   * @param {'ck'|'all'} type ck=仅 CK 绑定；all=并入手动注册
+   * @returns {{map: object, list: object[]}}
+   */
+  getUidMapList (game = 'gs', type = 'all') {
+    if (this._map?.[game]?.[type]) return this._map[game][type]
+    game = this.gameKey(game)
+    const uidMap = {}
+    const uidList = []
+    lodash.forEach(this.mysUsers, mys => {
+      if (!mys) return
+      lodash.forEach(mys.uids[game] || [], uid => {
+        uid = uid + ''
+        if (uid && !uidMap[uid]) {
+          uidMap[uid] = mys.getUidData(uid, game)
+          uidList.push(uidMap[uid])
+        }
+      })
+    })
+    if (type === 'all') {
+      const gameDs = this.getGameDs(game)
+      lodash.forEach(gameDs.data, ds => {
+        if (ds.uid && !uidMap[ds.uid]) {
+          uidMap[ds.uid] = ds
+          uidList.push(ds)
+        }
+      })
+    }
+
+    this._map = this._map || {}
+    this._map[game] = this._map[game] || {}
+    this._map[game][type] = { map: uidMap, list: uidList }
+    return this._map[game][type]
+  }
+
+  /**
+   * 取单个 UID 的绑定信息
+   * @param {string} uid 游戏 UID，为空时取当前主 UID
+   * @param {string} game 游戏标识
+   * @returns {object|undefined} `{uid, type:'ck', ltuid, game}` 或 `{uid, type:'reg'}`
+   */
+  getUidData (uid = '', game = 'gs') {
+    if (!uid) uid = this.getUid(game)
+    return this.getUidMapList(game, 'all').map[uid]
+  }
+
+  hasUid (uid = '', game = '') {
+    if (!uid) return this.getUidMapList(game, 'all').list?.length > 0
+    return !!this.getUidData(uid, game)
+  }
+
+  /** 当前生效的 CK-UID（主 UID 优先，其次首个 CK 绑定 UID） */
+  getCkUid (game = 'gs') {
+    const uid = this.getUid(game)
+    const { map, list } = this.getUidMapList(game, 'ck')
+    return (map[uid] ? uid : list[0]?.uid) || ''
+  }
+
+  getCkUidList (game = 'gs') {
+    return this.getUidMapList(game, 'ck').list
+  }
+
+  /** 当前主 UID（无绑定时返回空串） */
+  getUid (game = 'gs') {
+    game = this.gameKey(game)
+    const ds = this.getGameDs(game)
+    if (!ds.uid) this.setMainUid('', game)
+    return ds.uid || ''
+  }
+
+  getUidList (game = 'gs') {
+    return this.getUidMapList(game, 'all').list
+  }
+
+  /** 当前主 UID 对应的 MysUser（无 CK 时返回 false） */
+  getMysUser (game = 'gs') {
+    if (lodash.isEmpty(this.mysUsers)) return false
+    const uid = this.getCkUid(game)
+    if (!uid) return false
+    const uidData = this.getUidData(uid, game)
+    return this.mysUsers[uidData.ltuid]
+  }
+
+  // ==================== UID 注册与主 UID ====================
+
+  /**
+   * 注册 UID（不要求绑定 CK）
+   * @param {string|number} uid 游戏 UID
+   * @param {string} game 游戏标识
+   * @param {boolean} save 是否立即写库
+   */
+  addRegUid (uid, game = 'gs', save = true) {
+    game = this.gameKey(game)
+    uid = uid + ''
+    const gameDs = this.getGameDs(game)
+    gameDs.data[uid] = { uid, type: 'reg' }
+    this._map = false
+    this.setMainUid(uid, game, false)
+    if (save) this.save()
+  }
+
+  /**
+   * 删除注册的 UID
+   * @param {string|number} uid 游戏 UID
+   * @param {string} game 游戏标识
+   */
+  delRegUid (uid, game = 'gs') {
+    game = this.gameKey(game)
+    const gameDs = this.getGameDs(game)
+    delete gameDs.data[uid]
+    this._map = false
+    if (gameDs.uid === uid) this.setMainUid('', game, false)
+    this.save()
+  }
+
+  /**
+   * 取游戏绑定结构，缺省时初始化空结构（不落库）
+   * @param {string} game 游戏标识
+   * @returns {{uid: string, data: object}}
+   */
+  getGameDs (game = 'gs') {
+    game = this.gameKey(game)
+    if (!this._games[game]) {
+      this._games[game] = { uid: '', data: {} }
+    }
+    return this._games[game]
+  }
+
+  /**
+   * 未绑定主 UID 时自动注册
+   * @param {string} uid 游戏 UID
+   * @param {string} game 游戏标识
+   * @returns {string} uid
+   */
+  autoRegUid (uid = '', game = 'gs') {
+    if (this.getUid(game)) return uid
+    this.addRegUid(uid, game)
+    return uid
+  }
+
+  /**
+   * 切换主 UID
+   * @param {string|number} uid UID；小于 100 时按序号取 UID 列表
+   * @param {string} game 游戏标识
+   * @param {boolean} save 是否立即写库
+   * @returns {boolean|void} 无可用 UID 时返回 false
+   */
+  setMainUid (uid = '', game = 'gs', save = true) {
+    this._map = false
+    game = this.gameKey(game)
+    if (uid < 100 || !uid) {
+      const uids = this.getUidList(game)
+      uid = (uids?.[uid] || uids?.[0])?.uid || ''
+    }
+    if (!uid) return false
+    if (this.hasUid(uid, game)) {
+      this.getGameDs(game).uid = uid
+    }
+    if (save) this.save()
+  }
+
+  // ==================== CK 绑定 ====================
+
+  /**
+   * 绑定米游社账号（含归属校验）
+   * @param {object} mysUser MysUser 实例
+   * @returns {Promise<void>}
+   */
+  async addMysUser (mysUser) {
+    const ltuid = mysUser?.ltuid
+    if (!ltuid) return this.save()
+
+    // 自身已持有 → 覆盖更新（同一 QQ 重复绑定属正常更新 ck）
+    if (this.mysUsers[ltuid]) {
+      this.mysUsers[ltuid] = mysUser
+      this._map = false
+      return this.save()
+    }
+
+    // 归属校验：账号已属于其他 QQ 时跳过挂载并告警（不阻断查询，仅防一个 CK 挂多个人）
+    const owners = await NoteUser.findOwnersByLtuid(ltuid)
+    const others = owners.filter(qq => qq != String(this.qq))
+    if (others.length > 0) {
+      logger?.warn(
+        `[Axiu-Plugin][NoteUser] 账号 ltuid:${ltuid} 已归属 QQ:${others.join(',')}，跳过挂载到 QQ:${this.qq}`
+      )
+      return
+    }
+
+    this.mysUsers[ltuid] = mysUser
+    this._map = false
+    MysUtil.eachGame(game => {
+      const uid = mysUser.getUid(game)
+      if (uid && this.getUid(game) == '') this.setMainUid(uid, game, false)
+    })
+    await this.save()
+  }
+
+  /**
+   * 查找持有该账号的 QQ（归属校验用）
+   * @param {string|number} ltuid 米游社通行证ID
+   * @returns {Promise<string[]>}
+   */
+  static async findOwnersByLtuid (ltuid) {
+    const owners = []
+    try {
+      const dbs = await UserDB.findAll()
+      for (const db of dbs) {
+        if ((db.ltuids || '').split(',').includes(String(ltuid))) owners.push(String(db.id))
+      }
+    } catch (err) {
+      logger?.error(`[Axiu-Plugin][NoteUser] 归属查询失败 ltuid:${ltuid}: ${err.message}`)
+    }
+    return owners
+  }
+
+  /**
+   * 删除绑定账号（旧接口）
+   * @param {string|number} ltuid 米游社通行证ID
+   * @returns {Promise<void>}
+   */
+  async delCk (ltuid = '') {
+    console.warn('delCk即将废弃')
+    return await this.delMysUser(ltuid)
+  }
+
+  /**
+   * 删除绑定账号（同时删除该账号记录）
+   * @param {object|string|number} mysUser MysUser 实例或 ltuid
+   * @returns {Promise<void>}
+   */
+  async delMysUser (mysUser = '') {
+    const ltuid = mysUser.ltuid || mysUser
+    if (ltuid && this.mysUsers[ltuid]) {
+      const mys = this.mysUsers[ltuid]
+      this.mysUsers[ltuid] = false
+      this._map = false
+      await mys.del()
+    }
+    this._map = false
+    await this.save()
+  }
+
+  /**
+   * 遍历当前用户绑定的账号（跳过已删除项）
+   * @param {(mys: object, ltuid: string) => Promise<void>|void} fn
+   * @returns {Promise<void>}
+   */
+  async eachMysUser (fn) {
+    for (const ltuid in this.mysUsers) {
+      const mys = this.mysUsers[ltuid]
+      if (!mys) continue
+      await fn(mys, ltuid)
+    }
+  }
+
+  /**
+   * 遍历全部用户的全部账号
+   * @param {(mys: object) => Promise<void>|void} fn
+   * @returns {Promise<void>}
+   */
+  async eachAllMysUser (fn) {
+    return MysUser.forEach(fn)
+  }
+}

@@ -69,6 +69,7 @@ export function installFrameworkStubs (options = {}) {
 
   const strings = new Map()
   const zsets = new Map()
+  const hashes = new Map()
   const toRegex = (p) => new RegExp('^' + String(p).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$')
   const allKeys = () => [...new Set([...strings.keys(), ...zsets.keys()])]
   const sorted = (key) => [...(zsets.get(key) || new Map()).entries()]
@@ -79,6 +80,13 @@ export function installFrameworkStubs (options = {}) {
     if (beforeWrite) await beforeWrite(k, String(v))
     strings.set(k, String(v))
     return 'OK'
+  }
+
+  /** 分数区间：支持 '-inf' / '+inf'（与 node-redis 的用法对齐） */
+  const inRange = (min, max) => {
+    const lo = min === '-inf' ? -Infinity : Number(min)
+    const hi = max === '+inf' ? Infinity : Number(max)
+    return score => Number(score) >= lo && Number(score) <= hi
   }
 
   globalThis.redis = {
@@ -120,7 +128,51 @@ export function installFrameworkStubs (options = {}) {
       const m = zsets.get(k)
       return m?.has(String(v)) ? m.get(String(v)) : null
     },
-    zCard: async (k) => (zsets.get(k) || new Map()).size
+    zCard: async (k) => (zsets.get(k) || new Map()).size,
+    zRangeByScore: async (k, min, max) => {
+      const hit = inRange(min, max)
+      return sorted(k).filter(x => hit(x.score)).map(x => x.value)
+    },
+    zRangeByScoreWithScores: async (k, min, max) => {
+      const hit = inRange(min, max)
+      return sorted(k).filter(x => hit(x.score))
+    },
+    zCount: async (k, min, max) => {
+      const hit = inRange(min, max)
+      return sorted(k).filter(x => hit(x.score)).length
+    },
+    zRem: async (k, v) => {
+      const m = zsets.get(k)
+      if (!m || !m.has(String(v))) return 0
+      m.delete(String(v))
+      return 1
+    },
+    zRemRangeByScore: async (k, min, max) => {
+      const m = zsets.get(k)
+      if (!m) return 0
+      const hit = inRange(min, max)
+      let n = 0
+      for (const [value, score] of [...m.entries()]) {
+        if (hit(score)) {
+          m.delete(value)
+          n++
+        }
+      }
+      return n
+    },
+    hGet: async (k, f) => {
+      const h = hashes.get(k)
+      return h?.has(String(f)) ? h.get(String(f)) : null
+    },
+    hSet: async (k, f, v) => {
+      if (!hashes.has(k)) hashes.set(k, new Map())
+      hashes.get(k).set(String(f), String(v))
+      return 1
+    },
+    hDel: async (k, f) => {
+      const h = hashes.get(k)
+      return h && h.delete(String(f)) ? 1 : 0
+    }
   }
 
   globalThis.segment = {
@@ -134,7 +186,7 @@ export function installFrameworkStubs (options = {}) {
     pickGroup: () => ({ sendMsg: async () => {}, getMemberMap: async () => new Map() })
   }
 
-  return { strings, zsets }
+  return { strings, zsets, hashes }
 }
 
 /**

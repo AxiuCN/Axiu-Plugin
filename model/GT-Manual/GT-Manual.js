@@ -19,24 +19,18 @@ export default class GT_Manual {
   }
 
   load () {
-    // 【安全修复】原代码未指定监听地址，默认监听所有网络接口（0.0.0.0）
-    // 公网环境下 GT-Manual 服务直接暴露，现改为仅监听本地回环地址
-    // 需通过反向代理访问时，在配置中将 bindHost 设为 0.0.0.0
-    // this.app.listen(this.cfg.Port)
+    // 只监听回环：这是给本地过码页用的服务，暴露到公网等于开放打码入口；
+    // 需要反向代理访问时，把配置里的 bindHost 设为 0.0.0.0
     const server = this.app.listen(this.cfg.Port, this.cfg.bindHost || '127.0.0.1')
-    // 端口被占用等 listen 失败会以 'error' 事件抛出；不挂监听就变成未捕获异常。
+    // 端口被占用等 listen 失败会以 'error' 事件抛出，不挂监听就是未捕获异常；
     // 挂上后只记一条错误日志：手动打码服务不可用，但 Bot 其它功能不受影响。
     server.on('error', (err) => {
       const host = this.cfg.bindHost || '127.0.0.1'
       logger.error(`[loveMys]手动接口启动失败（${host}:${this.cfg.Port}）：${err.code || ''} ${err.message}`)
     })
 
-    // 【安全修复】已禁用 express.static(process.cwd())
-    // 原代码将 Yunzai 根目录作为静态文件服务根目录，导致 config/*.yaml、
-    // 插件源码、node_modules 等全部可通过 HTTP 访问。
-    // 不需要替换：GT-Manual HTML 页面引用的 CSS/JS 均来自外部 CDN
-    // （https://img-hut.top/gt/），无需本地静态文件服务。
-    // this.app.use(express.static(process.cwd()))
+    // 不挂静态文件服务：页面引用的 CSS/JS 都在外部 CDN（img-hut.top/gt/），
+    // 而 express.static(process.cwd()) 会把 config、插件源码、node_modules 一起暴露出去
     this.app.use(express.urlencoded({ extended: false }))
     this.app.use(express.json())
     this.app.get('/GTest/:key', this.index)
