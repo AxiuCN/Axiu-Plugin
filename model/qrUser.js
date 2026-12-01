@@ -233,7 +233,7 @@ export default class QrUser {
         '\n【#更新抽卡记录】更新抽卡记录' +
         '\n【#刷新ck】刷新失效cookie' +
         '\n【#我的stoken】查看绑定信息' +
-        '\n【#删除stoken】删除绑定信息'
+        '\n【#删除sk】删除绑定信息'
       this.e.reply(msg)
     }
   }
