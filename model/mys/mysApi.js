@@ -59,7 +59,9 @@ export default class MysApi {
    */
   getUrl (type, data = {}) {
     if (!data.role_id) data.role_id = this.uid
-    const urlMap = this.apiTool.getUrlMap({ ...data, deviceId: String(this.device).toUpperCase() })
+    // deviceId 原样传（与 genshin 一致）：需要大写的接口在 apiTool 内部自己 toUpperCase，
+    // 第三方子类（如 ZZZ / 星铁）直接用 data.deviceId 拼请求，这里不能再改大小写
+    const urlMap = this.apiTool.getUrlMap({ ...data, deviceId: this.device })
     if (!urlMap[type]) return false
 
     let { url, query = '', body = '', config = '', types = '' } = urlMap[type]

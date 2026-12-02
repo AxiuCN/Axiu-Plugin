@@ -143,6 +143,17 @@ const GachaLog = (await importMod('compat/gachaLog.js')).default
   check('星铁路径与 genshin 一致', sr.path.replace(/\\/g, '/').endsWith('/srJson/40002/'), sr.path)
 }
 {
+  // getUid：没有记录时 false；有记录时取最近写入的 UID
+  const empty = new GachaLog({ user_id: '40007' })
+  check('无记录时 getUid 返回 false', await empty.getUid() === false)
+  const g = new GachaLog({ user_id: '40008' })
+  g.uid = '100000088'
+  g.type = 301
+  g.writeJson([{ id: '1' }])
+  const found = new GachaLog({ user_id: '40008' })
+  check('有记录时 getUid 取到 UID', await found.getUid() === '100000088', String(found.uid))
+}
+{
   const gacha = new GachaLog({ user_id: '40003' })
   const ok = await gacha.checkUrl({ authkey: 'abc' })
   check('checkUrl 返回 boolean true', ok === true, String(ok))
@@ -159,9 +170,13 @@ const GachaLog = (await importMod('compat/gachaLog.js')).default
 console.log('\n【5】MysInfo（P0 静态入口）')
 const MysInfo = (await importMod('compat/mys/mysInfo.js')).default
 {
-  const statics = ['getUid', 'getSelfUid', 'init', 'get', 'checkUidBing']
+  const statics = ['getUid', 'getSelfUid', 'init', 'get', 'checkUidBing', 'initCache', 'initPubCk', 'initUserCk']
   const miss = statics.filter(m => typeof MysInfo[m] !== 'function')
-  check('静态方法齐全', miss.length === 0, miss.join(','))
+  check('静态方法齐全（含 P1 初始化入口）', miss.length === 0, miss.join(','))
+  check('MysInfo.tips 静态字段', typeof MysInfo.tips === 'string' && MysInfo.tips.length > 0, String(MysInfo.tips))
+  check('initCache 不抛错', await MysInfo.initCache().then(() => true).catch(() => false))
+  check('initPubCk 空操作返回 0', await MysInfo.initPubCk() === 0)
+  check('initUserCk 空操作返回 0', await MysInfo.initUserCk() === 0)
   check('构造保存事件与空 ckInfo',
     (() => {
       const info = new MysInfo({ user_id: '40001' })
@@ -201,6 +216,19 @@ const gsCfg = (await importMod('compat/gsCfg.js')).default
   check('getBingCk 返回 { ck, ckQQ, noteCk }',
     bing && typeof bing.ck === 'object' && typeof bing.ckQQ === 'object' && typeof bing.noteCk === 'object',
     JSON.stringify(Object.keys(bing || {})))
+
+  // P1 / 废弃方法：第三方会按 genshin 语义调用，缺了就 TypeError
+  check('getYaml 读默认值（不合并）', gsCfg.getYaml('mys', 'set', 'defSet').stokenPath === 'plugins/Axiu-Plugin/data/stoken/')
+  check('getFilePath 指到兼容默认值', /compat[\\/]defSet[\\/]mys[\\/]set\.yaml$/.test(gsCfg.getFilePath('mys', 'set', 'defSet')),
+    gsCfg.getFilePath('mys', 'set', 'defSet'))
+  const gachaSet = gsCfg.getGachaSet()
+  check('getGachaSet 返回合并后的对象', gachaSet && typeof gachaSet === 'object' && !Array.isArray(gachaSet), JSON.stringify(gachaSet).slice(0, 80))
+  check('cpCfg 不抛错', gsCfg.cpCfg() === undefined)
+  const deprecated = ['getBingCkSingle', 'saveBingCk', 'getAllAbbr', 'getWeaponDataByWeaponHash', 'getElementByRoleName',
+    'getSkillDataByskillId', 'fightPropIdToName', 'getRoleTalentByTalentId', 'getAbbr']
+  const missDep = deprecated.filter(m => typeof gsCfg[m] !== 'function')
+  check('废弃方法仍在（返回空值而不是 TypeError）', missDep.length === 0, missDep.join(','))
+  check('getBingCkSingle 返回空对象', JSON.stringify(gsCfg.getBingCkSingle()) === '{}')
 }
 
 finish()

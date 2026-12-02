@@ -21,6 +21,9 @@ const AUTH_APIS = [
 ]
 
 export default class MysInfo {
+  /** 提示文案（第三方可能直接引用） */
+  static tips = '请发送 #扫码登录'
+
   constructor (e) {
     this.e = e
     this.userId = String(e?.user_id ?? '')
@@ -118,5 +121,23 @@ export default class MysInfo {
    */
   static async checkUidBing (uid, game = 'gs') {
     return await findCkUser(uid, game)
+  }
+
+  /* ==================== P1：初始化入口（无公共 CK 池，均为空操作） ==================== */
+
+  /** 清理过期的当日缓存（genshin 会顺带重建查询池，这里只做缓存清理） */
+  static async initCache () {
+    const { default: DailyCache } = await import('./DailyCache.js')
+    await DailyCache.clearOutdatedData().catch(() => {})
+  }
+
+  /** 公共 CK 池：Axiu 不维护公共 CK，空操作 */
+  static async initPubCk () {
+    return 0
+  }
+
+  /** 用户 CK 池：Axiu 按 UID 实时查库，空操作 */
+  static async initUserCk () {
+    return 0
   }
 }

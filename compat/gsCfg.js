@@ -70,9 +70,89 @@ class GsCfg {
     return this._cache[key]
   }
 
-  /** `getConfig` 的同步别名（genshin 里另有 defSet 语义，compat 合并处理） */
+  /** 只读默认值（genshin 语义：不与用户配置合并） */
   getdefSet (app, name) {
-    return this.getConfig(app, name)
+    return this.getYaml(app, name, 'defSet')
+  }
+
+  /**
+   * 读 YAML（不合并）
+   * @param {string} app 功能
+   * @param {string} name 配置名
+   * @param {'defSet'|'config'} [type] 读默认值还是用户配置
+   * @returns {object}
+   */
+  getYaml (app, name, type = 'defSet') {
+    const file = type === 'defSet'
+      ? path.join(defSetRoot, app, `${name}.yaml`)
+      : userConfigPath(app, name)
+    return readYaml(file) || {}
+  }
+
+  /** 配置文件路径（第三方自检用） */
+  getFilePath (app, name, type = 'defSet') {
+    return type === 'defSet'
+      ? path.join(defSetRoot, app, `${name}.yaml`)
+      : userConfigPath(app, name)
+  }
+
+  /**
+   * 抽卡配置（按群合并，genshin 语义）
+   * @param {string} [groupId]
+   * @returns {object}
+   */
+  getGachaSet (groupId = '') {
+    const config = this.getConfig('gacha', 'set')
+    const def = config.default || {}
+    return config[groupId] ? { ...def, ...config[groupId] } : def
+  }
+
+  /** genshin 会把 defSet 复制成 config 文件；compat 不做文件复制（配置按需读取） */
+  cpCfg () {}
+
+  /* ==================== 已废弃方法（与 genshin 一致：返回空值 + 告警） ==================== */
+
+  getBingCkSingle () {
+    console.warn('gsCfg.getBingCkSingle() 已废弃')
+    return {}
+  }
+
+  saveBingCk () {
+    console.warn('gsCfg.saveBingCk() 已废弃')
+  }
+
+  getAllAbbr () {
+    console.warn('gsCfg.getAllAbbr() 已废弃')
+    return {}
+  }
+
+  getWeaponDataByWeaponHash () {
+    console.warn('gsCfg.getWeaponDataByWeaponHash() 已废弃')
+    return {}
+  }
+
+  getElementByRoleName () {
+    console.warn('gsCfg.getElementByRoleName() 已废弃')
+    return ''
+  }
+
+  getSkillDataByskillId () {
+    console.warn('gsCfg.getSkillDataByskillId() 已废弃')
+    return {}
+  }
+
+  fightPropIdToName () {
+    console.warn('gsCfg.fightPropIdToName() 已废弃')
+    return ''
+  }
+
+  getRoleTalentByTalentId () {
+    console.warn('gsCfg.getRoleTalentByTalentId 已废弃')
+    return {}
+  }
+
+  getAbbr () {
+    console.warn('gsCfg.getAbbr() 已经废弃')
   }
 
   /**

@@ -8,6 +8,7 @@
  */
 import GachaStore from '../model/mys/gachaStore.js'
 import { mergeRecords } from '../components/gachaUtils.js'
+import { resolveGachaUid } from '../model/mys/gachaTransfer.js'
 
 export default class GachaLog extends GachaStore {
   /**
@@ -28,5 +29,24 @@ export default class GachaLog extends GachaStore {
    */
   mergeGachaData (local = [], remote = []) {
     return mergeRecords(local, remote)
+  }
+
+  /**
+   * 解析要操作的 UID（genshin 语义：已绑定 UID 有记录则用它，否则取最近写入的）
+   * 不回任何提示，取不到返回 false
+   * @returns {Promise<string|false>}
+   */
+  async getUid () {
+    if (this.uid) return this.uid
+    let boundUid = ''
+    try {
+      boundUid = (await redis.get(this.uidKey)) || ''
+    } catch { /* 读不到绑定就按最近记录取 */ }
+    this.uid = resolveGachaUid({
+      game: this.isSr ? 'sr' : 'gs',
+      qq: this.userId,
+      boundUid
+    }) || ''
+    return this.uid || false
   }
 }

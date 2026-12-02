@@ -55,7 +55,7 @@
 | `model/mys/MysUser.js` | `compat/mys/MysUser.js` | **直接转发** |
 | `model/mys/DailyCache.js` | `compat/mys/DailyCache.js` | **直接转发** |
 | `model/mys/mysApi.js` | `compat/mys/mysApi.js` | **直接转发**（2.7.0 已对齐三参构造 / 两参 `getHeaders` / `generateSeed`） |
-| `model/mys/mysInfo.js` | `compat/mys/mysInfo.js` | 重写静态门面（`getUid` / `getSelfUid` / `init` / `get` / `checkUidBing`） |
+| `model/mys/mysInfo.js` | `compat/mys/mysInfo.js` | 重写静态门面（`getUid` / `getSelfUid` / `init` / `get` / `checkUidBing` / `initCache` / `initPubCk` / `initUserCk`） |
 
 > 四个「直接转发」在契约测试里断言**与自有类是同一个类**（`compat/mys/NoteUser.js` === `model/mys/NoteUser.js`）——包装一层子类会让 `instanceof` / 实例缓存的行为分叉。
 
@@ -69,6 +69,7 @@
 - **没有公共 CK 池**：只用 UID 本人账号的 CK（`MysUser.getByQueryUid(uid, game, onlySelfCk)`），取不到返回 `false`
 - **不触发过码**：`get()` 直接走 `MysApi.getData`，不经过 `checkCode`（P2，见第 7 节）
 - `init()` 返回 `MysInfo` 实例（含 `uid` / `ckInfo` / `ckUser`）；失败返回 `false` 并置 `e.noTips = true`
+- `initCache()` 只清过期的当日缓存；`initPubCk()` / `initUserCk()` 是**空操作**（不维护公共 CK 池 / 用户 CK 池，按 UID 实时查库），调用不会抛错
 
 ### 4.2 `GsCfg`
 
@@ -76,12 +77,16 @@
 - 目前只带 `mys/set.yaml` 一份默认值（`cookieDoc` / `stokenPath` / `abbrSetAuth` / `defaultSource`）；其它 `app.name` 返回 `{}`
 - `getBingCk(game)` 返回 `{ ck, ckQQ, noteCk }`，与 genshin 同形
 - `getRole` / `roleIdToName` / `roleNameToID` / `shortName` **是同步方法**（第三方按同步语义调用），miao 角色表在 **import 期**加载；缺 miao 时降级为空结果
+- `getYaml` / `getdefSet` / `getFilePath` 按 genshin 语义区分 defSet 与 config（不合并）；`getGachaSet(groupId)` 按群合并
+- `cpCfg()` 是空操作（compat 不复制配置文件）
+- genshin 里已废弃的 9 个方法（`getBingCkSingle` / `saveBingCk` / `getAllAbbr` / `getWeaponDataByWeaponHash` / `getElementByRoleName` / `getSkillDataByskillId` / `fightPropIdToName` / `getRoleTalentByTalentId` / `getAbbr`）保留同名，返回空值并 `console.warn`，与 genshin 现状一致
 
 ### 4.3 `GachaLog`
 
 - `checkUrl()` 返回 **boolean**（genshin 语义）；自有 store 返回的 `{ ok, reason }` 只在本层内部消化，失败原因记日志
 - 存储方法、路径、authkey 缓存键全部沿用 `gachaStore`（与 genshin 逐字节一致）
 - `mergeGachaData(local, remote)` 复用 `components/gachaUtils.mergeRecords`
+- `getUid()` 按 genshin 语义解析（绑定 UID 有记录则用它，否则取最近写入），**不回任何提示**
 - 统计/渲染（`analyse` / `luckModel` / `getIcon` / `randData`）不提供
 
 ### 4.4 `User`
@@ -92,6 +97,10 @@
 ### 4.5 `base`
 
 - `renderImg` / `screenData` 抛「不提供 genshin 的 HTML 模板」的明确错误，避免第三方拿到 `undefined` 后静默出空图
+
+### 4.6 `MysApi`（转发，但有一处行为对齐）
+
+- `getUrl()` 把 `deviceId` **原样**传给 apiTool（与 genshin 一致）：需要大写的接口在 apiTool 内部自己 `toUpperCase`。此前 Axiu 在外层统一转大写，第三方子类（ZZZ / 星铁直接用 `data.deviceId` 拼请求）拿到的设备标识会变，属静默行为差异
 
 ---
 
@@ -118,7 +127,15 @@
 - MysInfo 的静态入口与无绑定时的 `false`
 - GsCfg 的默认值合并、缓存、同步角色名解析、`getBingCk` 形状
 
-**变异口径**（已实测转红）：`checkUrl` 不转布尔 → 2 条红；转发改成子类 → 1 条红；`getRole` 改 `async` → 3 条红。
+**变异口径**（已实测转红）：`checkUrl` 不转布尔 → 2 条红；转发改成子类 → 1 条红；`getRole` 改 `async` → 3 条红；`deviceId` 转大写 → 1 条红。
+
+**覆盖自检**
+
+| 契约级别 | 状态 |
+|---|---|
+| P0（8 模块 18 方法） | ✅ 全部实现并有断言 |
+| P1（类公开 API） | ✅ 除 `User` 的命令层方法与 `GachaLog` 统计外全部保留（含 `MysInfo.initCache/initPubCk/initUserCk`、`GsCfg` 的配置读取与 9 个废弃方法） |
+| P2（渲染 / 统计 / 公共 CK / 过码） | ⛔ 按第 7 节处理：渲染抛错、统计不提供、公共 CK 与过码按需 |
 
 ---
 
@@ -130,4 +147,5 @@
 | 公共 CK 池 | `initPubCk` / `initUserCk` 未实现（第三方若依赖公共 CK 查询会拿不到） | 按需 |
 | 过码 | `get()` 不经过 `checkCode`，命中验证码时不会自动过码 | 按需 |
 | 渲染层 | `renderImg` / `screenData` 已降级为抛错 | 不做（实测无消费） |
-| 归档插件的其它方法 | `User.delCk` / `MysInfo.initCache` 等 P2 未实现 | 按需 |
+| `User` 命令层方法 | `delCk` / `bingUid` / `delUid` / `myCk` 等 P2 未实现（第三方做账号管理时才会用到） | 按需 |
+| `GachaLog` 统计 | `analyse` / `getLogData` / `updateLog` 等未提供 | 按需 |

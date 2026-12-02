@@ -95,7 +95,8 @@ export class gachaTransfer extends plugin {
       }
       await e.reply(this.importMessage(name, res))
     } finally {
-      if (fs.existsSync(dest)) fs.unlink(dest, () => {})
+      // 同步删除：异步回调会让「临时文件已清理」与后续断言/操作竞态
+      if (fs.existsSync(dest)) fs.unlinkSync(dest)
     }
     return true
   }
@@ -132,7 +133,8 @@ export class gachaTransfer extends plugin {
       logger?.error(`${LOG_PREFIX}[抽卡] 导出文件发送失败: ${err.message}`)
       await e.reply(`导出失败：${err.message}，请稍后重试或改用私聊`)
     } finally {
-      if (fs.existsSync(res.file)) fs.unlink(res.file, () => {})
+      // 同步删除（同上）：发送后立即清理，避免残留与竞态
+      if (fs.existsSync(res.file)) fs.unlinkSync(res.file)
     }
     return true
   }

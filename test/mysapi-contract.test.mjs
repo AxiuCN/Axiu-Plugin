@@ -87,6 +87,16 @@ console.log('=== 端点覆盖（apiTool 全表） ===')
   check('过码端点仍可用', !!gs.getUrl('createVerification')?.url)
   const fp = gs.getUrl('getFp', { deviceId: 'DEV-1' })
   check('设备指纹端点带 body', !!fp?.body && fp.body.includes('seed_id'), fp?.body?.slice(0, 40))
+
+  // deviceId 必须原样交给 apiTool（第三方子类直接用它拼请求，改大小写会改变设备标识）
+  {
+    const api = new MysApi('100000001', COOKIE, { log: false })
+    api._device = 'AbC-123'
+    const captured = {}
+    api.apiTool = { getUrlMap: (data) => { captured.deviceId = data.deviceId; return {} } }
+    api.getUrl('dailyNote')
+    check('deviceId 原样传入 apiTool（不转大写）', captured.deviceId === 'AbC-123', String(captured.deviceId))
+  }
 }
 
 console.log('=== CK 刷新钩子 ===')
