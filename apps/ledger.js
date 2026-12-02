@@ -4,9 +4,11 @@
 import plugin from '../../../lib/plugins/plugin.js'
 import NoteUser from '../model/mys/NoteUser.js'
 import { checkUidBing } from '../model/mys/userAuth.js'
+import MysUser from '../model/mys/MysUser.js'
 import {
   fetchLedgerRaw,
   saveAndBackfill,
+  backfillRecent,
   shapeLedger,
   collectStats,
   shapeStats,
@@ -43,6 +45,12 @@ export class ledger extends plugin {
           reg: /^(#原石|#星琼|#札记)统计$/,
           fnc: 'stats',
           permission: 'all',
+          log: true
+        },
+        {
+          reg: /^#(原石|(星铁)?星琼)任务$/,
+          fnc: 'ledgerTask',
+          permission: 'master',
           log: true
         }
       ]
@@ -89,6 +97,39 @@ export class ledger extends plugin {
       logger?.warn(`${LOG_PREFIX}[札记] 未取到数据 game=${game} month=${month.label} uids=${uids.join(',')}`)
       await e.reply(`未获取到札记数据，${QR_TIP}`)
     }
+    return true
+  }
+
+  /** 全量补录（master）：遍历所有绑定账号，补齐最近三个月 */
+  async ledgerTask (e) {
+    const game = /星琼/.test(e.msg) ? 'sr' : 'gs'
+    const label = game === 'sr' ? '星琼' : '原石'
+
+    const accounts = []
+    await MysUser.forEach(async mys => {
+      if (mys?.ck && mys.hasGame(game)) accounts.push({ uid: mys.getUid(game), ck: mys.ck })
+    })
+
+    if (!accounts.length) {
+      await e.reply(`没有可补录的${label}账号`)
+      return true
+    }
+
+    await e.reply(`开始补录 ${accounts.length} 个账号的${label}数据，请稍候…`)
+
+    let saved = 0
+    let failed = 0
+    for (const account of accounts) {
+      try {
+        saved += await backfillRecent({ game, uid: account.uid, ck: account.ck })
+      } catch (err) {
+        failed++
+        logger?.warn(`${LOG_PREFIX}[札记任务] uid=${account.uid} 补录失败: ${err.message}`)
+      }
+      await new Promise(resolve => setTimeout(resolve, 500))
+    }
+
+    await e.reply(`${label}补录完成：${accounts.length} 个账号，新增 ${saved} 个月份${failed ? `，失败 ${failed} 个` : ''}`)
     return true
   }
 

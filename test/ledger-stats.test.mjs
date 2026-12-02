@@ -16,6 +16,30 @@ fs.rmSync(dir, { recursive: true, force: true })
 process.env.AXIU_LEDGER_DIR = dir
 
 installFrameworkStubs()
+
+// 补录只走 ys_ledger / 设备指纹两类请求
+let ledgerCalls = 0
+globalThis.fetch = async url => {
+  const u = String(url)
+  if (u.includes('device-fp/api/getFp')) {
+    return { ok: true, json: async () => ({ retcode: 0, data: { device_fp: 'FP' } }) }
+  }
+  if (u.includes('ledger')) {
+    ledgerCalls++
+    return {
+      ok: true,
+      json: async () => ({
+        retcode: 0,
+        data: {
+          month_data: { current_primogems: 500, current_mora: 1000, group_by: [] },
+          day_data: { current_primogems: 0 }
+        }
+      })
+    }
+  }
+  return { ok: true, json: async () => ({ retcode: 0, data: {} }) }
+}
+
 const { check, finish } = checker()
 
 const store = await importMod('model/mys/ledgerStore.js')
@@ -81,6 +105,35 @@ console.log('=== 星铁字段 ===')
   check('星琼总额与通票', out.totals[0].value === '1600' && out.totals[4].value === '10张', JSON.stringify(out.totals))
   check('星铁抽数含通票', out.totals[1].value === '20抽', out.totals[1].value)
   check('星铁标题', out.totals[0].label === '总星琼')
+}
+
+console.log('=== 补录最近三个月 ===')
+{
+  const dir2 = path.join(tmpDir, 'ledger-backfill')
+  fs.rmSync(dir2, { recursive: true, force: true })
+  process.env.AXIU_LEDGER_DIR = dir2
+
+  // 当月已存在，只应补 11、10
+  store.saveMonth('gs', '100000002', 2026, 12, monthData(500, 1000))
+  ledgerCalls = 0
+  const { backfillRecent } = await importMod('model/mys/ledger.js')
+  const saved = await backfillRecent({
+    game: 'gs',
+    uid: '100000002',
+    ck: 'ltuid=96000001;account_id=96000001;',
+    now: new Date('2026-12-15T12:00:00+08:00')
+  })
+  check('只补缺失月份', saved === 2 && ledgerCalls === 2, `saved=${saved} calls=${ledgerCalls}`)
+  check('补录内容已落盘', store.getMonth('gs', '100000002', 2026, 11)?.month_data?.current_primogems === 500)
+
+  ledgerCalls = 0
+  const again = await backfillRecent({
+    game: 'gs',
+    uid: '100000002',
+    ck: 'ltuid=96000001;account_id=96000001;',
+    now: new Date('2026-12-15T12:00:00+08:00')
+  })
+  check('已补齐后不再请求', again === 0 && ledgerCalls === 0, `saved=${again} calls=${ledgerCalls}`)
 }
 
 finish()

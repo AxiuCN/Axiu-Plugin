@@ -153,16 +153,31 @@ export async function fetchLedger (uid, ck, game, apiMonth, monthLabel) {
  */
 export async function saveAndBackfill ({ game, uid, ck, year, month, raw, now = new Date() }) {
   saveMonth(game, uid, year, month, raw)
+  await backfillRecent({ game, uid, ck, now })
+}
+
+/**
+ * 补齐最近三个月里缺失的月份（已存在的不重复拉取）
+ * @param {{game: 'gs'|'sr', uid: string, ck: string, now?: Date}} opts
+ * @returns {Promise<number>} 本次新保存的月份数
+ */
+export async function backfillRecent ({ game, uid, ck, now = new Date() }) {
+  let saved = 0
   for (let offset = 0; offset < 3; offset++) {
     const date = new Date(now.getFullYear(), now.getMonth() - offset, 1)
     const y = date.getFullYear()
     const m = date.getMonth() + 1
-    if (y === year && m === month) continue
     if (getMonth(game, uid, y, m)) continue
+
     const apiMonth = game === 'sr' ? `${y}${pad2(m)}` : m
-    const extra = await fetchLedgerRaw(uid, ck, game, apiMonth)
-    if (extra) saveMonth(game, uid, y, m, extra)
+    const raw = await fetchLedgerRaw(uid, ck, game, apiMonth)
+    if (raw) {
+      saveMonth(game, uid, y, m, raw)
+      saved++
+    }
+    await new Promise(resolve => setTimeout(resolve, 100))
   }
+  return saved
 }
 
 /**
