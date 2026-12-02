@@ -1,0 +1,48 @@
+{{extend defaultLayout}}
+
+{{block 'css'}}
+<link rel="stylesheet" type="text/css" href="{{_res_path}}/ledger/stats.css"/>
+{{/block}}
+
+{{block 'main'}}
+<div class="ls-page">
+  <div class="ls-head">
+    <div class="ls-title">{{yearText}}{{gameName === '原神' ? '原石' : '星琼'}}统计</div>
+    <div class="ls-sub">UID {{uid}} · 共 {{monthCount}} 个月 · {{nowText}}</div>
+  </div>
+
+  <div class="ls-totals">
+    {{each totals item}}
+    <div class="ls-total">
+      <div class="ls-total-k">{{item.label}}</div>
+      <div class="ls-total-v">{{item.value}}</div>
+    </div>
+    {{/each}}
+  </div>
+
+  <div class="ls-tab">月份统计</div>
+  <div class="ls-chart">
+    {{each months item}}
+    <div class="ls-bar-col">
+      <div class="ls-bar-wrap"><div class="ls-bar" style="height:{{item.percent}}%"></div></div>
+      <div class="ls-bar-val">{{item.display}}</div>
+      <div class="ls-bar-label">{{item.label}}</div>
+    </div>
+    {{/each}}
+  </div>
+
+  <div class="ls-tab">收入来源</div>
+  {{if sources.length}}
+  <div class="ls-sources">
+    {{each sources item}}
+    <div class="ls-src">
+      <div class="ls-src-row"><span>{{item.name}}</span><span class="ls-src-num">{{item.num}}（{{item.percent}}%）</span></div>
+      <div class="ls-src-bar"><div class="ls-src-in" style="width:{{item.percent}}%;background:{{item.color}}"></div></div>
+    </div>
+    {{/each}}
+  </div>
+  {{else}}
+  <div class="ls-empty">暂无来源明细</div>
+  {{/if}}
+</div>
+{{/block}}

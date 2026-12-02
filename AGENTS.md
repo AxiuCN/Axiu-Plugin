@@ -27,7 +27,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 账号管理 | `apps/account.js` | `message` | `rule[]`（`#我的ck` / `#我的sk` / `#uid` / `#删除uid|ck|sk N` / `#检查ck状态`） | all |
 | 体力查询 | `apps/dailyNote.js` | `message` | `rule[]`（`#体力` / `#树脂` / `#星铁体力`） | all |
 | 数据总览 | `apps/roleIndex.js` | `message` | `rule[]`（`#探索` / `#宝箱` / `#成就` / `#尘歌壶` / `#家园` / `#声望`，6 条 rule 共用 1 个 fnc） | all |
-| 札记查询 | `apps/ledger.js` | `message` | `rule[]`（`#原石` / `#星琼` / `#札记`，可带月份） | all |
+| 札记查询 | `apps/ledger.js` | `message` | `rule[]`（`#原石` / `#星琼` / `#札记` 可带月份；`#原石统计` / `#去年原石统计`） | all |
 | 原神抽卡记录 | `apps/gsGachaLog.js` | `message` | `rule[]`（`#更新抽卡记录` / `#更新小助手抽卡记录` / `#获取抽卡链接`） | all |
 | 星铁抽卡记录 | `apps/srGachaLog.js` | `message` | `rule[]`（`*更新星铁抽卡记录` / `*获取星铁抽卡链接`） | all |
 | 米游社签到 | `apps/mysSignin.js` | `message` + `task[]` | `rule[]`（`#签到` 等 9 条命令 + 签到/刷新cookie 2个定时任务） | 见文档 |

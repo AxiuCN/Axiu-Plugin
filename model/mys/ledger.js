@@ -4,6 +4,7 @@
  * 数据来自 `ys_ledger`（原神）与 `srledger`（星铁）；只做整形与月份解析。
  */
 import MysApi from './mysApi.js'
+import { readAll, saveMonth, getMonth } from './ledgerStore.js'
 import { cstDateTime } from '../../components/cst.js'
 
 const GAME_NAME = { gs: '原神', sr: '星穹铁道' }
@@ -116,6 +117,21 @@ export function shapeLedger (game, uid, data = {}, monthLabel = '') {
 }
 
 /**
+ * 取月度札记原始数据（用于快照）
+ * @param {string} uid 游戏 UID
+ * @param {string} ck 对应 cookie
+ * @param {'gs'|'sr'} game 游戏
+ * @param {string|number} apiMonth 接口月份参数
+ * @returns {Promise<object|false>}
+ */
+export async function fetchLedgerRaw (uid, ck, game, apiMonth) {
+  const api = new MysApi(uid, ck, { game, log: false })
+  const res = await api.getData('ys_ledger', { month: apiMonth })
+  if (res?.retcode !== 0 || !res?.data) return false
+  return res.data
+}
+
+/**
  * 取并整形月度札记
  * @param {string} uid 游戏 UID
  * @param {string} ck 对应 cookie
@@ -125,8 +141,130 @@ export function shapeLedger (game, uid, data = {}, monthLabel = '') {
  * @returns {Promise<object|false>}
  */
 export async function fetchLedger (uid, ck, game, apiMonth, monthLabel) {
-  const api = new MysApi(uid, ck, { game, log: false })
-  const res = await api.getData('ys_ledger', { month: apiMonth })
-  if (res?.retcode !== 0 || !res?.data) return false
-  return shapeLedger(game, uid, res.data, monthLabel)
+  const raw = await fetchLedgerRaw(uid, ck, game, apiMonth)
+  if (!raw) return false
+  return shapeLedger(game, uid, raw, monthLabel)
+}
+
+/**
+ * 保存本次查询的快照，并补齐最近三个月里缺失的月份
+ * @param {{game: 'gs'|'sr', uid: string, ck: string, year: number, month: number, raw: object, now?: Date}} opts
+ * @returns {Promise<void>}
+ */
+export async function saveAndBackfill ({ game, uid, ck, year, month, raw, now = new Date() }) {
+  saveMonth(game, uid, year, month, raw)
+  for (let offset = 0; offset < 3; offset++) {
+    const date = new Date(now.getFullYear(), now.getMonth() - offset, 1)
+    const y = date.getFullYear()
+    const m = date.getMonth() + 1
+    if (y === year && m === month) continue
+    if (getMonth(game, uid, y, m)) continue
+    const apiMonth = game === 'sr' ? `${y}${pad2(m)}` : m
+    const extra = await fetchLedgerRaw(uid, ck, game, apiMonth)
+    if (extra) saveMonth(game, uid, y, m, extra)
+  }
+}
+
+/**
+ * 聚合快照
+ * @param {'gs'|'sr'} game 游戏
+ * @param {string} uid UID
+ * @param {{year?: number, now?: Date}} [opts] year 为空时取最近 12 个月
+ * @returns {{months: object[], totals: object, sources: object[]}}
+ */
+export function collectStats (game, uid, { year = null, now = new Date() } = {}) {
+  const all = readAll(game, uid)
+  const isSr = game === 'sr'
+  const keyPrimogem = isSr ? 'current_hcoin' : 'current_primogems'
+  const keyMora = isSr ? 'current_rails_pass' : 'current_mora'
+
+  const picked = []
+  if (year) {
+    const months = Object.keys(all[year] || {}).map(Number).sort((a, b) => a - b)
+    for (const month of months) picked.push({ year: Number(year), month, raw: all[year][month] })
+  } else {
+    for (let offset = 0; offset < 12; offset++) {
+      const date = new Date(now.getFullYear(), now.getMonth() - offset, 1)
+      const y = date.getFullYear()
+      const m = date.getMonth() + 1
+      if (all[y]?.[m]) picked.push({ year: y, month: m, raw: all[y][m] })
+    }
+    picked.reverse()
+  }
+
+  const totals = { primogem: 0, mora: 0 }
+  const sourceMap = new Map()
+  for (const item of picked) {
+    const monthData = item.raw?.month_data || {}
+    totals.primogem += Number(monthData[keyPrimogem]) || 0
+    totals.mora += Number(monthData[keyMora]) || 0
+    for (const source of monthData.group_by || []) {
+      const name = source.action_name || '其他'
+      sourceMap.set(name, (sourceMap.get(name) || 0) + (Number(source.num) || 0))
+    }
+  }
+
+  const sources = [...sourceMap.entries()]
+    .map(([name, num]) => ({ name, num }))
+    .sort((a, b) => b.num - a.num)
+
+  return { months: picked, totals, sources }
+}
+
+/**
+ * 统计页整形
+ * @param {'gs'|'sr'} game 游戏
+ * @param {string} uid UID
+ * @param {object} agg collectStats 的返回值
+ * @param {{year?: number}} [opts]
+ * @returns {object|false}
+ */
+export function shapeStats (game, uid, agg, { year = null } = {}) {
+  if (!agg?.months?.length) return false
+  const isSr = game === 'sr'
+  const keyPrimogem = isSr ? 'current_hcoin' : 'current_primogems'
+
+  const values = agg.months.map(item => ({
+    year: item.year,
+    month: item.month,
+    value: Number(item.raw?.month_data?.[keyPrimogem]) || 0
+  }))
+  const maxValue = values.reduce((max, item) => Math.max(max, item.value), 0)
+  const maxItem = values.reduce((best, item) => (item.value > best.value ? item : best), values[0])
+
+  const months = values.map(item => ({
+    label: `${item.month}月`,
+    display: formatAmount(item.value, 1),
+    percent: maxValue ? Math.max(2, Math.round((item.value / maxValue) * 100)) : 0
+  }))
+
+  const sourceTotal = agg.sources.reduce((sum, item) => sum + item.num, 0)
+  const sources = agg.sources.map((item, index) => ({
+    name: item.name,
+    num: item.num,
+    percent: sourceTotal ? Math.round((item.num / sourceTotal) * 1000) / 10 : 0,
+    color: SOURCE_COLORS[index % SOURCE_COLORS.length]
+  }))
+
+  const drawCount = isSr
+    ? Math.round(agg.totals.primogem / 160 + agg.totals.mora)
+    : Math.round(agg.totals.primogem / 160)
+
+  return {
+    game,
+    gameName: GAME_NAME[game],
+    uid: String(uid),
+    yearText: year ? `${year}年` : '最近12个月',
+    nowText: cstDateTime(),
+    totals: [
+      { label: isSr ? '总星琼' : '总原石', value: formatAmount(agg.totals.primogem) },
+      { label: '总抽数', value: `${drawCount}抽` },
+      { label: '最多月份', value: `${maxItem.month}月` },
+      { label: isSr ? '该月星琼' : '该月原石', value: formatAmount(maxItem.value, 1) },
+      { label: isSr ? '总通票' : '总摩拉', value: isSr ? `${agg.totals.mora}张` : formatAmount(agg.totals.mora, 0) }
+    ],
+    months,
+    sources,
+    monthCount: agg.months.length
+  }
 }

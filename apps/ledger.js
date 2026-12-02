@@ -1,26 +1,47 @@
 /** 札记（原石 / 星琼）
- *  月度记录一张图；仅支持最近三个月。
+ *  月度记录一张图；统计读本地快照（沿用 genshin 的 data/NoteData、data/SR_NoteData）。
  */
 import plugin from '../../../lib/plugins/plugin.js'
 import NoteUser from '../model/mys/NoteUser.js'
 import { checkUidBing } from '../model/mys/userAuth.js'
-import { fetchLedger, parseMonth } from '../model/mys/ledger.js'
+import {
+  fetchLedgerRaw,
+  saveAndBackfill,
+  shapeLedger,
+  collectStats,
+  shapeStats,
+  parseMonth
+} from '../model/mys/ledger.js'
 import { render } from '../components/render.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
 const QR_TIP = '请「#扫码登录」'
+const STATS_CMD = /^(#原石|#星琼|#札记)统计$/
+const STATS_HISTORY_CMD = /^(#去年|#今年|#\d{4}年)(原石|星琼|札记)统计$/
 
 export class ledger extends plugin {
   constructor () {
     super({
       name: '[Axiu-Plugin] 札记查询',
-      dsc: '原石 / 星琼月度札记',
+      dsc: '原石 / 星琼月度札记与统计',
       event: 'message',
       priority: 5,
       rule: [
         {
           reg: /^(#原石|#*札记|#*(星铁)?星琼)([0-9]|[一二两三四五六七八九十]+)*月*$/,
           fnc: 'ledger',
+          permission: 'all',
+          log: true
+        },
+        {
+          reg: /^(#去年|#今年|#\d{4}年)(原石|星琼|札记)统计$/,
+          fnc: 'stats',
+          permission: 'all',
+          log: true
+        },
+        {
+          reg: /^(#原石|#星琼|#札记)统计$/,
+          fnc: 'stats',
           permission: 'all',
           log: true
         }
@@ -50,19 +71,62 @@ export class ledger extends plugin {
       const auth = await checkUidBing(uid, game)
       if (!auth?.ck) continue
 
-      const data = await fetchLedger(uid, auth.ck, game, month.apiMonth, month.label)
-      if (!data) continue
+      const raw = await fetchLedgerRaw(uid, auth.ck, game, month.apiMonth)
+      if (!raw) continue
 
+      const data = shapeLedger(game, uid, raw, month.label)
       const img = await render('ledger', 'ledger', data)
       if (!img) continue
       await e.reply(img)
       sent++
+
+      // 落盘 + 补齐最近三个月（失败不影响出图）
+      await saveAndBackfill({ game, uid, ck: auth.ck, year: month.year, month: month.month, raw })
+        .catch(err => logger?.warn(`${LOG_PREFIX}[札记] 快照保存失败 uid=${uid}: ${err.message}`))
     }
 
     if (!sent) {
       logger?.warn(`${LOG_PREFIX}[札记] 未取到数据 game=${game} month=${month.label} uids=${uids.join(',')}`)
       await e.reply(`未获取到札记数据，${QR_TIP}`)
     }
+    return true
+  }
+
+  /** 统计 / 去年 / 指定年份 */
+  async stats (e) {
+    const game = /星琼/.test(e.msg) ? 'sr' : 'gs'
+    let year = null
+    if (e.msg.includes('去年')) year = new Date().getFullYear() - 1
+    else if (e.msg.includes('今年')) year = new Date().getFullYear()
+    else {
+      const matched = e.msg.match(/(\d{4})年/)
+      if (matched) year = Number(matched[1])
+    }
+
+    const user = await NoteUser.create(e)
+    const uids = [...new Set(user.getCkUidList(game).map(ds => String(ds.uid)))]
+    if (!uids.length && user.getUid(game)) uids.push(String(user.getUid(game)))
+    if (!uids.length) {
+      await e.reply(`未绑定可用的 UID，${QR_TIP}`)
+      return true
+    }
+
+    const uid = uids[0]
+    const agg = collectStats(game, uid, { year })
+    const data = shapeStats(game, uid, agg, { year })
+    if (!data) {
+      await e.reply(year
+        ? `uid：${uid} ${year}年暂无${game === 'sr' ? '星琼' : '原石'}统计数据`
+        : `uid：${uid} 暂无${game === 'sr' ? '星琼' : '原石'}统计数据，请先发送 ${game === 'sr' ? '*星琼' : '#原石'}`)
+      return true
+    }
+
+    const img = await render('ledger', 'stats', data)
+    if (!img) {
+      await e.reply('统计图渲染失败，请稍后再试')
+      return true
+    }
+    await e.reply(img)
     return true
   }
 }
