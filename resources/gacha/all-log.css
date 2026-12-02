@@ -1,0 +1,216 @@
+/* 抽卡全部记录 — 白底卡片，一池一卡（宽 1500，3 张一排）
+   字体沿用 common.css：Number（数字）/ YS（正文） */
+
+body {
+  width: 1500px;
+  transform: scale(1);
+  transform-origin: 0 0;
+  color: #1e1f20;
+}
+
+.container {
+  width: 1500px;
+  background: #f5f6fb;
+  padding: 20px 15px 10px;
+}
+
+/* ===== 页头 ===== */
+.all-head {
+  padding: 6px 8px 18px;
+}
+
+.all-title {
+  font-family: YS, "PingFang SC", sans-serif;
+  font-size: 34px;
+  font-weight: bold;
+  color: #2b2f33;
+  letter-spacing: 1px;
+}
+
+.all-sub {
+  margin-top: 6px;
+  font-family: Number, YS, sans-serif;
+  font-size: 17px;
+  color: #7f858a;
+}
+
+/* ===== 卡片网格 ===== */
+.all-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  justify-content: flex-start;
+}
+
+.pool-card {
+  width: 470px;
+  background: #fff;
+  border-radius: 15px;
+  box-shadow: 0 5px 10px 0 rgba(0, 0, 0, 0.12);
+  padding: 14px 14px 8px;
+}
+
+/* ===== 卡片头 ===== */
+.pool-head {
+  position: relative;
+  font-family: Number, YS, sans-serif;
+  padding: 4px 130px 12px 4px;
+  min-height: 62px;
+}
+
+.pool-uid {
+  font-size: 22px;
+  color: #000;
+}
+
+.pool-sum {
+  font-size: 19px;
+  color: #000;
+  margin-top: 2px;
+}
+
+.pool-tag {
+  display: inline-block;
+  font-family: YS, sans-serif;
+  font-size: 13px;
+  color: #fff;
+  border-radius: 10px;
+  padding: 2px 8px;
+  vertical-align: 2px;
+}
+
+.tag-301, .tag-11, .tag-21 { background-color: #eb6a4b; }
+.tag-302, .tag-12, .tag-22 { background-color: #e69449; }
+.tag-500 { background-color: #b58b3c; }
+.tag-200, .tag-1, .tag-2 { background-color: #757cc8; }
+
+.pool-logo {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 120px;
+}
+
+/* ===== 数据总览 ===== */
+.pool-data {
+  position: relative;
+  border-radius: 15px;
+  background: #f7f8fc;
+  padding: 22px 8px 6px;
+  margin-top: 4px;
+}
+
+.pool-tagline {
+  position: absolute;
+  top: -9px;
+  left: -6px;
+  background: #d4b98c;
+  color: #fff;
+  font-size: 14px;
+  font-family: YS, sans-serif;
+  padding: 3px 12px;
+  border-radius: 15px 0 15px 15px;
+}
+
+.data-row {
+  display: flex;
+  justify-content: space-around;
+  margin-bottom: 14px;
+}
+
+.data-cell {
+  width: 86px;
+  text-align: center;
+}
+
+.data-num {
+  font-family: Number, YS, sans-serif;
+  font-size: 24px;
+  color: #2b2f33;
+  white-space: nowrap;
+}
+
+.data-num .unit {
+  font-size: 12px;
+}
+
+.data-label {
+  font-size: 13px;
+  color: #7f858a;
+  line-height: 1.2;
+  margin-top: 3px;
+}
+
+/* ===== 五星分隔 ===== */
+.five-range {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-family: YS, sans-serif;
+  color: #7d7d7d;
+  padding: 2px 4px 10px;
+}
+
+.five-range .line {
+  flex: 1;
+  height: 2px;
+  background: #ebebeb;
+}
+
+/* ===== 五星列表 ===== */
+.five-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 4px 8px;
+}
+
+.five-item {
+  position: relative;
+  width: 70px;
+  height: 88px;
+  border-radius: 7px;
+  overflow: hidden;
+  /* 五星卡底统一金色（与 genshin 一致）：颜色档只作用在右下角抽数上 */
+  background: url("./images/bg5.png") center / 100% 100% no-repeat;
+}
+
+.five-item.is-null {
+  background: none;
+}
+
+.five-img {
+  display: block;
+  width: 70px;
+  height: 70px;
+  background-size: auto 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.five-num {
+  font-family: Number, sans-serif;
+  font-size: 14px;
+  text-align: center;
+  color: #fff;
+  line-height: 18px;
+}
+
+.five-num.gold { background: #ffeb73; color: #6f4b00; }
+.five-num.good { background: #168b2c; }
+.five-num.normal { background: #6939b7; }
+.five-num.bad { background: #9d3333; }
+
+.five-up {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 9;
+  font-family: Number, sans-serif;
+  font-size: 11px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.8);
+  border-radius: 0 0 0 6px;
+  padding: 1px 4px;
+}

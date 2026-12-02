@@ -44,6 +44,7 @@ export const helpList = [
       { title: '#导入记录', desc: '导入 UIGF / SRGF 记录文件（星铁用 *导入记录）' },
       { title: '#导出记录', desc: '导出 UIGF 记录文件，可加 v2 导出旧标准' },
       { title: '#记录帮助', desc: '记录获取、导入导出与查看命令说明' },
+      { title: '#全部记录', desc: '按卡池汇总，一池一卡（含五星历史）' },
     ]
   },
   {
@@ -119,9 +120,9 @@ export const recordHelp = {
     {
       title: '查看与统计',
       lines: [
-        '<span class="cmd">#角色记录</span>　<span class="cmd">#武器记录</span>　<span class="cmd">#全部记录</span>　原神各池记录',
-        '<span class="cmd">*角色记录</span>　<span class="cmd">*光锥记录</span>　<span class="cmd">*全部记录</span>　星铁各池记录',
-        '<span class="cmd">#角色统计</span>　<span class="cmd">#武器统计</span>　五星平均抽数、抽数分布',
+        '<span class="cmd">#角色记录</span>　<span class="cmd">#武器记录</span>　<span class="cmd">*光锥记录</span>　单池记录（需开启 miao 的抽卡分析）',
+        '<span class="cmd">#角色统计</span>　<span class="cmd">#武器统计</span>　五星平均抽数、抽数分布（同上）',
+        '<span class="cmd">#全部记录</span>　所有卡池汇总成一张图，含五星历史与序列',
       ]
     },
     {
