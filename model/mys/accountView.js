@@ -126,3 +126,22 @@ export async function resolveRow (user, index) {
   const row = view.rows[Number(index) - 1]
   return row ? { view, row } : null
 }
+
+/**
+ * 取「当前生效 UID」所在行（无序号删除用）
+ *
+ * 生效 UID 是各游戏各自的主 UID（`NoteUser.getUid(game)`），这里按
+ * 原神 → 星铁 → 绝区零 的顺序取第一个有主 UID 的游戏，命中的行就是
+ * `#删除ck` / `#删除sk` 不带序号时要删的那个账号。
+ *
+ * @param {object} user NoteUser 实例
+ * @returns {Promise<{view: object, row: object}|null>} 没有主 UID 时返回 null
+ */
+export async function resolveCurrentRow (user) {
+  const view = await buildAccountView(user)
+  for (const g of GAMES) {
+    const row = view.rows.find(r => r.game === g.key && r.current)
+    if (row) return { view, row }
+  }
+  return null
+}

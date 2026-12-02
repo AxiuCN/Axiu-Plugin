@@ -8,7 +8,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { importMod, installFrameworkStubs, checker, tmpDir } from './_helper.mjs'
+import { importMod, installFrameworkStubs, checker, pluginRoot, tmpDir } from './_helper.mjs'
 
 const dbFile = path.join(tmpDir, 'account-model.db')
 fs.rmSync(dbFile, { force: true })
@@ -61,7 +61,7 @@ const { check, finish } = checker()
 
 const { default: NoteUser } = await importMod('model/mys/NoteUser.js')
 const { bindCk } = await importMod('model/mys/ckBind.js')
-const { buildAccountView } = await importMod('model/mys/accountView.js')
+const { buildAccountView, resolveCurrentRow } = await importMod('model/mys/accountView.js')
 const { deleteUid, deleteCk, deleteSk } = await importMod('model/mys/accountOps.js')
 const { checkCkStatus } = await importMod('model/mys/checkCkStatus.js')
 const { default: stokenStore } = await importMod('model/stokenStore.js')
@@ -177,6 +177,33 @@ console.log('=== CK 状态四档 ===')
   const s3 = await checkCkStatus(ckOf('96000001'))
   check('失效（便笺失败→3）', s3.status === 3, JSON.stringify(s3))
   failAt = ''
+}
+
+
+console.log('=== 无序号删除：当前生效账号 ===')
+{
+  const user = await NoteUser.create(QQ_VIEW)
+  user.setMainUid('123456789', 'gs')
+  const hit = await resolveCurrentRow(user)
+  check('无序号取当前生效 UID 所在行', hit?.row?.uid === '123456789' && hit.row.current === true, JSON.stringify(hit?.row))
+
+  // 原神优先：星铁也有主 UID 时仍取原神
+  const gsRow = user.getUid('gs')
+  user.setMainUid(uidOf('2', '96000001'), 'sr')
+  const hit2 = await resolveCurrentRow(user)
+  check('原神优先于星铁', hit2?.row?.uid === gsRow && hit2.row.game === 'gs')
+
+  const empty = await NoteUser.create('60099')
+  check('没有生效账号时返回 null', (await resolveCurrentRow(empty)) === null)
+}
+
+console.log('=== 删除命令的接线（静态约束） ===')
+{
+  const appSrc = fs.readFileSync(path.join(pluginRoot, 'apps/account.js'), 'utf8')
+  check('ck/sk 不带序号走当前生效行', appSrc.includes('index ? await resolveRow(user, index) : await resolveCurrentRow(user)'))
+  check('uid 不带序号仍然提示', appSrc.includes('请带上序号，例如 #删除uid1'))
+  check('删 sk 放行下游插件清副本', appSrc.includes('if (kind === \'sk\') return false'))
+  check('删 uid/ck 不放行（避免误触其它插件的同名命令）', !appSrc.includes('if (kind !== \'sk\')'))
 }
 
 finish()

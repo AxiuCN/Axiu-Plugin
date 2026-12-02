@@ -6,7 +6,7 @@
 import plugin from '../../../lib/plugins/plugin.js'
 import path from 'node:path'
 import NoteUser from '../model/mys/NoteUser.js'
-import { buildAccountView, resolveRow, listSkAccounts } from '../model/mys/accountView.js'
+import { buildAccountView, resolveRow, resolveCurrentRow, listSkAccounts } from '../model/mys/accountView.js'
 import { deleteUid, deleteCk, deleteSk } from '../model/mys/accountOps.js'
 import { checkCkStatus } from '../model/mys/checkCkStatus.js'
 import { render } from '../components/render.js'
@@ -128,17 +128,18 @@ export class accountManager extends plugin {
     if (!match) return false
     const kind = match[1].toLowerCase() === 'stoken' ? 'sk' : match[1].toLowerCase()
     const index = Number(match[2] || 0)
-    const label = kind === 'uid' ? 'uid' : kind === 'ck' ? 'ck' : 'sk'
 
-    if (!index) {
-      await e.reply(`请带上序号，例如 #删除${label}1\n发送 #uid 查看序号`)
+    // 注册 UID 必须点名：不带序号推不出「所属账号」
+    if (!index && kind === 'uid') {
+      await e.reply('请带上序号，例如 #删除uid1\n发送 #uid 查看序号')
       return true
     }
 
     const user = await NoteUser.create(e)
-    const found = await resolveRow(user, index)
+    // 不带序号 = 删「当前生效 UID 所属账号」（原神 → 星铁 → 绝区零，取第一个有主 UID 的）
+    const found = index ? await resolveRow(user, index) : await resolveCurrentRow(user)
     if (!found) {
-      await e.reply('序号不存在，发送 #uid 查看当前列表')
+      await e.reply(index ? '序号不存在，发送 #uid 查看当前列表' : `当前没有生效账号，${QR_TIP}`)
       return true
     }
 
@@ -154,6 +155,9 @@ export class accountManager extends plugin {
 
     // 删除后重发列表图
     await this.replyView(e, await buildAccountView(user))
+
+    // 删 sk 要把下游插件的副本也清掉：xiaoyao 的 sk 在 stoken 回退链里，不清就会「复活」
+    if (kind === 'sk') return false
     return true
   }
 

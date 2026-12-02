@@ -63,7 +63,7 @@ node test/srGacha-merge.test.mjs  # 单跑（任意 cwd 均可）
 | `ledger.test.mjs` | 札记整形（`model/mys/ledger.js`）：月份解析（数字/中文/默认/最近三个月/跨年 YYYYMM）、金额缩写、原神与星铁字段映射、来源配色 | 无（纯函数 + 合成数据） |
 | `role-index.test.mjs` | 数据总览整形（`model/mys/roleIndex.js`）：上限防呆（超上限只显示已获得）、宝箱获取率等级与超限、家园行、探索地区跳过/合并（层岩地下、沉玉谷三处、声望、供奉）、七圣卡片、上限表读取 | 无（纯函数 + 合成数据） |
 | `note.test.mjs` | 实时便笺整形（`model/mys/note.js`）：时长/百分比工具、原神与星铁字段映射、恢复时间文案、派遣状态、超上限夹取 | 无（纯函数 + 合成数据） |
-| `account-model.test.mjs` | 账号视图与级联删除（`model/mys/accountView.js` / `accountOps.js` / `checkCkStatus.js`）：ck / sk / 注册三类来源、全局序号与当前 UID、删 ck 保留 sk、删 sk 连带 CK、删 uid 只删注册、CK 状态四档（0/1/2/3） | 无（`AXIU_DB_STORAGE` + `AXIU_STOKEN_DIR` 临时目录 + stub fetch） |
+| `account-model.test.mjs` | 账号视图与级联删除（`model/mys/accountView.js` / `accountOps.js` / `checkCkStatus.js`）：ck / sk / 注册三类来源、全局序号与当前 UID、删 ck 保留 sk、删 sk 连带 CK、无序号删除取当前生效账号（原神优先、无主 UID 返回 null）与 sk 删完放行下游的接线、删 uid 只删注册、CK 状态四档（0/1/2/3） | 无（`AXIU_DB_STORAGE` + `AXIU_STOKEN_DIR` 临时目录 + stub fetch） |
 | `gacha-store.test.mjs` | 抽卡存储（`model/mys/gachaStore.js`）：路径与 Redis 键和 genshin 一致、制表符缩进 JSON 读写往返、翻页命中本地 id 即停且新记录前插不重复、接口报错不写文件、链接校验成功缓存 authkey / 失败给可读原因 | 无（`AXIU_GACHA_DIR` 临时目录 + stub fetch） |
 | `compat-contract.test.mjs` | compat 契约（`compat/**`）：4 个转发模块与自有类**同一性**、NoteUser/MysUser/DailyCache 的方法与 getter 表、base 渲染降级抛错、User 的 `uidKey`/`user()`/账号维护（P2）、GachaLog 的路径/读写/合并/`checkUrl` 布尔语义/统计与更新（P2）、MysInfo 静态入口/`checkCode` 过码/公共 CK、GsCfg 默认值与同步角色名 | 无（`AXIU_DB_STORAGE` + `AXIU_GACHA_DIR` 临时目录 + stub fetch） |
 | `exchange.test.mjs` | 兑换码（`model/exchange.js` + `apps/exchange.js`）：游戏判定（原神/星铁/崩三/绝区零）、act_id 官方号动态与导航栏兜底、过期时间四种来源（官方文案 / 跨年 / 直播结束 + 各游戏兜底 / code.to_get_time / 未知）、坏 template 不炸、列表五种异常、兑换的国服拦截与国际服成功/失败、命令正则与端到端回执 | 无（stub fetch + 内存 Redis，不联网） |
