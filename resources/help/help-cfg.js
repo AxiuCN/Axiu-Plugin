@@ -48,6 +48,13 @@ export const helpList = [
     ]
   },
   {
+    group: '兑换码',
+    list: [
+      { title: '#兑换码', desc: '当期前瞻直播兑换码（星铁用 *兑换码）' },
+      { title: '#兑换码使用 <码>', desc: '兑换（仅国际服 UID）' },
+    ]
+  },
+  {
     group: '原神终局挑战',
     list: [
       { title: '#深渊 #深境螺旋', desc: '深境螺旋当期战绩' },
