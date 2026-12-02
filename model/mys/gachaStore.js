@@ -9,14 +9,14 @@ import fs from 'node:fs'
 import fetch from 'node-fetch'
 import { LOG_PREFIX } from '../../components/constants.js'
 
-const GS_POOLS = [
+export const GS_POOLS = [
   { type: 301, typeName: '角色' },
   { type: 302, typeName: '武器' },
   { type: 500, typeName: '集录' },
   { type: 200, typeName: '常驻' }
 ]
 
-const SR_POOLS = [
+export const SR_POOLS = [
   { type: 11, typeName: '角色' },
   { type: 12, typeName: '光锥' },
   { type: 21, typeName: '角色联动' },

@@ -12,7 +12,7 @@ import fetch from 'node-fetch'
 import QrUser from '../model/qrUser.js'
 import { getServer } from '../model/mys/passportUtils.js'
 import { LOG_PREFIX } from '../components/constants.js'
-import { tryAcquireGachaLock, gachaLockRemaining, getUidFromNoteUser, getAuthKey } from '../components/gachaUtils.js'
+import { tryAcquireGachaLock, gachaLockRemaining, getUidFromNoteUser, getAuthKey, mergeRecords } from '../components/gachaUtils.js'
 import GachaStore from '../model/mys/gachaStore.js'
 
 /** 卡池类型 → 中文名 */
@@ -230,7 +230,7 @@ export class gsGachaLog extends plugin {
       if (!TYPE_NAME[type]) continue
       gachaLog.type = Number(type)
       const log = gachaLog.readJson()
-      const merged = mergeJson(log.list, data[type])
+      const merged = mergeRecords(log.list, data[type])
       gachaLog.writeJson(merged)
       msg.push(`${TYPE_NAME[type]}记录：${data[type].length}条，现共${merged.length}条`)
     }
@@ -271,18 +271,4 @@ export class gsGachaLog extends plugin {
     e.reply(`uid:${e.uid}\n抽卡链接：\n${url}`)
     return true
   }
-}
-
-// ==================== 工具函数 ====================
-
-/** 去重合并：以 id 为键，remote 覆盖 local，按 id 降序
- *  抽卡 id 是 19 位十进制串，超过 Number 安全整数范围（相邻 id 转 Number 后相等），
- *  所以必须按原始字符串做数值比较，不能相减。
- */
-function mergeJson (local, remote) {
-  const map = new Map()
-  for (const item of local) map.set(item.id, item)
-  for (const item of remote) map.set(item.id, item)
-  return [...map.values()].sort((a, b) =>
-    String(b.id).localeCompare(String(a.id), 'en', { numeric: true }))
 }
