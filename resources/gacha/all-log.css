@@ -1,4 +1,4 @@
-/* 抽卡全部记录 — 白底卡片，一池一卡（宽 1500，3 张一排）
+/* 抽卡全部记录 — 左右两栏：左栏角色池（通常最长），右栏依次放其余池
    字体沿用 common.css：Number（数字）/ YS（正文） */
 
 body {
@@ -34,61 +34,49 @@ body {
   color: #7f858a;
 }
 
-/* ===== 卡片网格 ===== */
-.all-grid {
+/* ===== 两栏 ===== */
+.all-columns {
   display: flex;
-  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 20px;
-  justify-content: flex-start;
 }
 
+.all-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  /* 左右两栏等宽（各占一半，减去中间 20px 间距） */
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* ===== 卡片 ===== */
 .pool-card {
-  width: 470px;
+  width: 100%;
   background: #fff;
   border-radius: 15px;
   box-shadow: 0 5px 10px 0 rgba(0, 0, 0, 0.12);
   padding: 14px 14px 8px;
 }
 
-/* ===== 卡片头 ===== */
+/* ===== 卡片头：池名 + 抽数（UID 已在页头，不再逐池重复） ===== */
 .pool-head {
-  position: relative;
+  padding: 4px 4px 12px;
+}
+
+.pool-name {
+  font-family: YS, "PingFang SC", sans-serif;
+  font-size: 26px;
+  font-weight: bold;
+  color: #2b2f33;
+  line-height: 1.2;
+}
+
+.pool-sub {
+  margin-top: 4px;
   font-family: Number, YS, sans-serif;
-  padding: 4px 130px 12px 4px;
-  min-height: 62px;
-}
-
-.pool-uid {
-  font-size: 22px;
-  color: #000;
-}
-
-.pool-sum {
-  font-size: 19px;
-  color: #000;
-  margin-top: 2px;
-}
-
-.pool-tag {
-  display: inline-block;
-  font-family: YS, sans-serif;
-  font-size: 13px;
-  color: #fff;
-  border-radius: 10px;
-  padding: 2px 8px;
-  vertical-align: 2px;
-}
-
-.tag-301, .tag-11, .tag-21 { background-color: #eb6a4b; }
-.tag-302, .tag-12, .tag-22 { background-color: #e69449; }
-.tag-500 { background-color: #b58b3c; }
-.tag-200, .tag-1, .tag-2 { background-color: #757cc8; }
-
-.pool-logo {
-  position: absolute;
-  right: 0;
-  top: 0;
-  width: 120px;
+  font-size: 16px;
+  color: #7f858a;
 }
 
 /* ===== 数据总览 ===== */
@@ -114,12 +102,15 @@ body {
 
 .data-row {
   display: flex;
-  justify-content: space-around;
+  gap: 4px;
   margin-bottom: 14px;
+  padding: 0 6px;
 }
 
+/* 五列等分整行宽度：卡片变宽后不会出现大段空洞 */
 .data-cell {
-  width: 86px;
+  flex: 1;
+  min-width: 0;
   text-align: center;
 }
 
@@ -172,12 +163,8 @@ body {
   height: 88px;
   border-radius: 7px;
   overflow: hidden;
-  /* 五星卡底统一金色（与 genshin 一致）：颜色档只作用在右下角抽数上 */
+  /* 五星卡底统一金色：颜色档只作用在右下角抽数上 */
   background: url("./images/bg5.png") center / 100% 100% no-repeat;
-}
-
-.five-item.is-null {
-  background: none;
 }
 
 .five-img {

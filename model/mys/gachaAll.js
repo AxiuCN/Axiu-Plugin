@@ -11,21 +11,24 @@
  */
 import GachaStore from './gachaStore.js'
 
-/** 展示顺序（与 genshin 的 poolList 一致：角色 → 联动 → 武器/光锥 → 常驻/新手） */
+/**
+ * 版式：左列只放角色池（限定角色池的五星通常远多于其它池），右列依次放其余池
+ * `col` = main（左）/ side（右），side 的数组顺序就是自上而下的展示顺序
+ */
 export const ALL_POOLS = {
   gs: [
-    { type: 301, typeName: '角色' },
-    { type: 302, typeName: '武器' },
-    { type: 500, typeName: '集录' },
-    { type: 200, typeName: '常驻' }
+    { type: 301, typeName: '角色', col: 'main' },
+    { type: 302, typeName: '武器', col: 'side' },
+    { type: 200, typeName: '常驻', col: 'side' },
+    { type: 500, typeName: '集录', col: 'side' }
   ],
   sr: [
-    { type: 11, typeName: '角色' },
-    { type: 21, typeName: '角色联动' },
-    { type: 12, typeName: '光锥' },
-    { type: 22, typeName: '光锥联动' },
-    { type: 1, typeName: '常驻' },
-    { type: 2, typeName: '新手' }
+    { type: 11, typeName: '角色', col: 'main' },
+    { type: 12, typeName: '光锥', col: 'side' },
+    { type: 21, typeName: '角色联动', col: 'side' },
+    { type: 22, typeName: '光锥联动', col: 'side' },
+    { type: 1, typeName: '常驻', col: 'side' },
+    { type: 2, typeName: '新手', col: 'side' }
   ]
 }
 
@@ -377,17 +380,11 @@ export async function buildAllLog ({ qq, uid, game = 'gs', icons = true }) {
     data.push({
       ...stats,
       typeName: pool.typeName,
+      col: pool.col,
+      title: `${pool.typeName}池`,
       fiveLog,
       line: buildLine(stats)
     })
-  }
-
-  // 各池五星卡片补齐到同样长度，保证卡片列表右边缘整齐
-  const maxFive = data.reduce((max, pool) => Math.max(max, pool.fiveLog.length), 0)
-  for (const pool of data) {
-    for (let i = pool.fiveLog.length; i < maxFive; i++) {
-      pool.fiveLog.push({ isNull: true, num: '', isUp: false, icon: '', className: '' })
-    }
   }
 
   return {
@@ -395,6 +392,11 @@ export async function buildAllLog ({ qq, uid, game = 'gs', icons = true }) {
     gameName: isSr ? '星穹铁道' : '原神',
     uid: String(uid),
     totalNum: data.reduce((sum, pool) => sum + pool.allNum, 0),
-    data
+    data,
+    // 左右两栏（模板按栏遍历；空栏不会出现）
+    columns: [
+      { key: 'main', pools: data.filter(pool => pool.col === 'main') },
+      { key: 'side', pools: data.filter(pool => pool.col === 'side') }
+    ].filter(column => column.pools.length)
   }
 }

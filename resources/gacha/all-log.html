@@ -10,48 +10,47 @@
   <div class="all-sub">UID {{uid}} · 共 {{totalNum}} 抽 · {{data.length}} 个卡池</div>
 </div>
 
-<div class="all-grid">
-  {{each data log}}
-  <div class="pool-card">
-    <div class="pool-head">
-      <div class="pool-uid">UID: {{uid}}</div>
-      <div class="pool-sum">{{log.allNum}}抽 <span class="pool-tag tag-{{log.type}}">{{log.typeName}}池</span></div>
-      <img class="pool-logo" src="{{_res_path}}/gacha/images/{{game === 'sr' ? 'starrail-logo.png' : 'genshin-logo.png'}}"/>
-    </div>
+<div class="all-columns">
+  {{each columns column}}
+  <div class="all-col all-col-{{column.key}}">
+    {{each column.pools log}}
+    <div class="pool-card">
+      <div class="pool-head">
+        <div class="pool-name">{{log.title}}</div>
+        <div class="pool-sub">共 {{log.allNum}} 抽 · {{log.fiveNum}} 个五星</div>
+      </div>
 
-    <div class="pool-data">
-      <div class="pool-tagline">数据总览</div>
-      {{each log.line row}}
-      <div class="data-row">
-        {{each row item}}
-        <div class="data-cell">
-          <div class="data-num">{{item.num}}<span class="unit">{{item.unit}}</span></div>
-          <div class="data-label">{{item.lable}}</div>
+      <div class="pool-data">
+        <div class="pool-tagline">数据总览</div>
+        {{each log.line row}}
+        <div class="data-row">
+          {{each row item}}
+          <div class="data-cell">
+            <div class="data-num">{{item.num}}<span class="unit">{{item.unit}}</span></div>
+            <div class="data-label">{{item.lable}}</div>
+          </div>
+          {{/each}}
         </div>
         {{/each}}
-      </div>
-      {{/each}}
 
-      <div class="five-range">
-        <span class="line"></span>
-        <span class="text">五星历史 {{log.firstTime}} ~ {{log.lastTime}}</span>
-        <span class="line"></span>
-      </div>
-
-      <div class="five-list">
-        {{each log.fiveLog val}}
-        {{if val.isNull}}
-        <div class="five-item is-null"><div class="five-num">{{val.num}}</div></div>
-        {{else}}
-        <div class="five-item {{val.className}}">
-          {{if val.isUp && log.typeName === '角色'}}<span class="five-up">UP</span>{{/if}}
-          <span class="five-img" style="background-image:url({{_miao_path}}{{val.icon}})"></span>
-          <div class="five-num {{val.className}}">{{val.num}}</div>
+        <div class="five-range">
+          <span class="line"></span>
+          <span class="text">五星历史 {{log.firstTime}} ~ {{log.lastTime}}</span>
+          <span class="line"></span>
         </div>
-        {{/if}}
-        {{/each}}
+
+        <div class="five-list">
+          {{each log.fiveLog val}}
+          <div class="five-item">
+            {{if val.isUp && log.typeName === '角色'}}<span class="five-up">UP</span>{{/if}}
+            <span class="five-img" style="background-image:url({{_miao_path}}{{val.icon}})"></span>
+            <div class="five-num {{val.className}}">{{val.num}}</div>
+          </div>
+          {{/each}}
+        </div>
       </div>
     </div>
+    {{/each}}
   </div>
   {{/each}}
 </div>

@@ -28,7 +28,7 @@ const dataRoot = path.join(tmpDir, 'gacha-all')
 fs.rmSync(dataRoot, { recursive: true, force: true })
 process.env.AXIU_GACHA_DIR = dataRoot
 
-const { analysePool, buildLine, buildAllLog, checkIsUp } = await importMod('model/mys/gachaAll.js')
+const { analysePool, buildLine, buildAllLog, checkIsUp, ALL_POOLS } = await importMod('model/mys/gachaAll.js')
 const { default: GachaStore } = await importMod('model/mys/gachaStore.js')
 
 /** 造一条记录 */
@@ -162,12 +162,15 @@ console.log('\n【4】组装（多池汇总）')
 
   const data = await buildAllLog({ qq: '41001', uid: '100000001', game: 'gs', icons: false })
   check('两池都有数据', data.data.length === 2, String(data.data.length))
-  check('按展示顺序（角色在常驻前）', data.data.map(p => p.type).join(',') === '301,200', data.data.map(p => p.type).join(','))
+  check('数据按角色在前', data.data.map(p => p.type).join(',') === '301,200', data.data.map(p => p.type).join(','))
   check('池名带中文', data.data[0].typeName === '角色' && data.data[1].typeName === '常驻')
+  check('左栏只放角色池', data.columns.find(c => c.key === 'main')?.pools.map(p => p.type).join(',') === '301',
+    JSON.stringify(data.columns.map(c => ({ key: c.key, types: c.pools.map(p => p.type) }))))
+  check('右栏放其余池', data.columns.find(c => c.key === 'side')?.pools.map(p => p.type).join(',') === '200')
+  check('池名标题 = 池名 + 池', data.data[0].title === '角色池' && data.data[1].title === '常驻池', data.data.map(p => p.title).join(','))
   check('总抽数 = 各池之和', data.totalNum === 6, String(data.totalNum))
-  check('各池五星卡片长度一致（右侧对齐）',
-    data.data[0].fiveLog.length === data.data[1].fiveLog.length, data.data.map(p => p.fiveLog.length).join(','))
-  check('补位标记 isNull', data.data[1].fiveLog.at(-1)?.isNull === true, JSON.stringify(data.data[1].fiveLog.at(-1)))
+  check('五星卡片不再补空位（长度 = 实际五星数）',
+    data.data.map(p => p.fiveLog.length).join(',') === '2,1', data.data.map(p => p.fiveLog.length).join(','))
   check('五星带颜色档', data.data[0].fiveLog[0]?.className === 'gold', String(data.data[0].fiveLog[0]?.className))
   check('测试关掉图标时 icon 为空', data.data[0].fiveLog[0]?.icon === '')
   check('没有记录的池不出现（武器池）', !data.data.some(p => p.type === 302))
@@ -175,6 +178,16 @@ console.log('\n【4】组装（多池汇总）')
 {
   const data = await buildAllLog({ qq: '41999', uid: '100000001', game: 'gs', icons: false })
   check('无数据时返回空列表', data.data.length === 0 && data.totalNum === 0)
+  check('无数据时没有栏目', data.columns.length === 0)
+}
+{
+  // 版式顺序：左栏只有角色池，右栏依次是武器/常驻/集录（星铁：光锥/联动/常驻/新手）
+  const sideTypes = (game) => ALL_POOLS[game].filter(p => p.col === 'side').map(p => p.type).join(',')
+  const mainTypes = (game) => ALL_POOLS[game].filter(p => p.col === 'main').map(p => p.type).join(',')
+  check('原神左栏只有角色池', mainTypes('gs') === '301', mainTypes('gs'))
+  check('原神右栏顺序：武器 → 常驻 → 集录', sideTypes('gs') === '302,200,500', sideTypes('gs'))
+  check('星铁左栏只有角色池', mainTypes('sr') === '11', mainTypes('sr'))
+  check('星铁右栏顺序：光锥 → 角色联动 → 光锥联动 → 常驻 → 新手', sideTypes('sr') === '12,21,22,1,2', sideTypes('sr'))
 }
 
 /* ==================== 【5】命令入口 ==================== */
@@ -253,10 +266,17 @@ console.log('\n【6】模板编译')
   check('编译成功', !err, err)
   check('标题与汇总进入 HTML', html.includes('原神抽卡记录') && html.includes('共 4 抽'), html.match(/共 \d+ 抽/)?.[0])
   check('每个池都有卡片', (html.match(/class="pool-card"/g) || []).length === 2)
-  check('池名与抽数', html.includes('角色池') && html.includes('常驻池'))
+  check('两栏都渲染', (html.match(/class="all-col all-col-/g) || []).length === 2)
+  check('左栏是角色池', /all-col-main[\s\S]*?角色池/.test(html))
+  check('右栏是其余池', /all-col-side[\s\S]*?常驻池/.test(html))
+  check('卡片头用池名标题', (html.match(/class="pool-name"/g) || []).length === 2 &&
+    html.includes('<div class="pool-name">角色池</div>'), (html.match(/pool-name">[^<]*/g) || []).join('|'))
+  check('卡片不再重复 UID', !html.includes('UID:'), (html.match(/UID[^<]*/g) || []).slice(0, 3).join('|'))
+  check('不再用胶囊标签展示池名', !/class="pool-tag"/.test(html))
+  check('卡片头是各池自己的抽数与五星数', html.includes('共 3 抽 · 2 个五星') && html.includes('共 1 抽 · 1 个五星'),
+    (html.match(/共 \d+ 抽 · \d+ 个五星/g) || []).join('|'))
   check('UP 角标只给 UP 的五星（莫娜不算）', (html.match(/class="five-up"/g) || []).length === 1,
     String((html.match(/class="five-up"/g) || []).length))
-  check('空位渲染成 is-null', html.includes('five-item is-null'))
   check('各池用自己的五星历史时间（旧 ~ 新）', html.includes('2024-03-01 10:00 ~ 2024-05-01 10:00') && html.includes('2024-02-01 10:00 ~ 2024-02-01 10:00'),
     (html.match(/五星历史[^<]*/g) || []).join(' | '))
   check('空数据也能编译', (() => {
@@ -274,6 +294,9 @@ console.log('\n【6】模板编译')
   const css = fs.readFileSync(path.join(resRoot, 'gacha', 'all-log.css'), 'utf8')
   check('CSS 引用的底图存在', css.includes('bg5.png') && fs.existsSync(path.join(resRoot, 'gacha', 'images', 'bg5.png')))
   check('CSS 只用 Axiu 自带字体（Number / YS）', /font-family:[^;]*Number/.test(css) && !/tttgbnumber|HYWenHei/.test(css))
+  // 左右两栏必须等宽：曾用 flex: 0 0 820px 写死左栏，右栏被挤窄
+  check('两栏由 .all-col 均分（flex: 1 1 0）', /\.all-col\s*\{[^}]*flex:\s*1 1 0/.test(css), css.match(/\.all-col\s*\{[^}]*\}/)?.[0] || '')
+  check('没有给单侧栏写死宽度', !/\.all-col-(main|side)\s*\{[^}]*flex:\s*0 0/.test(css))
 }
 
 finish()
