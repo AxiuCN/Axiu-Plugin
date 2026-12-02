@@ -192,6 +192,95 @@ const MysInfo = (await importMod('compat/mys/mysInfo.js')).default
   check('checkUidBing 无账号时 false', await MysInfo.checkUidBing('100000001', 'gs') === false)
 }
 
+/* ==================== 【5b】checkCode（验证码与错误码） ==================== */
+
+console.log('\n【5b】checkCode（验证码 / 错误码 / 来源记录）')
+{
+  const replies = []
+  const mkInfo = (handler) => {
+    const e = { user_id: '40001', reply: async m => replies.push(String(m)) }
+    if (handler) e.runtime = { handler }
+    const info = new MysInfo(e)
+    info.uid = '100000001'
+    return info
+  }
+
+  const res0 = { retcode: 0, data: { list: [{ id: 1 }] } }
+  const out0 = await mkInfo().checkCode(res0, 'character')
+  check('retcode 0 原样返回', out0 === res0)
+  check('character 把 data.list 映射成 avatars', Array.isArray(out0.data.avatars) && out0.data.avatars.length === 1)
+
+  let called = null
+  const handler = {
+    has: key => key === 'mys.req.err',
+    call: async (key, ev, args) => { called = args; return { retcode: 0, data: { ok: 1 } } }
+  }
+  const out = await mkInfo(handler).checkCode({ retcode: 1034, message: '验证码' }, 'dailyNote', { id: 'api' }, { a: 1 })
+  check('验证码交给 mys.req.err', called?.type === 'dailyNote' && called?.mysApi?.id === 'api', JSON.stringify(called))
+  check('过码成功后采用 handler 的返回', out.retcode === 0 && out.data.ok === 1, JSON.stringify(out))
+
+  replies.length = 0
+  await mkInfo().checkCode({ retcode: 1034 }, 'dailyNote')
+  check('无 handler 时提示验证码', /验证码/.test(replies[0] || ''), replies.join('|'))
+
+  replies.length = 0
+  let delCalled = false
+  const info3 = mkInfo()
+  info3.ckUser = { addQueryUid: async () => {}, delCk: async () => { delCalled = true } }
+  await info3.checkCode({ retcode: 10001, message: '登录失效' }, 'dailyNote')
+  check('CK 失效提示扫码', /#扫码登录/.test(replies[0] || ''), replies.join('|'))
+  check('CK 失效不删 CK（交给 ckRefresh）', delCalled === false)
+
+  let queryUid = null
+  const info4 = mkInfo()
+  info4.ckUser = { addQueryUid: async uid => { queryUid = uid } }
+  await info4.checkCode({ retcode: 0 }, 'dailyNote')
+  check('成功时记录查询来源', queryUid === '100000001', String(queryUid))
+
+  replies.length = 0
+  await mkInfo().checkCode({ retcode: 10041 }, 'dailyNote', {}, {}, true)
+  check('isTask 不回复用户', replies.length === 0, replies.join('|'))
+
+  const out6 = await mkInfo().checkCode({ retcode: -5003 }, 'bbs_sign')
+  check('签到 -5003 视为成功', out6.retcode === 0, String(out6.retcode))
+}
+
+/* ==================== 【5c】MysInfo.get 走 checkCode ==================== */
+
+console.log('\n【5c】MysInfo.get 交给 checkCode')
+{
+  const replies = []
+  const handler = {
+    has: key => key === 'mys.req.err',
+    call: async () => ({ retcode: 0, data: { passed: true } })
+  }
+  const e = { user_id: '40001', reply: async m => replies.push(String(m)), runtime: { handler } }
+
+  const info = new MysInfo(e)
+  info.uid = '100000001'
+  info.ckInfo = { ck: 'ltuid=1;', uid: '100000001', qq: '40001', ltuid: '1', type: 'ck' }
+  info.ckUser = { addQueryUid: async () => {} }
+
+  const raw = mysApi.prototype.getData
+  const initBackup = MysInfo.init
+  MysInfo.init = async () => info
+  mysApi.prototype.getData = async () => ({ retcode: 1034, message: '验证码' })
+
+  const res = await MysInfo.get(e, 'dailyNote')
+  check('get 把结果交给 checkCode（验证码被处理）', res?.retcode === 0 && res.data?.passed === true, JSON.stringify(res))
+
+  mysApi.prototype.getData = async () => ({ retcode: 0, data: { ok: 1 } })
+  const ok = await MysInfo.get(e, 'dailyNote')
+  check('正常结果原样返回', ok?.retcode === 0 && ok.data.ok === 1, JSON.stringify(ok))
+
+  const multi = await MysInfo.get(e, { dailyNote: {}, detail: {} })
+  check('批量请求逐条 checkCode', Array.isArray(multi) && multi.length === 2 && multi.every(r => r.retcode === 0), JSON.stringify(multi))
+
+  mysApi.prototype.getData = raw
+  MysInfo.init = initBackup
+  check('get 期间无需回复用户', replies.length === 0, replies.join('|'))
+}
+
 /* ==================== 【6】GsCfg ==================== */
 
 console.log('\n【6】GsCfg')

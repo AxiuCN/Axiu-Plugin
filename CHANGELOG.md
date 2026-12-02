@@ -6,11 +6,12 @@
 - **按契约全覆盖、按本地样本定优先级**：目标是整个 TRSS-Yunzai 生态的 8 个模块 / 18 个方法；本地实测确认 ZZZ-Plugin（`NoteUser` / `User` / `MysApi`）与 TianRu-plugin（`NoteUser` / `GachaLog`）正在调用，历史版本的 xiaoyao / StarRail / xhh 等调用面按契约 P0/P1 一并保留。
 - **渲染层降级（P2）**：`base.renderImg` / `base.screenData` 明确抛「不提供 genshin 的 HTML 模板」，避免第三方拿到 `undefined` 后静默出空图。
 - **`GachaLog` 存储层复用**：继承自有 `gachaStore`（同路径 / 同 JSON 结构 / 同 authkey 键），`checkUrl()` 按 genshin 语义返回 **boolean**，补 `mergeGachaData`。
-- **`MysInfo` 门面**：实现 `getUid` / `getSelfUid` / `init` / `get` / `checkUidBing`；与 genshin 的差异是**取 UID 静默、无公共 CK 池、不触发过码**（已记录为已知缺口）。
+- **`MysInfo` 门面**：实现 `getUid` / `getSelfUid` / `init` / `get` / `checkUidBing`，以及 **`checkCode`**——miao 的 `models/MysApi.getData` 会把结果交给 `runtime.getMysInfo()` 的实例处理验证码（B 层转发后即本类），缺了它 miao 遇验证码会静默跳过。`checkCode` 覆盖 1034/10035 过码（委托 `mys.req.err`）、各类错误码提示、`character` 的 `data.list→avatars`、`ckUser.addQueryUid` 来源记录；`get()` 的返回值也统一过 `checkCode`（单条与批量）；**CK 失效只提示不删 CK**（Axiu 的 `MysApi` 内部已有 ckRefresh 自动换票）。与 genshin 的其余差异是取 UID 静默、无公共 CK 池。
 - **`GsCfg` 配置自持**：读 `compat/defSet/<app>/<name>.yaml`（自带 `mys/set.yaml`）+ `plugins/genshin/config/<app>.<name>.yaml` 用户覆盖；角色名/别名走 miao，且保持**同步**返回（第三方按同步语义调用）；补 `getYaml` / `getFilePath` / `getGachaSet` / `cpCfg` 与 genshin 里 9 个已废弃方法（返回空值 + 告警，避免第三方 TypeError）。
-- **P1 补齐**：`MysInfo.initCache` / `initPubCk` / `initUserCk`（前两者为空操作，说明见 docs/compat.md）、`MysInfo.tips`、`GachaLog.getUid()`。
+- **P1 补齐**：`MysInfo.initCache` / `initPubCk` / `initUserCk`（后两者为空操作，说明见 docs/compat.md）、`MysInfo.tips`、`GachaLog.getUid()`。
+- **无已知调用的项**：`User` 命令层（`delCk` / `bingUid` / `delUid` / `myCk` …）与 `GachaLog` 统计层（`analyse` / `getLogData` / `updateLog` …）经检索确认无第三方调用，暂不实现，按需再补。
 - **设备标识对齐**：`MysApi.getUrl` 不再统一把 `deviceId` 转大写（改由 apiTool 内部按需处理），恢复 genshin 语义——否则 ZZZ / 星铁子类直接使用 `data.deviceId` 拼请求时会拿到不同的设备标识。
-- 测试：新增 `compat-contract`（62 条）并给 `mysapi-contract` 补设备标识断言，全量 38 套全绿；变异口径已验证（`checkUrl` 不转布尔 / 转发改子类 / `getRole` 改 async / `deviceId` 转大写都会转红）。
+- 测试：新增 `compat-contract`（76 条，含 `checkCode` 的过码/错误码/来源记录与 `get()` 集成）并给 `mysapi-contract` 补设备标识断言，全量 38 套全绿；变异口径已验证（`checkUrl` 不转布尔 / 转发改子类 / `getRole` 改 async / `deviceId` 转大写 / 跳过过码 / CK 失效删 CK 都会转红）。
 - 待办：B 层（私有 Genshin-Plugin）的 `model/*.js` 转发、删 `apps/`、版本门禁尚未落地，计划随 3.0.0 一起做。
 
 ## 2.7.0

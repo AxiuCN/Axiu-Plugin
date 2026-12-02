@@ -67,7 +67,13 @@
 
 - **取 UID 静默**：不回复「请发送 #扫码登录」；回执由调用方决定
 - **没有公共 CK 池**：只用 UID 本人账号的 CK（`MysUser.getByQueryUid(uid, game, onlySelfCk)`），取不到返回 `false`
-- **不触发过码**：`get()` 直接走 `MysApi.getData`，不经过 `checkCode`（P2，见第 7 节）
+- **`checkCode` 必须实现（P0）**：miao 的 `models/MysApi.getData` 会把接口结果交给 `e.runtime.getMysInfo()` 返回的实例做 `checkCode`，B 层转发后就是本类；缺了它 miao 遇验证码会**静默跳过**（`if (mysInfo.checkCode)` 判假，不报错也不处理）。现在覆盖：
+  - `1034` / `10035` → `e.runtime.handler.call('mys.req.err', e, { mysApi, type, res, data, mysInfo })`（Axiu 的 captchaHandler 已注册该 handler；过码成功则采用 handler 的返回）
+  - 错误码提示：CK 失效 / 未绑定角色 / 今日上限 / 数据未公开 / 账号异常 / 数据维护 / 其他
+  - `bbs_sign` 的 `-5003` 归一为成功；`character` 把 `data.list` 映射成 `data.avatars`
+  - `ckUser.addQueryUid(uid)` 记录查询来源（`isTask` 或没有 `ckUser` 时跳过）
+  - `get()` 的返回值同样过一遍 `checkCode`（单条与批量都走），因此 `MysInfo.get` 调用的第三方也具备过码与错误提示
+- **CK 失效不删 CK**：Axiu 的 `MysApi.getData` 内部已有 `ckRefresh` 自动换票重试，这里只提示「请 #扫码登录」；genshin 会 `delCk()`，照搬会把可自愈的账号删掉
 - `init()` 返回 `MysInfo` 实例（含 `uid` / `ckInfo` / `ckUser`）；失败返回 `false` 并置 `e.noTips = true`
 - `initCache()` 只清过期的当日缓存；`initPubCk()` / `initUserCk()` 是**空操作**（不维护公共 CK 池 / 用户 CK 池，按 UID 实时查库），调用不会抛错
 
@@ -133,7 +139,7 @@
 
 | 契约级别 | 状态 |
 |---|---|
-| P0（8 模块 18 方法） | ✅ 全部实现并有断言 |
+| P0（8 模块 18 方法） | ✅ 全部实现并有断言（含 miao 依赖的 `MysInfo.checkCode`） |
 | P1（类公开 API） | ✅ 除 `User` 的命令层方法与 `GachaLog` 统计外全部保留（含 `MysInfo.initCache/initPubCk/initUserCk`、`GsCfg` 的配置读取与 9 个废弃方法） |
 | P2（渲染 / 统计 / 公共 CK / 过码） | ⛔ 按第 7 节处理：渲染抛错、统计不提供、公共 CK 与过码按需 |
 
@@ -144,8 +150,7 @@
 | 缺口 | 说明 | 计划 |
 |---|---|---|
 | B 层转发未落地 | genshin `main` 分支的 `model/*.js` 还要改成 3 行转发 + 删 `apps/` + 版本门禁 | 3.0.0 前 |
-| 公共 CK 池 | `initPubCk` / `initUserCk` 未实现（第三方若依赖公共 CK 查询会拿不到） | 按需 |
-| 过码 | `get()` 不经过 `checkCode`，命中验证码时不会自动过码 | 按需 |
+| 公共 CK 池 | `initPubCk` / `initUserCk` 是空操作（第三方若依赖公共 CK 查询会拿不到） | 按需 |
 | 渲染层 | `renderImg` / `screenData` 已降级为抛错 | 不做（实测无消费） |
-| `User` 命令层方法 | `delCk` / `bingUid` / `delUid` / `myCk` 等 P2 未实现（第三方做账号管理时才会用到） | 按需 |
-| `GachaLog` 统计 | `analyse` / `getLogData` / `updateLog` 等未提供 | 按需 |
+| `User` 命令层方法 | `delCk` / `bingUid` / `delUid` / `myCk` 等未实现；**检索确认无第三方调用**（只用到 `new User(e)` + `user()` / `bing()`，均已实现） | 按需 |
+| `GachaLog` 统计 | `analyse` / `getLogData` / `updateLog` 等未提供；**检索确认无第三方调用**（只用到存储方法与 `logUrl()`，后者已由 `gachaStore` 提供） | 按需 |

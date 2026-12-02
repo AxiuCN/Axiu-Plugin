@@ -1,11 +1,16 @@
 /**
  * compat：genshin `model/mys/mysInfo.js`
  *
- * 只实现契约里的 P0 形状：`getUid` / `getSelfUid` / `init` / `get` / `checkUidBing`。
+ * 实现契约里的 P0 形状：`getUid` / `getSelfUid` / `init` / `get` / `checkUidBing`，
+ * 以及 `checkCode`（**不能省**：miao 的 `models/MysApi.getData` 会把结果交给
+ * `runtime.getMysInfo()` 返回的实例做 `checkCode`，B 层转发后就是本类；
+ * 没有它 miao 遇验证码会静默跳过）。
+ *
  * 与 genshin 的差别（已记录在 docs/compat.md）：
- * - **不回复任何提示**（Axiu 的取 UID 是静默的，回执由调用方决定）
+ * - **取 UID 静默**（回执由调用方决定）
  * - **没有公共 CK 池**：只用 UID 本人账号的 CK；取不到就返回 false
- * - **不触发过码**：`get()` 直接走 `MysApi.getData`，不经过 `checkCode`（P2）
+ * - **CK 失效不删 CK**：Axiu 的 `MysApi.getData` 内部已有 ckRefresh 自动换票重试，
+ *   这里只提示；genshin 会 `delCk()`，照搬会把可自愈的账号删掉
  */
 import NoteUser from './NoteUser.js'
 import MysUser from './MysUser.js'
@@ -109,10 +114,18 @@ export default class MysInfo {
     const game = MysInfo.gameOf(e)
     const mysApi = new MysApi(mysInfo.uid, mysInfo.ckInfo.ck, { game, log: false, ...option })
 
+    // 与 genshin 一致：结果统一过一遍 checkCode（验证码、错误提示、来源记录）
     if (api && typeof api === 'object') {
-      return await Promise.all(Object.keys(api).map(key => mysApi.getData(key, api[key])))
+      const keys = Object.keys(api)
+      const results = await Promise.all(keys.map(key => mysApi.getData(key, api[key])))
+      const checked = []
+      for (let i = 0; i < keys.length; i++) {
+        checked.push(await mysInfo.checkCode(results[i], keys[i], mysApi, api[keys[i]]))
+      }
+      return checked
     }
-    return await mysApi.getData(api, data)
+    const res = await mysApi.getData(api, data)
+    return await mysInfo.checkCode(res, api, mysApi, data)
   }
 
   /**
@@ -121,6 +134,105 @@ export default class MysInfo {
    */
   static async checkUidBing (uid, game = 'gs') {
     return await findCkUser(uid, game)
+  }
+
+  /**
+   * 接口返回码处理：错误提示 + 验证码过码 + 查询来源记录
+   *
+   * 形状与 genshin `MysInfo.checkCode` 一致（miao 直接调用它）：
+   * `checkCode(res, type, mysApi, data, isTask)`
+   * @param {object|false} res 接口返回
+   * @param {string} type 接口名
+   * @param {object} [mysApi] 发起请求的 MysApi 实例（过码时传给 handler）
+   * @param {object} [data] 请求参数
+   * @param {boolean} [isTask] 后台任务：不回复用户
+   * @returns {Promise<object|false>}
+   */
+  async checkCode (res, type, mysApi = {}, data = {}, isTask = false) {
+    if (!res) return false
+    res.retcode = Number(res.retcode)
+
+    // 米游社签到：-5003 视为成功（与 genshin 一致）
+    if (type === 'bbs_sign' && res.retcode === -5003) res.retcode = 0
+
+    const reply = msg => {
+      if (!isTask) this.e?.reply?.(msg)
+    }
+    const uidText = `UID:${this.uid}`
+
+    switch (res.retcode) {
+      case 0:
+        break
+      case -1:
+      case -100:
+      case 1001:
+      case 10001:
+      case 10103:
+        if (/(登录|login)/i.test(res.message || '')) {
+          logger?.info(`[Axiu-Plugin][compat] CK 失效 uid=${this.uid} qq=${this.userId}`)
+          reply(`${uidText}，米游社 Cookie 已失效，请「#扫码登录」`)
+        } else {
+          reply(`${uidText}，米游社接口报错：${res.message || '未知错误'}`)
+        }
+        break
+      case 1008:
+        reply(`${uidText}，请先去米游社绑定角色`)
+        break
+      case 10101:
+        reply(`${uidText}，查询已达今日上限，请明天再试`)
+        break
+      case 10102:
+        reply(res.message === 'Data is not public for the user'
+          ? `${uidText}，米游社数据未公开`
+          : `${uidText}，请先去米游社绑定角色`)
+        break
+      case -1002:
+        // 伙伴不存在：详情接口按成功继续（与 genshin 一致）
+        if (res.api === 'detail') res.retcode = 0
+        break
+      case 5003:
+      case 10041:
+        reply(`${uidText}，米游社账号异常，暂时无法查询`)
+        break
+      case 1034:
+      case 10035: {
+        const handler = this.e?.runtime?.handler
+        if (handler?.has?.('mys.req.err')) {
+          logger?.info(`[Axiu-Plugin][compat] 遇到验证码，交给 mys.req.err uid=${this.uid}`)
+          res = (await handler.call('mys.req.err', this.e, {
+            mysApi, type, res, data, mysInfo: this
+          })) || res
+        }
+        if (!res || [1034, 10035].includes(Number(res?.retcode))) {
+          logger?.warn(`[Axiu-Plugin][compat] 验证码未通过 uid=${this.uid} type=${type}`)
+          reply(`${uidText}，米游社查询遇到验证码，请稍后再试`)
+        }
+        break
+      }
+      case 10307:
+        reply(`${uidText}，米游社数据维护中，暂时无法查询`)
+        break
+      default:
+        reply(`${uidText}，米游社接口报错：${res.message || 'error'}`)
+        break
+    }
+
+    if (Number(res?.retcode) !== 0) {
+      logger?.warn(`[Axiu-Plugin][compat] 接口报错 ${type} uid=${this.uid} retcode=${res?.retcode}`)
+    }
+
+    // 详情接口：data.list → data.avatars
+    if (type === 'character' && res?.data?.list) res.data.avatars = res.data.list
+
+    // 记录查询来源（与 genshin 一致；公共 CK 场景 ckUser 可能为 null）
+    if (!isTask && this.ckUser?.addQueryUid) {
+      try {
+        await this.ckUser.addQueryUid(this.uid)
+      } catch (err) {
+        logger?.warn(`[Axiu-Plugin][compat] 记录查询来源失败：${err?.message ?? err}`)
+      }
+    }
+    return res
   }
 
   /* ==================== P1：初始化入口（无公共 CK 池，均为空操作） ==================== */
