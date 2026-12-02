@@ -12,7 +12,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { checker, importMod, installFrameworkStubs, tmpDir } from './_helper.mjs'
+import { checker, importMod, installFrameworkStubs, pluginRoot, tmpDir } from './_helper.mjs'
 
 const { check, finish } = checker()
 installFrameworkStubs()
@@ -46,9 +46,10 @@ const STOKEN = 'stoken=v2_abc;stuid=100000001;ltoken=v2_lt;mid=mid001'
 const COOKIE = 'account_id_v2=100000001;cookie_token_v2=v2_ct;ltoken_v2=v2_lt;ltuid_v2=100000001;ltuid=100000001'
 
 const n = broadcastLogin(fakeE, { stoken: STOKEN, cookie: COOKIE })
-check('返回发出的条数 2', n === 2)
-check('事件名是 message.private.friend', emitted.length === 2 && emitted.every(x => x.name === 'message.private.friend'))
-check('stoken 在前、cookie 在后', emitted[0].data.raw_message === STOKEN && emitted[1].data.raw_message === COOKIE)
+check('返回发出的条数 1', n === 1)
+check('事件名是 message.private.friend', emitted.length === 1 && emitted[0].name === 'message.private.friend')
+check('广播内容是 stoken 串', emitted[0].data.raw_message === STOKEN)
+check('cookie 串不进广播（避免绑定外放）', !emitted.some(x => x.data.raw_message.includes('cookie_token')))
 check('带广播标记', emitted.every(x => x.data[BROADCAST_FLAG] === true))
 check('伪造为私聊好友消息', emitted.every(x => x.data.message_type === 'private' && x.data.sub_type === 'friend' && x.data.post_type === 'message'))
 check('文本段与 raw_message 一致', emitted.every(x => x.data.message[0]?.type === 'text' && x.data.message[0].text === x.data.raw_message))
@@ -57,7 +58,7 @@ check('isAxiuBroadcast 认标记', isAxiuBroadcast(emitted[0].data) === true && 
 
 emitted.length = 0
 check('空数据不发事件', broadcastLogin(fakeE, {}) === 0 && emitted.length === 0)
-check('只给 cookie 时发 1 条', broadcastLogin(fakeE, { cookie: COOKIE }) === 1 && emitted.length === 1)
+check('只给 cookie 时不出广播', broadcastLogin(fakeE, { cookie: COOKIE }) === 0 && emitted.length === 0)
 
 const savedBot = globalThis.Bot
 globalThis.Bot = {}
@@ -144,5 +145,21 @@ check('getUserStoken 未命中给空对象', Object.keys(await store.getUserStok
 delete process.env.AXIU_STOKEN_FALLBACK
 const hit4 = await store.getUserStokenWithSource('222')
 check('测试重定向下不回退（防读到机器上真实数据）', hit4 === null)
+
+/* ==================== 【5】入口优先级 ==================== */
+
+console.log('【5】stoken 体系入口优先级（必须压过 xhh -666 / TRSS 10 / xiaoyao 50）')
+const qrSrc = fs.readFileSync(path.join(pluginRoot, 'apps/qrLogin.js'), 'utf8')
+const accSrc = fs.readFileSync(path.join(pluginRoot, 'apps/account.js'), 'utf8')
+const interopSrc = fs.readFileSync(path.join(pluginRoot, 'apps/bindInterop.js'), 'utf8')
+const numOf = (src) => Number(src.match(/priority:\s*(-?\d+)/)?.[1])
+
+const qrP = numOf(qrSrc)
+const accP = numOf(accSrc)
+const interopP = numOf(interopSrc)
+check('扫码入口 priority = -10000', qrP === -10000)
+check('账号入口 priority = -10000', accP === -10000)
+check('两者都压过 xhh(-666) / TRSS(10) / xiaoyao(50)', qrP < -666 && accP < -666 && qrP < 10 && accP < 50)
+check('监听端留在 xiaoyao(50) 之后（xiaoyao 先绑）', interopP > 50 && interopP === 400)
 
 finish()

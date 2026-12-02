@@ -23,7 +23,7 @@ export class accountManager extends plugin {
       name: '[Axiu-Plugin] 账号管理',
       dsc: '米游社账号 sk / ck / uid 查看与解绑',
       event: 'message',
-      priority: 5,
+      priority: -10000,
       rule: [
         { reg: /^#(我的|查看)(ck|cookie)$/i, fnc: 'myCk', permission: 'all', log: true },
         { reg: /^#(我的|查看)(sk|stoken)$/i, fnc: 'mySk', permission: 'all', log: true },

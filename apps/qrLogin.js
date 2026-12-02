@@ -21,7 +21,7 @@ export class QrLoginApp extends plugin {
       name: '[Axiu-Plugin] 扫码登录',
       dsc: 'QR扫码登录、刷新CK',
       event: 'message',
-      priority: 500,
+      priority: -10000,
       rule: [
         {
           reg: '^#扫码(登录|登陆|绑定)$',
@@ -77,7 +77,7 @@ export class QrLoginApp extends plugin {
     await this._bindSkCK(e, loginRes)
 
     // 广播登录结果：生态里「粘贴即绑定」的插件（xiaoyao / TRSS / xhh 等）会自行接住
-    broadcastLogin(e, { stoken: loginRes.stoken, cookie: loginRes.cookie })
+    broadcastLogin(e, { stoken: loginRes.stoken })
     return true
   }
 
