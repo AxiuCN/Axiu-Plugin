@@ -128,16 +128,17 @@
 
 ## 6. 回归
 
-`test/compat-contract.test.mjs`（50 条）：
+`test/compat-contract.test.mjs`（101 条）：
 
 - 转发同一性（4 个模块）
 - 方法表（NoteUser / MysUser / DailyCache 的 P0/P1 方法、getter、静态方法）
 - base / User 的构造、`uidKey`、`user()`、渲染降级
 - GachaLog 的路径/键/读写/合并/`checkUrl` 布尔语义
-- MysInfo 的静态入口与无绑定时的 `false`
+- MysInfo 的静态入口与无绑定时的 `false`、`checkCode`（过码 / 错误码 / 来源记录）、`get()` 集成、公共 CK
 - GsCfg 的默认值合并、缓存、同步角色名解析、`getBingCk` 形状
+- P2：`User` 账号维护、`GachaLog` 统计与更新、`MysInfo` 公共 CK
 
-**变异口径**（已实测转红）：`checkUrl` 不转布尔 → 2 条红；转发改成子类 → 1 条红；`getRole` 改 `async` → 3 条红；`deviceId` 转大写 → 1 条红。
+**变异口径**（已实测转红）：`checkUrl` 不转布尔 → 2 条红；转发改成子类 → 1 条红；`getRole` 改 `async` → 3 条红；`deviceId` 转大写 → 1 条红；跳过过码 / CK 失效删 CK → 2 条红；`getPool` 恒取首个池 → 3 条红；`bingUid` 不登记 → 2 条红。
 
 **覆盖自检**
 
@@ -145,7 +146,7 @@
 |---|---|
 | P0（8 模块 18 方法） | ✅ 全部实现并有断言（含 miao 依赖的 `MysInfo.checkCode`） |
 | P1（类公开 API） | ✅ 除 `User` 的命令层方法与 `GachaLog` 统计外全部保留（含 `MysInfo.initCache/initPubCk/initUserCk`、`GsCfg` 的配置读取与 9 个废弃方法） |
-| P2（渲染 / 统计 / 公共 CK / 迁移） | ✅ 统计（`GachaLog`）、账号维护（`User`）、公共 CK（`MysInfo.initPubCk`）已实现；⛔ 渲染层与旧数据迁移不做（见第 7 节） |
+| P2（渲染 / 统计 / 公共 CK / 迁移） | ✅ 统计（`GachaLog`）、账号维护（`User`）、公共 CK（`MysInfo.initPubCk` / `initUserCk` / `getBingCkUid`）已实现；⛔ 渲染层与旧数据迁移不做（见第 7 节）；⛔ 公共 CK 只供生态读取，Axiu 侧不提供写入命令（见第 7 节） |
 
 ---
 
@@ -157,3 +158,4 @@
 | 渲染层 | `renderImg` / `screenData` 仍抛错（要搬 genshin 的 HTML/CSS 模板；决策记录 #7 已定不做） | 不做 |
 | `User` 旧数据迁移 | `loadOldData*` / `loadOldUid` / `userAdmin` / `bindNoteUser` 显式未提供（返回 `false` + 告警） | 不做 |
 | `GachaLog` 渲染字段 | `randData` / `screenData` / `luckPercent` 依赖渲染层，不提供 | 不做 |
+| 公共 CK 命令入口 | `initPubCk` 已按 `mys.pubCk` 读取，但 Axiu 不提供 `#配置ck` / `#使用用户ck` 一类写入入口，该能力只对生态生效 | 先不做（2026-12-03 定，有需求再议） |
