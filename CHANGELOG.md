@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.8.0
+
+- **compat 层（Genshin 模型兼容）**：新增 `compat/`，按契约向生态承诺 genshin `model/` 的 API 形状。`NoteUser` / `MysUser` / `DailyCache` / `MysApi` **直接转发** Axiu 自有类（契约测试断言与自有类是同一个类）；`base` / `User` / `GachaLog` / `GsCfg` / `MysInfo` 为重写或门面，见 [`docs/compat.md`](docs/compat.md)。
+- **按契约全覆盖、按本地样本定优先级**：目标是整个 TRSS-Yunzai 生态的 8 个模块 / 18 个方法；本地实测确认 ZZZ-Plugin（`NoteUser` / `User` / `MysApi`）与 TianRu-plugin（`NoteUser` / `GachaLog`）正在调用，历史版本的 xiaoyao / StarRail / xhh 等调用面按契约 P0/P1 一并保留。
+- **渲染层降级（P2）**：`base.renderImg` / `base.screenData` 明确抛「不提供 genshin 的 HTML 模板」，避免第三方拿到 `undefined` 后静默出空图。
+- **`GachaLog` 存储层复用**：继承自有 `gachaStore`（同路径 / 同 JSON 结构 / 同 authkey 键），`checkUrl()` 按 genshin 语义返回 **boolean**，补 `mergeGachaData`。
+- **`MysInfo` 门面**：实现 `getUid` / `getSelfUid` / `init` / `get` / `checkUidBing`；与 genshin 的差异是**取 UID 静默、无公共 CK 池、不触发过码**（已记录为已知缺口）。
+- **`GsCfg` 配置自持**：读 `compat/defSet/<app>/<name>.yaml`（自带 `mys/set.yaml`）+ `plugins/genshin/config/<app>.<name>.yaml` 用户覆盖；角色名/别名走 miao，且保持**同步**返回（第三方按同步语义调用）。
+- 测试：新增 `compat-contract`（50 条），全量 38 套全绿；变异口径已验证（`checkUrl` 不转布尔 / 转发改子类 / `getRole` 改 async 都会转红）。
+- 待办：B 层（私有 Genshin-Plugin）的 `model/*.js` 转发、删 `apps/`、版本门禁尚未落地，计划随 3.0.0 一起做。
+
 ## 2.7.0
 
 - **模型层自持**：新增 `model/db/`（`Users` / `MysUsers` / `UserGames`，与 genshin 共用同一份框架库、列逐字段一致）与 `model/mys/` 用户模型（`NoteUser` / `MysUser` / `DailyCache` / `MysUtil` / 实例缓存）。建连与建表推迟到首次查询（`ready()`），模块 import 阶段不产生 IO。

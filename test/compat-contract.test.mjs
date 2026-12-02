@@ -1,0 +1,206 @@
+/**
+ * compat 契约（Axiu `compat/` ↔ genshin `model/` 的对外形状）
+ *
+ * 覆盖：
+ * - 转发同一性：NoteUser / MysUser / DailyCache / MysApi 必须与 Axiu 自有类是**同一个类**
+ * - 方法表：契约 P0/P1 列出的方法都在（缺一个第三方就会 `undefined is not a function`）
+ * - base / User / GachaLog / MysInfo / GsCfg 的构造与关键行为
+ * - 渲染层按契约降级：renderImg / screenData 明确抛错，不返回 undefined
+ * - GachaLog.checkUrl 返回 boolean（genshin 语义），不是自有 store 的 {ok, reason}
+ *
+ * 不联网（fetch 打桩）、不碰真实 data/（AXIU_DB_STORAGE / AXIU_GACHA_DIR 指向临时目录）。
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { checker, importMod, installFrameworkStubs, tmpDir } from './_helper.mjs'
+
+const { check, finish } = checker()
+installFrameworkStubs()
+
+const dataRoot = path.join(tmpDir, 'compat')
+fs.rmSync(dataRoot, { recursive: true, force: true })
+process.env.AXIU_GACHA_DIR = path.join(dataRoot, 'gacha')
+process.env.AXIU_DB_STORAGE = path.join(dataRoot, 'compat.db')
+process.env.AXIU_STOKEN_DIR = path.join(dataRoot, 'stoken')
+
+/* ==================== 网络桩 ==================== */
+
+let fetchMode = 'ok'
+globalThis.fetch = async (url) => {
+  const u = String(url)
+  if (fetchMode === 'fail') throw new Error('network down')
+  if (u.includes('getGachaLog')) {
+    return {
+      ok: true,
+      json: async () => ({ retcode: 0, data: { region: 'cn_gf01', list: [{ uid: '100000001' }] } })
+    }
+  }
+  return { ok: true, json: async () => ({ retcode: 0, data: {} }) }
+}
+
+/* ==================== 【1】转发同一性 ==================== */
+
+console.log('【1】转发同一性（compat 与自有类必须是同一个类）')
+const noteUser = (await importMod('compat/mys/NoteUser.js')).default
+const mysUser = (await importMod('compat/mys/MysUser.js')).default
+const dailyCache = (await importMod('compat/mys/DailyCache.js')).default
+const mysApi = (await importMod('compat/mys/mysApi.js')).default
+const ownNoteUser = (await importMod('model/mys/NoteUser.js')).default
+const ownMysUser = (await importMod('model/mys/MysUser.js')).default
+const ownDailyCache = (await importMod('model/mys/DailyCache.js')).default
+const ownMysApi = (await importMod('model/mys/mysApi.js')).default
+
+check('NoteUser 是同一个类', noteUser === ownNoteUser)
+check('MysUser 是同一个类', mysUser === ownMysUser)
+check('DailyCache 是同一个类', dailyCache === ownDailyCache)
+check('MysApi 是同一个类', mysApi === ownMysApi)
+
+/* ==================== 【2】方法表 ==================== */
+
+console.log('\n【2】方法表（契约 P0/P1）')
+{
+  const proto = ownNoteUser.prototype
+  const instanceMethods = [
+    'initDB', 'save', 'getUidMapList', 'getUidData', 'hasUid', 'getCkUid', 'getCkUidList',
+    'getUid', 'getUidList', 'getMysUser', 'getGameDs', 'addRegUid', 'delRegUid', 'autoRegUid',
+    'setMainUid', 'addMysUser', 'delCk', 'delMysUser', 'eachMysUser', 'eachAllMysUser'
+  ]
+  const missing = instanceMethods.filter(m => typeof proto[m] !== 'function')
+  check('NoteUser 实例方法齐全', missing.length === 0, missing.join(','))
+
+  const statics = ['create', 'forEach', 'findOwnersByLtuid']
+  const missingStatic = statics.filter(m => typeof ownNoteUser[m] !== 'function')
+  check('NoteUser 静态方法齐全', missingStatic.length === 0, missingStatic.join(','))
+
+  const getters = ['uid', 'ckUids', 'cks', 'hasCk']
+  const missingGetter = getters.filter(g => {
+    const d = Object.getOwnPropertyDescriptor(proto, g)
+    return !d || typeof d.get !== 'function'
+  })
+  check('NoteUser getter 齐全（含废弃告警接口）', missingGetter.length === 0, missingGetter.join(','))
+
+  const mysMethods = ['initDB', 'save', 'getCkInfo', 'getUidData', 'hasUid', 'getUid', 'getUids', 'setCkData', 'disable', 'del', 'delWithUser', 'initCache']
+  const missMys = mysMethods.filter(m => typeof ownMysUser.prototype[m] !== 'function')
+  check('MysUser 实例方法齐全', missMys.length === 0, missMys.join(','))
+
+  const mysStatics = ['create', 'forEach', 'getByQueryUid', 'delDisable', 'clearCache']
+  const missMysStatic = mysStatics.filter(m => typeof ownMysUser[m] !== 'function')
+  check('MysUser 静态方法齐全', missMysStatic.length === 0, missMysStatic.join(','))
+
+  const cacheStatics = ['create', 'clearOutdatedData']
+  const missCache = cacheStatics.filter(m => typeof ownDailyCache[m] !== 'function')
+  check('DailyCache 静态方法齐全', missCache.length === 0, missCache.join(','))
+}
+
+/* ==================== 【3】base / User ==================== */
+
+console.log('\n【3】base / User')
+const Base = (await importMod('compat/base.js')).default
+const User = (await importMod('compat/user.js')).default
+{
+  const e = { user_id: '40001' }
+  const b = new Base(e)
+  check('base 记录事件与 model', b.e === e && b.userId === '40001' && b.model === 'genshin')
+  check('base.prefix 与 genshin 同形', b.prefix === 'Yz:genshin:genshin:')
+  check('renderImg 明确抛错（渲染层降级）', await b.renderImg().then(() => false).catch(err => /模板/.test(err.message)))
+  check('screenData 明确抛错', (() => { try { void b.screenData; return false } catch (err) { return /模板/.test(err.message) } })())
+}
+{
+  const e = { user_id: '40001' }
+  const u = new User(e)
+  check('User 继承 base 并记录事件', u.e === e && u.userId === '40001')
+  check('User.model = bingCk（Redis 前缀据此拼接）', u.model === 'bingCk' && u.prefix === 'Yz:genshin:bingCk:')
+  check('原神 uidKey', u.uidKey === 'Yz:genshin:mys:qq-uid:40001', u.uidKey)
+  check('星铁 uidKey', new User({ user_id: '40002', isSr: true }).uidKey === 'Yz:srJson:mys:qq-uid:40002')
+  const nu = await u.user()
+  check('user() 返回 NoteUser', nu instanceof ownNoteUser && nu.qq === '40001')
+  check('bing() 存在', typeof u.bing === 'function')
+}
+
+/* ==================== 【4】GachaLog ==================== */
+
+console.log('\n【4】GachaLog（存储层）')
+const GachaLog = (await importMod('compat/gachaLog.js')).default
+{
+  const gs = new GachaLog({ user_id: '40001' })
+  check('原神路径与 genshin 一致', gs.path.replace(/\\/g, '/').endsWith('/gachaJson/40001/'), gs.path)
+  check('authkey 缓存键与 genshin 一致', gs.urlKey === 'Yz:genshin:gachaLog:url:')
+  check('uidKey 与 genshin 一致', gs.uidKey === 'Yz:genshin:mys:qq-uid:40001')
+
+  gs.uid = '100000001'
+  gs.type = 301
+  const records = [{ id: '2', name: 'B' }, { id: '1', name: 'A' }]
+  gs.writeJson(records)
+  check('写盘后可读回（新在前）', gs.readJson().list.map(r => r.id).join(',') === '2,1')
+  check('readJson 返回 { list, ids }', Array.isArray(gs.readJson().list) && gs.readJson().ids.get('2') === '2')
+
+  const merged = gs.mergeGachaData([{ id: '2', name: 'old' }], [{ id: '3', name: 'new' }, { id: '2', name: 'new2' }])
+  check('mergeGachaData 按 id 去重且新在前', merged.map(r => r.id).join(',') === '3,2' && merged[1].name === 'new2',
+    JSON.stringify(merged))
+}
+{
+  const sr = new GachaLog({ user_id: '40002', isSr: true })
+  check('星铁路径与 genshin 一致', sr.path.replace(/\\/g, '/').endsWith('/srJson/40002/'), sr.path)
+}
+{
+  const gacha = new GachaLog({ user_id: '40003' })
+  const ok = await gacha.checkUrl({ authkey: 'abc' })
+  check('checkUrl 返回 boolean true', ok === true, String(ok))
+  check('checkUrl 成功时取到 uid', gacha.uid === '100000001', String(gacha.uid))
+
+  fetchMode = 'fail'
+  const bad = await gacha.checkUrl({ authkey: 'abc', region: 'cn_gf01' })
+  check('网络失败返回 boolean false', bad === false, String(bad))
+  fetchMode = 'ok'
+}
+
+/* ==================== 【5】MysInfo ==================== */
+
+console.log('\n【5】MysInfo（P0 静态入口）')
+const MysInfo = (await importMod('compat/mys/mysInfo.js')).default
+{
+  const statics = ['getUid', 'getSelfUid', 'init', 'get', 'checkUidBing']
+  const miss = statics.filter(m => typeof MysInfo[m] !== 'function')
+  check('静态方法齐全', miss.length === 0, miss.join(','))
+  check('构造保存事件与空 ckInfo',
+    (() => {
+      const info = new MysInfo({ user_id: '40001' })
+      return info.e.user_id === '40001' && info.uid === '' && info.ckInfo.ck === ''
+    })())
+  check('checkAuth 认出 dailyNote', new MysInfo({}).checkAuth('dailyNote') === true)
+  check('checkAuth 不认未知接口', new MysInfo({}).checkAuth('unknown_api') === false)
+
+  const e = { user_id: '40009', msg: '#体力' }
+  check('无绑定时 getUid 返回 false', await MysInfo.getUid(e) === false)
+  check('无绑定时 init 返回 false', await MysInfo.init(e, 'dailyNote') === false)
+  check('无绑定时 get 返回 false', await MysInfo.get(e, 'dailyNote') === false)
+  check('checkUidBing 无账号时 false', await MysInfo.checkUidBing('100000001', 'gs') === false)
+}
+
+/* ==================== 【6】GsCfg ==================== */
+
+console.log('\n【6】GsCfg')
+const gsCfg = (await importMod('compat/gsCfg.js')).default
+{
+  const set = gsCfg.getConfig('mys', 'set')
+  check('getConfig 返回合并对象', set && typeof set === 'object', JSON.stringify(set).slice(0, 80))
+  check('compat 默认值：stokenPath 指向 Axiu', set.stokenPath === 'plugins/Axiu-Plugin/data/stoken/', set.stokenPath)
+  check('compat 默认值：cookieDoc 存在', /^https?:/.test(set.cookieDoc || ''))
+  check('同 app.name 命中缓存（同一对象）', gsCfg.getConfig('mys', 'set') === set)
+  check('未知配置返回空对象', Object.keys(gsCfg.getConfig('nope', 'nope')).length === 0)
+  check('getMsgUid 取消息内 UID', gsCfg.getMsgUid('#体力 100000001') === '100000001' && gsCfg.getMsgUid('无') === false)
+
+  const role = gsCfg.getRole('#胡桃')
+  check('getRole 同步返回（不是 Promise）', !(role instanceof Promise), String(role))
+  check('getRole 命中角色', role && role.name === '胡桃' && String(role.roleId) === '10000046', JSON.stringify(role))
+  check('getRole 未命中返回 false', gsCfg.getRole('#不存在的角色') === false)
+  check('roleNameToID 同步返回', gsCfg.roleNameToID('胡桃') === 10000046, String(gsCfg.roleNameToID('胡桃')))
+  check('roleIdToName 同步返回', gsCfg.roleIdToName(10000046) === '胡桃', String(gsCfg.roleIdToName(10000046)))
+
+  const bing = await gsCfg.getBingCk('gs')
+  check('getBingCk 返回 { ck, ckQQ, noteCk }',
+    bing && typeof bing.ck === 'object' && typeof bing.ckQQ === 'object' && typeof bing.noteCk === 'object',
+    JSON.stringify(Object.keys(bing || {})))
+}
+
+finish()

@@ -1,0 +1,133 @@
+# compat 层：Genshin 模型兼容契约（2.8.0）
+
+> 目的：Axiu 接管 Genshin-Plugin 的模型层后，向生态承诺的 API 形状。
+> 用法：**Axiu 提供 `compat/`**，B 层（私有 Genshin-Plugin）把 `model/*.js` 转发到这里，`test/compat-contract.test.mjs` 按本表断言。
+> 基准：2026-12-02 按 **import 绑定**统计（不是整文件正则）。
+
+---
+
+## 1. 边界
+
+| 承诺 | 内容 |
+|---|---|
+| **做** | `model/` 下被外部 import 的类与方法保持同名同签名；数据层与 B 层共用框架 DB（`Users` / `MysUsers` / `UserGames`） |
+| **不做** | `apps/` 的任何命令行为；`resources/` 的 html 模板；未列入第 4 节的类与方法 |
+| **渲染层** | **降为 P2**：`base.renderImg` / `base.screenData` 明确抛错，不搬 genshin 模板、不接 miao 渲染（实测外部没有一处调用） |
+
+**数据分工**
+
+| 数据 | 位置 | 是否迁移 |
+|---|---|---|
+| stoken（`ltuid → stoken`） | `<插件根>/Axiu-Plugin/data/stoken/<qq>.yaml` | 不动 |
+| CK（`ltuid → ck`） | 框架 DB `MysUsers` | 共用 |
+| UID 绑定（`qq → uid`） | 框架 DB `Users.games` + Redis `Yz:genshin:mys:qq-uid` | 共用 |
+| 抽卡记录 | `data/gachaJson`、`data/srJson` | 共用（路径与 JSON 结构逐字节一致） |
+
+---
+
+## 2. 适配范围与本地实测样本
+
+**适配目标是整个 TRSS-Yunzai 生态**：契约表的 8 个模块 / 18 个方法（第 3、4 节）全部提供，不因本机只装了某几个插件而收窄——使用者的插件组合不可知，按契约覆盖面交付。
+
+下表的本地实测只用来**定优先级**（按 import 绑定复核），不是范围上限：
+
+| 插件 | 模块 | 调用 |
+|---|---|---|
+| **ZZZ-Plugin**（dist） | `model/mys/NoteUser.js` | `NoteUser.create(user)` → `.getUid("zzz")` |
+| | `model/user.js` | `new User(e)` → `.user()` → `getMysUser("zzz")` / `getCkUid("zzz")` |
+| | `model/mys/mysApi.js` | `class MysZZZApi extends MysApi`；`super(uid, cookie, option, true)`（第 4 参是被忽略的历史参数） |
+| **TianRu-plugin** | `model/mys/NoteUser.js` | `NoteUser.create(qq)` |
+| | `model/gachaLog.js` | `new GachaLog(e)`；`.uid` / `.type` / `readJson()` / `writeJson()` / `checkUrl()` / `dealUrl()` / `logApi()` / `getServer()` |
+
+另有若干在历史版本里调用 `MysInfo` / `GsCfg` / `MysUser` / `DailyCache` 的插件（xiaoyao 系、StarRail、xhh、旧版 atlas 等）不在本机当前加载范围，未计入样本；它们的调用面按契约 P0/P1 一并提供，使用者自行启用时仍可用。
+
+---
+
+## 3. 模块映射
+
+| genshin 路径 | Axiu compat | 方式 |
+|---|---|---|
+| `model/base.js` | `compat/base.js` | 重写（构造 + `prefix`；渲染抛错） |
+| `model/user.js` | `compat/user.js` | 重写（`user()` / `bing()` 复用 `model/mys/ckBind.js`） |
+| `model/gachaLog.js` | `compat/gachaLog.js` | 继承 `model/mys/gachaStore.js`（`checkUrl` 转 boolean、补 `mergeGachaData`） |
+| `model/gsCfg.js` | `compat/gsCfg.js` | 重写（配置读 `compat/defSet/` + 用户覆盖；角色名走 miao） |
+| `model/mys/NoteUser.js` | `compat/mys/NoteUser.js` | **直接转发**自有类 |
+| `model/mys/MysUser.js` | `compat/mys/MysUser.js` | **直接转发** |
+| `model/mys/DailyCache.js` | `compat/mys/DailyCache.js` | **直接转发** |
+| `model/mys/mysApi.js` | `compat/mys/mysApi.js` | **直接转发**（2.7.0 已对齐三参构造 / 两参 `getHeaders` / `generateSeed`） |
+| `model/mys/mysInfo.js` | `compat/mys/mysInfo.js` | 重写静态门面（`getUid` / `getSelfUid` / `init` / `get` / `checkUidBing`） |
+
+> 四个「直接转发」在契约测试里断言**与自有类是同一个类**（`compat/mys/NoteUser.js` === `model/mys/NoteUser.js`）——包装一层子类会让 `instanceof` / 实例缓存的行为分叉。
+
+---
+
+## 4. 逐模块差异（相对 genshin）
+
+### 4.1 `MysInfo`
+
+- **取 UID 静默**：不回复「请发送 #扫码登录」；回执由调用方决定
+- **没有公共 CK 池**：只用 UID 本人账号的 CK（`MysUser.getByQueryUid(uid, game, onlySelfCk)`），取不到返回 `false`
+- **不触发过码**：`get()` 直接走 `MysApi.getData`，不经过 `checkCode`（P2，见第 7 节）
+- `init()` 返回 `MysInfo` 实例（含 `uid` / `ckInfo` / `ckUser`）；失败返回 `false` 并置 `e.noTips = true`
+
+### 4.2 `GsCfg`
+
+- `getConfig(app, name)`：`compat/defSet/<app>/<name>.yaml`（Axiu 自持默认值）**+** `plugins/genshin/config/<app>.<name>.yaml`（过渡期用户覆盖，目录不存在时忽略），按 `app.name` 缓存
+- 目前只带 `mys/set.yaml` 一份默认值（`cookieDoc` / `stokenPath` / `abbrSetAuth` / `defaultSource`）；其它 `app.name` 返回 `{}`
+- `getBingCk(game)` 返回 `{ ck, ckQQ, noteCk }`，与 genshin 同形
+- `getRole` / `roleIdToName` / `roleNameToID` / `shortName` **是同步方法**（第三方按同步语义调用），miao 角色表在 **import 期**加载；缺 miao 时降级为空结果
+
+### 4.3 `GachaLog`
+
+- `checkUrl()` 返回 **boolean**（genshin 语义）；自有 store 返回的 `{ ok, reason }` 只在本层内部消化，失败原因记日志
+- 存储方法、路径、authkey 缓存键全部沿用 `gachaStore`（与 genshin 逐字节一致）
+- `mergeGachaData(local, remote)` 复用 `components/gachaUtils.mergeRecords`
+- 统计/渲染（`analyse` / `luckModel` / `getIcon` / `randData`）不提供
+
+### 4.4 `User`
+
+- `bing()` 复用 `model/mys/ckBind.bindCk`（`setCkData` → `reqMysUid` → `addMysUser` → 查询池），**归属校验不变**
+- 回执从 genshin 的多段说明改为一句「绑定成功：ltuid / 发送 #uid 查看」
+
+### 4.5 `base`
+
+- `renderImg` / `screenData` 抛「不提供 genshin 的 HTML 模板」的明确错误，避免第三方拿到 `undefined` 后静默出空图
+
+---
+
+## 5. Redis 键（与 genshin 共用）
+
+| 键 | 用途 |
+|---|---|
+| `Yz:NoteUser:mainId:<qq>` | 子账号 → 主账号 |
+| `Yz:genshin:mys:qq-uid:<qq>` | 原神 UID 绑定（miao 只读它） |
+| `Yz:srJson:mys:qq-uid:<qq>` | 星铁 UID 绑定 |
+| `Yz:genshin:gachaLog:url:<uid>` | 抽卡 authkey |
+| `Yz:cache:<game>:<serv>-MM-DD` | DailyCache 当日缓存（`clearOutdatedData` 清理非今日） |
+
+---
+
+## 6. 回归
+
+`test/compat-contract.test.mjs`（50 条）：
+
+- 转发同一性（4 个模块）
+- 方法表（NoteUser / MysUser / DailyCache 的 P0/P1 方法、getter、静态方法）
+- base / User 的构造、`uidKey`、`user()`、渲染降级
+- GachaLog 的路径/键/读写/合并/`checkUrl` 布尔语义
+- MysInfo 的静态入口与无绑定时的 `false`
+- GsCfg 的默认值合并、缓存、同步角色名解析、`getBingCk` 形状
+
+**变异口径**（已实测转红）：`checkUrl` 不转布尔 → 2 条红；转发改成子类 → 1 条红；`getRole` 改 `async` → 3 条红。
+
+---
+
+## 7. 已知缺口 / 后续
+
+| 缺口 | 说明 | 计划 |
+|---|---|---|
+| B 层转发未落地 | genshin `main` 分支的 `model/*.js` 还要改成 3 行转发 + 删 `apps/` + 版本门禁 | 3.0.0 前 |
+| 公共 CK 池 | `initPubCk` / `initUserCk` 未实现（第三方若依赖公共 CK 查询会拿不到） | 按需 |
+| 过码 | `get()` 不经过 `checkCode`，命中验证码时不会自动过码 | 按需 |
+| 渲染层 | `renderImg` / `screenData` 已降级为抛错 | 不做（实测无消费） |
+| 归档插件的其它方法 | `User.delCk` / `MysInfo.initCache` 等 P2 未实现 | 按需 |

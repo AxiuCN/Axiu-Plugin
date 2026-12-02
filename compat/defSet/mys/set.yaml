@@ -1,0 +1,7 @@
+# compat 默认配置（genshin defSet/mys/set.yaml 的子集，Axiu 自持）
+# 第三方插件读 `gsCfg.getConfig('mys', 'set')` 时用到；用户覆盖仍读 genshin 的 config/mys.set.yaml
+allowUseCookie: 1
+cookieDoc: https://docs.qq.com/doc/DUWNVQVFTU3liTVlO
+stokenPath: plugins/Axiu-Plugin/data/stoken/
+abbrSetAuth: 0
+defaultSource: 1
