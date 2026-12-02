@@ -117,6 +117,48 @@ const User = (await importMod('compat/user.js')).default
   check('bing() 存在', typeof u.bing === 'function')
 }
 
+/* ==================== 【3b】User 账号维护（P2） ==================== */
+
+console.log('\n【3b】User 账号维护（P2，文本回执）')
+{
+  const replies = []
+  const e = { user_id: '40011', msg: '#uid', isSr: false, reply: async m => replies.push(String(m)) }
+  const u = new User(e)
+
+  await u.showUid()
+  check('showUid 文本列出三个游戏', /原神/.test(replies.at(-1) || '') && /星穹铁道/.test(replies.at(-1) || ''), replies.at(-1))
+  check('无绑定时显示暂无', /暂无/.test(replies.at(-1) || ''), replies.at(-1))
+
+  replies.length = 0
+  await u.delUid(1)
+  check('delUid 序号不存在时提示', /序号/.test(replies.at(-1) || ''), replies.at(-1))
+  replies.length = 0
+  await u.toggleUid(1)
+  check('toggleUid 序号不存在时提示', /序号/.test(replies.at(-1) || ''), replies.at(-1))
+  replies.length = 0
+  await u.myCk()
+  check('myCk 未绑定时引导扫码', /#扫码登录/.test(replies.at(-1) || ''), replies.at(-1))
+  replies.length = 0
+  await u.checkCkStatus()
+  check('checkCkStatus 未绑定时说明', /未绑定/.test(replies.at(-1) || ''), replies.at(-1))
+
+  const delMsg = await u.delCk()
+  check('delCk 无 CK 时返回文案', typeof delMsg === 'string' && /删除失败/.test(delMsg), delMsg)
+
+  // bingUid：从消息取 UID 并登记，随后刷新列表
+  replies.length = 0
+  const e2 = { user_id: '40011', msg: '#绑定uid 100000001', isSr: false, reply: async m => replies.push(String(m)) }
+  const u2 = new User(e2)
+  await u2.bingUid()
+  check('bingUid 登记消息里的 UID', (replies.at(-1) || '').includes('100000001'), replies.at(-1))
+  replies.length = 0
+  await u2.showUid()
+  check('showUid 能看到已登记 UID', (replies.at(-1) || '').includes('100000001'), replies.at(-1))
+
+  check('resetCk 不抛错', await u.resetCk().then(() => true).catch(() => false))
+  check('历史迁移/管理方法为显式未提供', await u.loadOldDataV2() === false && await u.userAdmin() === false && await u.bindNoteUser() === false)
+}
+
 /* ==================== 【4】GachaLog ==================== */
 
 console.log('\n【4】GachaLog（存储层）')
@@ -279,6 +321,65 @@ console.log('\n【5c】MysInfo.get 交给 checkCode')
   mysApi.prototype.getData = raw
   MysInfo.init = initBackup
   check('get 期间无需回复用户', replies.length === 0, replies.join('|'))
+}
+
+/* ==================== 【4b】GachaLog 统计与更新（P2） ==================== */
+
+console.log('\n【4b】GachaLog 统计与更新（P2）')
+{
+  const mkRec = (id, rank, name, itemType, time) => ({ id: String(id), uid: '100000012', name, item_type: itemType, rank_type: String(rank), gacha_type: '301', time })
+  const seed = new GachaLog({ user_id: '40012', msg: '#角色记录' })
+  seed.uid = '100000012'
+  seed.type = 301
+  seed.writeJson([
+    mkRec(4, 5, '胡桃', '角色', '2024-05-01 10:00:00'),
+    mkRec(3, 3, '三星', '武器', '2024-04-01 10:00:00'),
+    mkRec(2, 5, '莫娜', '角色', '2024-03-01 10:00:00'),
+    mkRec(1, 4, '四星武器', '武器', '2024-02-01 10:00:00')
+  ])
+
+  const g = new GachaLog({ user_id: '40012', msg: '#角色记录' })
+  g.uid = '100000012'
+  const pool = g.getPool()
+  check('getPool 从消息判定角色池', pool.type === 301 && pool.typeName === '角色', JSON.stringify(pool))
+  check('getPool 判定武器池', new GachaLog({ user_id: '40012', msg: '#武器记录' }).getPool().type === 302)
+  check('getPool 判定集录池', new GachaLog({ user_id: '40012', msg: '#集录记录' }).getPool().type === 500)
+  check('getPool 星铁光锥池', new GachaLog({ user_id: '40012', isSr: true, msg: '#星铁光锥记录' }).getPool().type === 12)
+
+  g.type = 301
+  const stats = g.analyse()
+  check('analyse 字段对齐 genshin', stats.allNum === 4 && stats.fiveNum === 2 && stats.fourNum === 1,
+    JSON.stringify({ a: stats.allNum, f: stats.fiveNum, four: stats.fourNum }))
+  check('analyse 的五星带 icon / abbrName / 间隔',
+    typeof stats.fiveLog[0].icon === 'string' && !!stats.fiveLog[0].abbrName && stats.fiveLog[0].num === 2,
+    JSON.stringify(stats.fiveLog.map(f => [f.name, f.num, f.abbrName])))
+  check('analyse 带 type / game', stats.type === 301 && stats.game === 'gs', JSON.stringify({ t: stats.type, g: stats.game }))
+
+  const data = await g.getLogData()
+  check('getLogData 返回统计与池信息', data && data.type === 301 && data.typeName === '角色' && data.allNum === 4,
+    JSON.stringify(data && { t: data.type, n: data.allNum }))
+
+  // 没有缓存 authkey 时 updateLog 返回 false
+  check('无 authkey 时 updateLog 返回 false', await g.updateLog() === false)
+
+  const replies = []
+  const ge = new GachaLog({ user_id: '40013', reply: async m => replies.push(String(m)) })
+  await ge.setFetchFullLog(true)
+  check('setFetchFullLog 写入标记并回执', await ge.isFetchFullLog() === true && /开启/.test(replies[0] || ''), replies.join('|'))
+  await ge.setFetchFullLog(false)
+  check('关闭后标记清除', await ge.isFetchFullLog() === false && /关闭/.test(replies[1] || ''), replies.join('|'))
+}
+
+/* ==================== 【5d】MysInfo 公共 CK（P2） ==================== */
+
+console.log('\n【5d】MysInfo 公共 CK')
+{
+  const pub = await MysInfo.initPubCk()
+  check('initPubCk 没配置时返回 0', pub === 0, String(pub))
+  const users = await MysInfo.initUserCk()
+  check('initUserCk 返回数字且不抛错', typeof users === 'number', String(users))
+  const map = await MysInfo.getBingCkUid()
+  check('getBingCkUid 返回 UID → CK 映射', map && typeof map === 'object' && !Array.isArray(map), JSON.stringify(map).slice(0, 60))
 }
 
 /* ==================== 【6】GsCfg ==================== */

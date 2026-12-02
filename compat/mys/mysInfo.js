@@ -235,21 +235,60 @@ export default class MysInfo {
     return res
   }
 
-  /* ==================== P1：初始化入口（无公共 CK 池，均为空操作） ==================== */
+  /* ==================== P1/P2：初始化入口与公共 CK ==================== */
 
-  /** 清理过期的当日缓存（genshin 会顺带重建查询池，这里只做缓存清理） */
+  /**
+   * 清理过期的当日缓存
+   * 注意：genshin 的 initCache 还会重建公共/用户 CK 池；compat 不维护内存池（按 UID 实时查库），
+   * 且框架启动时会调用这里，所以只做轻量缓存清理，避免启动期发起大量网络请求
+   */
   static async initCache () {
     const { default: DailyCache } = await import('./DailyCache.js')
     await DailyCache.clearOutdatedData().catch(() => {})
   }
 
-  /** 公共 CK 池：Axiu 不维护公共 CK，空操作 */
+  /**
+   * 公共 CK：按 `mys.pubCk` 配置逐个建账号并刷新查询缓存（最多 20 个，与 genshin 一致）
+   * 没配置公共 CK 时直接返回 0
+   * @returns {Promise<number>} 成功加载的账号数
+   */
   static async initPubCk () {
-    return 0
+    const { default: gsCfg } = await import('../gsCfg.js')
+    const pubCks = gsCfg.getConfig('mys', 'pubCk') || []
+    const list = Array.isArray(pubCks) ? pubCks : Object.keys(pubCks)
+    let count = 0
+    for (const ltuid of list) {
+      const mys = await MysUser.create(ltuid)
+      if (!mys) continue
+      const ok = await mys.initCache().catch(() => false)
+      if (ok) count++
+      if (count >= 20) break
+    }
+    logger?.info(`[Axiu-Plugin][compat] 加载公共 CK：${count} 个`)
+    return count
   }
 
-  /** 用户 CK 池：Axiu 按 UID 实时查库，空操作 */
+  /**
+   * 用户 CK：逐账号刷新查询缓存（Axiu 不维护内存查询池，这里只热缓存）
+   * @returns {Promise<number>} 成功刷新的账号数
+   */
   static async initUserCk () {
-    return 0
+    let count = 0
+    await MysUser.forEach(async mys => {
+      const ok = await mys.initCache().catch(() => false)
+      if (ok) count++
+    })
+    logger?.info(`[Axiu-Plugin][compat] 加载用户 CK：${count} 个`)
+    return count
+  }
+
+  /**
+   * UID → CK 信息（与 genshin 同形：`{ [uid]: { ck, uid, qq, ltuid } }`）
+   * @returns {Promise<object>}
+   */
+  static async getBingCkUid () {
+    const { default: gsCfg } = await import('../gsCfg.js')
+    const res = await gsCfg.getBingCk('gs')
+    return { ...(res?.ck || {}) }
   }
 }

@@ -75,7 +75,8 @@
   - `get()` 的返回值同样过一遍 `checkCode`（单条与批量都走），因此 `MysInfo.get` 调用的第三方也具备过码与错误提示
 - **CK 失效不删 CK**：Axiu 的 `MysApi.getData` 内部已有 `ckRefresh` 自动换票重试，这里只提示「请 #扫码登录」；genshin 会 `delCk()`，照搬会把可自愈的账号删掉
 - `init()` 返回 `MysInfo` 实例（含 `uid` / `ckInfo` / `ckUser`）；失败返回 `false` 并置 `e.noTips = true`
-- `initCache()` 只清过期的当日缓存；`initPubCk()` / `initUserCk()` 是**空操作**（不维护公共 CK 池 / 用户 CK 池，按 UID 实时查库），调用不会抛错
+- `initCache()` 只清过期的当日缓存（框架启动时会调用，避免启动期发起大量网络请求）
+- `initPubCk()` 读 `mys.pubCk` 配置逐个建账号并刷新查询缓存（最多 20 个，与 genshin 一致）；`initUserCk()` 逐账号刷新查询缓存；`getBingCkUid()` 返回 `{ [uid]: ckInfo }`
 
 ### 4.2 `GsCfg`
 
@@ -93,12 +94,15 @@
 - 存储方法、路径、authkey 缓存键全部沿用 `gachaStore`（与 genshin 逐字节一致）
 - `mergeGachaData(local, remote)` 复用 `components/gachaUtils.mergeRecords`
 - `getUid()` 按 genshin 语义解析（绑定 UID 有记录则用它，否则取最近写入），**不回任何提示**
-- 统计/渲染（`analyse` / `luckModel` / `getIcon` / `randData`）不提供
+- **统计（P2 已实现）**：`getPool()`（按消息判定卡池）、`analyse()`（字段对齐 genshin，五星带 `icon` / `abbrName` / `minimum`）、`getLogData()`（统计 + 池信息）、`updateLog()`（用缓存 authkey 增量更新，无 authkey 返回 `false`）、`setFetchFullLog()` / `isFetchFullLog()`（同 genshin 的 Redis 键与 10 分钟窗口；compat 不改变拉取策略）、静态 `getIcon()`
+- **不支持**：`randData` / `screenData` 依赖 genshin 的 HTML 模板（渲染层按决策不做）；`luckPercent` 等渲染字段不计算
 
 ### 4.4 `User`
 
 - `bing()` 复用 `model/mys/ckBind.bindCk`（`setCkData` → `reqMysUid` → `addMysUser` → 查询池），**归属校验不变**
 - 回执从 genshin 的多段说明改为一句「绑定成功：ltuid / 发送 #uid 查看」
+- **账号维护（P2 已实现）**：`resetCk()`（逐账号 `initCache`）、`delCk()`（按当前 UID 的 ltuid 删 CK，返回文案）、`bingUid()`（消息取 UID 登记）、`delUid(index)`、`toggleUid(index)`、`showUid()`（**文本版**：渲染层不做，不返回图片/按钮）、`myCk()`、`checkCkStatus()`（逐账号调 `model/mys/checkCkStatus`，只读）
+- **显式未提供**：`loadOldDataV2` / `loadOldDataV3` / `loadOldUid` / `loadOldData`（旧数据迁移）、`userAdmin` / `bindNoteUser` —— 返回 `false` 并 `console.warn`，不静默失败
 
 ### 4.5 `base`
 
@@ -141,7 +145,7 @@
 |---|---|
 | P0（8 模块 18 方法） | ✅ 全部实现并有断言（含 miao 依赖的 `MysInfo.checkCode`） |
 | P1（类公开 API） | ✅ 除 `User` 的命令层方法与 `GachaLog` 统计外全部保留（含 `MysInfo.initCache/initPubCk/initUserCk`、`GsCfg` 的配置读取与 9 个废弃方法） |
-| P2（渲染 / 统计 / 公共 CK / 过码） | ⛔ 按第 7 节处理：渲染抛错、统计不提供、公共 CK 与过码按需 |
+| P2（渲染 / 统计 / 公共 CK / 迁移） | ✅ 统计（`GachaLog`）、账号维护（`User`）、公共 CK（`MysInfo.initPubCk`）已实现；⛔ 渲染层与旧数据迁移不做（见第 7 节） |
 
 ---
 
@@ -150,7 +154,6 @@
 | 缺口 | 说明 | 计划 |
 |---|---|---|
 | B 层转发未落地 | genshin `main` 分支的 `model/*.js` 还要改成 3 行转发 + 删 `apps/` + 版本门禁 | 3.0.0 前 |
-| 公共 CK 池 | `initPubCk` / `initUserCk` 是空操作（第三方若依赖公共 CK 查询会拿不到） | 按需 |
-| 渲染层 | `renderImg` / `screenData` 已降级为抛错 | 不做（实测无消费） |
-| `User` 命令层方法 | `delCk` / `bingUid` / `delUid` / `myCk` 等未实现；**检索确认无第三方调用**（只用到 `new User(e)` + `user()` / `bing()`，均已实现） | 按需 |
-| `GachaLog` 统计 | `analyse` / `getLogData` / `updateLog` 等未提供；**检索确认无第三方调用**（只用到存储方法与 `logUrl()`，后者已由 `gachaStore` 提供） | 按需 |
+| 渲染层 | `renderImg` / `screenData` 仍抛错（要搬 genshin 的 HTML/CSS 模板；决策记录 #7 已定不做） | 不做 |
+| `User` 旧数据迁移 | `loadOldData*` / `loadOldUid` / `userAdmin` / `bindNoteUser` 显式未提供（返回 `false` + 告警） | 不做 |
+| `GachaLog` 渲染字段 | `randData` / `screenData` / `luckPercent` 依赖渲染层，不提供 | 不做 |
