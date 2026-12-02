@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.9.0
+
+- **扫码结果广播（生态互操作）**：`#扫码登录` 绑定完成后按生态既有约定广播一次登录结果——伪造两条 `message.private.friend` 事件（`stoken=…` 与 cookie 串）再用 `Bot.em` 发回去。这是 TRSS-Plugin `Apps/miHoYoLogin.js` 的 `makeMessage()` 一直在用的做法，xiaoyao 这类插件靠自己的「粘贴即绑定」规则接住，不需要任何跨插件 API（[components/broadcast.js](components/broadcast.js)）。
+- **接住别人的登录**：新增 `apps/bindInterop.js`（priority 400）+ `model/mys/qrInterop.js`。`stoken=…` 串走「换票（dst=2 拿 ltoken、dst=4 拿 cookie_token）→ `bindCk` 建 CK → `seachUid` 查角色并保存 stoken」；cookie 串先归一化再绑（`*_v2` 优先——TRSS 的 v2 分支只有 `ltuid_v2=`，按老写法 `getLtuid` 取不到账号）。**全程静默**：绑定期间吞掉 `e.reply`，成功失败都不回执；只收私聊，群聊里的凭据串直接放行。
+- **回环防护**：广播事件带 `axiuBroadcast` 标记。Axiu 自己发的广播在监听侧直接放行（`return false`），留给 xiaoyao / genshin 按各自规则去绑；别人的广播由 Axiu 接管（`return true`），避免同一份凭据被多个插件重复绑定、各回一条消息。
+- **stoken 读取优先级**：`stokenStore.getUserStoken()` 改为「自有目录命中即返回，未命中才回退」，回退顺序 `xiaoyao` → `xhh` → `xhh-TL`，并新增 `getUserStokenWithSource()` 带出命中来源。外部来源**只读不写**——往别人的插件目录落凭据属于越权。
+- **`#刷新ck` 不广播**：凭据已经写进共用 DB 与自有 stoken 目录，每次刷新都广播只会给别人的绑定流程添噪声。
+- 测试：新增 `interop-broadcast`（29 条：广播事件形状、回环防护、静默、`*_v2` 凭据解析、stoken 优先级），全量 39 套全绿；变异已验证（去掉回环防护 → 3 红、自有不优先 → 2 红、不写广播标记 → 2 红）。
+
 ## 2.8.0
 
 - **compat 层（Genshin 模型兼容）**：新增 `compat/`，按契约向生态承诺 genshin `model/` 的 API 形状。`NoteUser` / `MysUser` / `DailyCache` / `MysApi` **直接转发** Axiu 自有类（契约测试断言与自有类是同一个类）；`base` / `User` / `GachaLog` / `GsCfg` / `MysInfo` 为重写或门面，见 [`docs/compat.md`](docs/compat.md)。

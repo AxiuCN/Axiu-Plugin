@@ -13,6 +13,7 @@ import { getPluginConfig } from '../components/config.js'
 import { buildV2Cookie } from '../components/mysCookie.js'
 import { bindCk } from '../model/mys/ckBind.js'
 import { LOG_PREFIX } from '../components/constants.js'
+import { broadcastLogin } from '../components/broadcast.js'
 
 export class QrLoginApp extends plugin {
   constructor () {
@@ -74,6 +75,9 @@ export class QrLoginApp extends plugin {
 
     // 绑定 stoken + CK（对齐逍遥 bindSkCK）
     await this._bindSkCK(e, loginRes)
+
+    // 广播登录结果：生态里「粘贴即绑定」的插件（xiaoyao / TRSS / xhh 等）会自行接住
+    broadcastLogin(e, { stoken: loginRes.stoken, cookie: loginRes.cookie })
     return true
   }
 

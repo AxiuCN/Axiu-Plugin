@@ -14,6 +14,43 @@ const stokenDir = () => {
   return /[\\/]$/.test(dir) ? dir : dir + '/'
 }
 
+/** 外部插件的 stoken 目录（只读回退，按优先级排列）
+ *  xiaoyao 存 `plugins/xiaoyao-cvs-plugin/data/yaml/`；
+ *  xhh 系默认在 `plugins/xhh/data/Stoken/`（xhh-TL 亦读同目录，见其 DEFAULT_STOKEN_DIRS）。
+ */
+const EXTERNAL_STOKEN_DIRS = [
+  { id: 'xiaoyao', dir: './plugins/xiaoyao-cvs-plugin/data/yaml/' },
+  { id: 'xhh', dir: './plugins/xhh/data/Stoken/' },
+  { id: 'xhh-tl', dir: './plugins/xhh-TL/data/Stoken/' }
+]
+
+/** 外部目录列表（AXIU_STOKEN_FALLBACK 供回归套件注入临时目录，生产不设） */
+const externalStokenDirs = () => {
+  const raw = process.env.AXIU_STOKEN_FALLBACK
+  if (!raw) return EXTERNAL_STOKEN_DIRS
+  return raw.split(/[,;]/).map(s => s.trim()).filter(Boolean).map(dir => ({
+    id: 'external',
+    dir: /[\\/]$/.test(dir) ? dir : dir + '/'
+  }))
+}
+
+/** 读一份 stoken YAML 并归一成 `{ [uid]: {...} }`
+ *  兼容旧格式（顶层直接是单账号记录）。
+ *  @param {string} file
+ *  @returns {object|null}
+ */
+function readStokenFile (file) {
+  try {
+    const ck = YAML.parse(fs.readFileSync(file, 'utf8'))
+    if (!ck || typeof ck !== 'object' || Array.isArray(ck)) return null
+    // 旧格式：顶层就是单账号（含 uid + stoken）
+    if (ck.uid && ck.stoken) return { [ck.uid]: ck }
+    return Object.keys(ck).length > 0 ? ck : null
+  } catch {
+    return null
+  }
+}
+
 class StokenStore {
   /** 通用 YAML 读取 */
   getfileYaml (path, name) {
@@ -34,16 +71,39 @@ class StokenStore {
     }
   }
 
-  /** 读取单个用户的 stoken */
+  /** 读取单个用户的 stoken（自有优先，未命中回退其他插件）
+   *  @param {string} userId QQ 或平台 ID
+   *  @returns {Promise<object>} 形如 `{ [uid]: { stuid, stoken, ltoken, mid, uid } }`，未命中返回 `{}`
+   */
   async getUserStoken (userId) {
-    try {
-      const ck = YAML.parse(
-        fs.readFileSync(`${stokenDir()}${userId}.yaml`, 'utf8')
-      )
-      return ck || {}
-    } catch (ex) {
-      return {}
+    const hit = await this.getUserStokenWithSource(userId)
+    return hit?.data || {}
+  }
+
+  /** 读取单个用户的 stoken 并给出命中来源
+   *
+   *  Axiu 自己的目录**永远优先**：同一个人只可能在自有目录里有完整数据（含 mid / ltoken），
+   *  外部目录没有可比性，所以不做「谁新用谁」的合并，命中即返回。
+   *  外部来源只读不写——往别人的插件目录落凭据属于越权。
+   *
+   *  @param {string} userId
+   *  @returns {Promise<{data: object, source: string}|null>}
+   */
+  async getUserStokenWithSource (userId) {
+    const own = readStokenFile(`${stokenDir()}${userId}.yaml`)
+    if (own) return { data: own, source: 'axiu' }
+
+    // 测试重定向（AXIU_STOKEN_DIR）下不跨插件回退，避免套件读到机器上的真实数据；
+    // 需要验证回退链路时用 AXIU_STOKEN_FALLBACK 显式指定目录
+    if (process.env.AXIU_STOKEN_DIR && !process.env.AXIU_STOKEN_FALLBACK) return null
+
+    for (const item of externalStokenDirs()) {
+      const data = readStokenFile(`${item.dir}${userId}.yaml`)
+      if (!data) continue
+      logger?.info(`[Axiu-Plugin] stoken 来源: ${item.id}（QQ=${userId}）`)
+      return { data, source: item.id }
     }
+    return null
   }
 
   /** 读取全部用户绑定的 stoken */

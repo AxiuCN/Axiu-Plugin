@@ -10,7 +10,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 
 > **鸣谢**：感谢 [FurinaWai77](https://github.com/FurinaWai77) 为本项目提供代码审查与修复建议（审查基准 e9c4dae + 7fa4b3d - 88affaf），详见 `.dsh/已归档外部审核/Axiu-Plugin-code-review-handled.md` 处理归档；签到架构、过码桥接、计划式调度思路借鉴 [Lotus-Plugin](https://github.com/MOPELotus/Lotus-Plugin)，星铁抽卡记录同步思路参考其重制版 Lotus-ReFactor（本地副本位置见 `docs/private/本机工作区.md`，**该目录不入库**）。
 
-当前提供自动入群审核、代发言、米游社过码、扫码登录、账号管理、体力查询、数据总览、札记查询、抽卡记录管理（含 UIGF 导入导出）、星铁终局挑战、原神终局挑战、米游社签到、圣遗物/遗器总榜、排行榜定时刷新十四个功能，另有 `#Axiu帮助` 帮助图。
+当前提供自动入群审核、代发言、米游社过码、扫码登录、扫码互通、账号管理、体力查询、数据总览、札记查询、抽卡记录管理（含 UIGF 导入导出）、星铁终局挑战、原神终局挑战、米游社签到、圣遗物/遗器总榜、排行榜定时刷新十五个功能，另有 `#Axiu帮助` 帮助图。
 
 **新增功能**：在 `apps/` 下新建一个 `.js` 文件（export 一个继承 `plugin` 的 class），`index.js` 自动发现并加载，无需修改入口文件。
 
@@ -24,6 +24,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 代发言 | `apps/proxySpeak.js` | `message` | `rule[]`（`#代`） | master |
 | 米游社过码 | `apps/captchaHandler.js` | `mys.req.err` | `handler[]` | — |
 | 扫码登录 | `apps/qrLogin.js` | `message` | `rule[]`（`#扫码` / `#刷新ck`） | all |
+| 扫码互通 | `apps/bindInterop.js` | `message` | `rule[]`（`stoken=…` 串 / cookie 串，静默绑定、仅私聊，priority 400） | all |
 | 账号管理 | `apps/account.js` | `message` | `rule[]`（`#我的ck` / `#我的sk` / `#uid` / `#删除uid|ck|sk N` / `#检查ck状态`） | all |
 | 体力查询 | `apps/dailyNote.js` | `message` | `rule[]`（`#体力` / `#树脂` / `#星铁体力`） | all |
 | 数据总览 | `apps/roleIndex.js` | `message` | `rule[]`（`#探索` / `#宝箱` / `#成就` / `#尘歌壶` / `#家园` / `#声望`，6 条 rule 共用 1 个 fnc） | all |
@@ -73,7 +74,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 9. **回归套件** — 改到数据口径或共享链路时，同步补/更新 `test/` 下对应套件（`pnpm test`），见「## 测试」。
 10. **配置写入** — 值经 `yamlValue()` 序列化、写盘前 `validateRendered()` 逐键验证、`writeConfigAtomic()` 原子替换；表单没提交的键沿用文件当前值；读不出来时允许保存救回但回执必须点明（见下面「配置写入口径」）。
 11. **子代理须先批准** — 派发子代理（`subagent` / `workflow`）**必须先取得维护者明确同意**；未经同意一律自己做。维护者已多次要求克制使用（2026-10-05）。
-12. **文档必须同步** — 功能 / 命令 / 配置变更时**必须同批更新文档**：`docs/` 对应模块文档、`README.md`（面向使用者）、本文件（快速参考）、`test/README.md`（套件表）、文档站 `guide/yunzai/plugins/Guide-Axiu.md`。**文档落后于代码视为未交付**（2026-10-05 起）。
+12. **文档必须同步** — 功能 / 命令 / 配置变更时**必须同批更新文档**：`docs/` 对应模块文档、`README.md`（面向使用者）、本文件（快速参考）、`test/README.md`（套件表）。**文档落后于代码视为未交付**（2026-10-05 起）。文档站 `guide/yunzai/plugins/Guide-Axiu.md` 由维护者自行维护，不在本插件的交付范围内（2026-12-03 起）。
 13. **缺素材自行补齐，不要试错** — 官方版式要用的图若 `resources/challenge/*/images/` 里没有，**先查离线缓存 `.dsh/h5/`**（官方 H5 全量：`images/` 目录里是文件，`bundle_*.js` / `ys-*.js` 里还有**内联 base64** 的 `data:image/png;base64,…`，对应 `n(模块号)` 调用，如危战模式行的 module `2513` / `2515`）。找得到就直接落地成文件、接进模板，**不要先拿占位图/大致尺寸反复试错**；命名沿用官方文件名前缀（`detail_best_bg.89877db7.png`）或语义名（`mode-orn-left.png`），并在 `docs/模块-挑战与排行.md` 的素材清单里登记来源（文件 or 模块号）。确实找不到再问维护者。
 
 ## 配置写入口径（改锅巴写入路径前先读）

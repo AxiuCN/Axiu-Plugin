@@ -108,6 +108,12 @@
 
 - `renderImg` / `screenData` 抛「不提供 genshin 的 HTML 模板」的明确错误，避免第三方拿到 `undefined` 后静默出空图
 
+> **为什么不实现渲染（决策 #7，2026-12-02 定）**
+>
+> 1. genshin 的 `renderImg` / `screenData` 不是薄封装，它依赖 `resources/html/` 下的整页模板、layout 与字体。转发到 compat 等于把 B 层正要删掉的这套资源原样复制回 Axiu，此后还要跟着 miao 的渲染器口径一起演进，是长期的重复维护。
+> 2. 真实消费面里没有调用方：ZZZ-Plugin（`NoteUser` / `User` / `MysApi`）与 TianRu-plugin（`NoteUser` / `GachaLog`）都只把 `GachaLog` 当存储层用，命令与出图都在各自插件内完成。
+> 3. 因此渲染层留空并**显式报错**，不做半套实现；`GachaLog.randData` / `screenData` / `luckPercent` 一并不提供。将来若确有第三方需要，按「谁用谁自带模板」补，而不是把 genshin 的模板搬进来。
+
 ### 4.6 `MysApi`（转发，但有一处行为对齐）
 
 - `getUrl()` 把 `deviceId` **原样**传给 apiTool（与 genshin 一致）：需要大写的接口在 apiTool 内部自己 `toUpperCase`。此前 Axiu 在外层统一转大写，第三方子类（ZZZ / 星铁直接用 `data.deviceId` 拼请求）拿到的设备标识会变，属静默行为差异
@@ -155,7 +161,7 @@
 | 缺口 | 说明 | 计划 |
 |---|---|---|
 | B 层转发未落地 | genshin `main` 分支的 `model/*.js` 还要改成 3 行转发 + 删 `apps/` + 版本门禁 | 3.0.0 前 |
-| 渲染层 | `renderImg` / `screenData` 仍抛错（要搬 genshin 的 HTML/CSS 模板；决策记录 #7 已定不做） | 不做 |
+| 渲染层 | `renderImg` / `screenData` 仍抛错（理由见 4.5「决策 #7」） | 不做 |
 | `User` 旧数据迁移 | `loadOldData*` / `loadOldUid` / `userAdmin` / `bindNoteUser` 显式未提供（返回 `false` + 告警） | 不做 |
 | `GachaLog` 渲染字段 | `randData` / `screenData` / `luckPercent` 依赖渲染层，不提供 | 不做 |
 | 公共 CK 命令入口 | `initPubCk` 已按 `mys.pubCk` 读取，但 Axiu 不提供 `#配置ck` / `#使用用户ck` 一类写入入口，该能力只对生态生效 | 先不做（2026-12-03 定，有需求再议） |

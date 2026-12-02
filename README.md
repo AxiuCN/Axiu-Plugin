@@ -38,6 +38,9 @@ pnpm install --filter=Axiu-Plugin
 - `#扫码登录` — 生成 QR 码，米游社扫码后自动绑定 stoken 并查找游戏角色，同时自动绑定 CK 到 cookie 池（无需手动 `#刷新ck`）
 - `#刷新ck` — 遍历已绑定的 stoken，用米游社换票接口换取新的 `ltoken_v2` / `cookie_token_v2` 并绑定到 cookie 系统
 - 换 ck 走换票接口（官方老接口已废弃）：只有 `v2_` 开头的 stoken 能换，老格式会提示重新 `#扫码登录`
+- 登录结果会**广播**一次（伪造私聊消息，生态通用做法），装了 xiaoyao-cvs-plugin / TRSS-Plugin / xhh 等插件的机器上，它们会各自接住，不用重复扫码
+- 反过来，别的插件扫码后 Axiu 也会**静默接住**；你也可以直接把 `stoken=…` 或 cookie 串私聊发给机器人（整串发送，无需命令）
+- stoken 读取顺序：Axiu 自己的目录优先，找不到才读 xiaoyao / xhh 的目录（只读，不写别人的目录）
 - 可在锅巴后台开关
 
 ### 账号管理

@@ -73,6 +73,7 @@ node test/srGacha-merge.test.mjs  # 单跑（任意 cwd 均可）
 | `mysapi-contract.test.mjs` | `MysApi` 契约（对齐 genshin 形状）：第三参是选项对象（`game`/`device`/`log`，不是游戏名）、`getHeaders(query, body)` 两参签名与 DS 由完整 query 算出、`generateSeed` 存在、gs/sr/zzz 区服判定、apiTool 全表关键端点（含过码与设备指纹）、CK 刷新钩子只拦 `10001 + login` | 无（stub 全局变量，不联网） |
 | `user-model.test.mjs` | 用户模型（`model/db` + `model/mys`）与 genshin 共用框架库的契约：三张表列一致、`import` 阶段不建库（无 import 期 IO）、CK 绑定链路（`setCkData` → `reqMysUid` → `addMysUser` → 查询池）、归属校验拦下第二个 QQ、`getUidMapList` / `getUidData` 形状、当日缓存键与计数表 | 无（`AXIU_DB_STORAGE` 指向临时库 + 内存 Redis） |d` 影响主子账户绑定判定）；`user_id` / `sender` 换目标、`@机器人` 首段、`original_msg` 与 dealEvent 重算字段仍被清除、原事件不被改坏；静态约束源码在 `{ ...e }` 之后必须显式 delete 这两个字段；sender 昵称优先群名片、缓存未命中时走 OneBot 的 `getInfo()`（或 icqq 的 `renew()`）、两者都没有才回落 QQ 号 |
 
+| `interop-broadcast.test.mjs` | 扫码广播互通（`components/broadcast.js` + `apps/bindInterop.js` + `model/mys/qrInterop.js` + `model/stokenStore.js`）：广播事件形状（伪造 `message.private.friend`、带 `axiuBroadcast` 标记、stoken 在前 cookie 在后、沿用原事件身份）、空数据不发事件、`Bot.em` 缺失时零事件不抛错；回环防护（自己的广播返回 false 放行、群聊不接凭据）与静默（绑定期间 `e.reply` 被吞、绑后还原、抛错不冒泡）；凭据解析的 `*_v2` 优先（TRSS 的 v2-only cookie 没有 `ltuid=` 仍能取到账号）、旧式 cookie 兼容、无关文本不认；stoken 读取优先级（自有目录命中即返回不混入外部、缺失才回退、都没有给 `{}`、测试重定向下不回退） | 无（内存 Bot / logger，stoken 目录经 `AXIU_STOKEN_DIR` + `AXIU_STOKEN_FALLBACK` 重定向到 `test/.test-tmp/`） |
 套件均为数据无关：不依赖真实账号、真实 Redis 与网络，也不触发 `#扫码登录` / 真实 Python 签到链路（`signin-runner-marks` 只在子进程里跑假 module-dir）。
 
 > 触及子进程的套件注意：连续覆写同一 `main.py` 时必须禁写 Python 字节码（`PYTHONDONTWRITEBYTECODE=1`），否则两次内容等长且同秒写入时 Python 会复用过期 `.pyc`，套件会拿上一个用例的模块跑出**假通过**。
