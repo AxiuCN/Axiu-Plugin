@@ -1,0 +1,49 @@
+/* 记录帮助（#记录帮助）— 与 #Axiu帮助 同一套深色卡片，骨架（body / .container / .cont-box）直接复用 index.css */
+
+.head-box {
+  margin-top: 20px;
+  margin-bottom: 4px;
+}
+
+.record-title {
+  font-size: 18px;
+  font-weight: bold;
+  color: #ceb78b;
+  padding: 12px 20px 8px;
+}
+
+.record-tag {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 18px;
+  color: #12122a;
+  background: #ceb78b;
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-right: 8px;
+  vertical-align: 2px;
+}
+
+.record-body {
+  padding: 0 20px 14px;
+}
+
+.record-line {
+  font-size: 15px;
+  line-height: 2;
+  color: rgba(240, 234, 202, 0.88);
+}
+
+.record-line + .record-line {
+  margin-top: 2px;
+}
+
+/* 行内命令高亮 */
+.cmd {
+  font-family: Number, "微软雅黑", sans-serif;
+  color: #f0d9a8;
+  background: rgba(211, 188, 142, 0.14);
+  border-radius: 4px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}

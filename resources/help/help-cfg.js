@@ -43,6 +43,7 @@ export const helpList = [
       { title: '*获取星铁抽卡链接', desc: '生成星铁跃迁链接（仅私聊）' },
       { title: '#导入记录', desc: '导入 UIGF / SRGF 记录文件（星铁用 *导入记录）' },
       { title: '#导出记录', desc: '导出 UIGF 记录文件，可加 v2 导出旧标准' },
+      { title: '#记录帮助', desc: '记录获取、导入导出与查看命令说明' },
     ]
   },
   {
@@ -90,3 +91,46 @@ export const helpList = [
     ]
   },
 ]
+
+/** 记录帮助（#记录帮助 / #抽卡帮助）— 区块内容，行内允许 <span class="cmd"> 高亮命令 */
+export const recordHelp = {
+  title: '抽卡记录帮助',
+  subTitle: '记录获取 · 导入导出 · 查看统计',
+  blocks: [
+    {
+      title: '自动拉取（推荐）',
+      tag: '推荐',
+      lines: [
+        '完成 <span class="cmd">#扫码登录</span> 绑定米游社账号后可直接更新，无需手动找链接',
+        '<span class="cmd">#更新抽卡记录</span>　原神：官方接口增量更新（近 12 个月，5 分钟一次）',
+        '<span class="cmd">#更新小助手抽卡记录</span>　原神：提瓦特小助手全历史导入',
+        '<span class="cmd">*更新星铁抽卡记录</span>　星铁：官方小程序接口同步（五星与垫抽）',
+      ]
+    },
+    {
+      title: '导入 / 导出',
+      lines: [
+        '<span class="cmd">#导入记录</span>　先发命令，再发 UIGF / SRGF 文件或直链，与本地记录合并',
+        '<span class="cmd">#导出记录</span>　导出 UIGF v4 文件；<span class="cmd">#导出记录 v2</span> 导出旧标准',
+        '星铁命令把 # 换成 *；群聊需加「强制」，如 <span class="cmd">#强制导入记录</span>',
+        '导入不覆盖本地已有记录，回执会列出各池新增条数',
+      ]
+    },
+    {
+      title: '查看与统计',
+      lines: [
+        '<span class="cmd">#角色记录</span>　<span class="cmd">#武器记录</span>　<span class="cmd">#全部记录</span>　原神各池记录',
+        '<span class="cmd">*角色记录</span>　<span class="cmd">*光锥记录</span>　<span class="cmd">*全部记录</span>　星铁各池记录',
+        '<span class="cmd">#角色统计</span>　<span class="cmd">#武器统计</span>　五星平均抽数、抽数分布',
+      ]
+    },
+    {
+      title: '说明',
+      lines: [
+        '官方接口有约 1 小时延迟，且最多只能取到最近 12 个月',
+        '链接复制不完整（常见于超长链接）时，换个输入法重新复制即可',
+        '星铁记录是「五星 + 垫抽」的近似序列，需要每抽明细时用 <span class="cmd">*导入记录</span> 导入完整文件',
+      ]
+    },
+  ]
+}

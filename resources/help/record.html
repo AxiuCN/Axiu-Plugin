@@ -1,0 +1,26 @@
+{{extend defaultLayout}}
+
+{{block 'css'}}
+<link rel="stylesheet" type="text/css" href="{{_res_path}}/help/index.css"/>
+<link rel="stylesheet" type="text/css" href="{{_res_path}}/help/record.css"/>
+{{/block}}
+
+{{block 'main'}}
+<div class="head-box">
+  <div class="title">{{title}}</div>
+  <div class="label">{{subTitle}}</div>
+</div>
+
+{{each blocks sec}}
+<div class="cont-box">
+  <div class="record-title">{{if sec.tag}}<span class="record-tag">{{sec.tag}}</span>{{/if}}{{sec.title}}</div>
+  <div class="record-body">
+    {{each sec.lines line}}
+    <div class="record-line">{{@line}}</div>
+    {{/each}}
+  </div>
+</div>
+{{/each}}
+
+<div class="help-copyright">{{@sys.copyright}}</div>
+{{/block}}
