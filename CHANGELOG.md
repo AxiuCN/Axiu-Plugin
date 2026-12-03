@@ -1,12 +1,18 @@
 # Changelog
 
+## 2.10.1
+
+- **云原神签到判定改用「每日登录奖励」弹窗**：云原神没有独立签到接口——每日 15 分钟是登录即发，`wallet/get` 既是读取也是触发。真正能证明发放的是弹窗通知 `{"num":15,"over_num":0,"msg":"每日登录奖励"}`（与 MihoyoBBSTools / MiyoQian / MHYY 三份独立实现一致，其中 MHYY 就是按这条判的）。现在改为读 `gamer/api/listNotifications`：`over_num>0` 仍算成功并点明超出 600 分钟上限的部分未到账，列表为空判「今天已领」，通知接口异常才退回钱包的 `send_freetime`。
+- **验证码链路接线**：游戏签到与社区版块签到命中 `1034` / `10035` 时，走 `model/signin/captcha.js` → `loveMys.geetest()`（test_nine / 2captcha / 手动），拿到 challenge 后带 `x-rpc-challenge` 重试，次数取 `signin.captchaRetries`。签到是直接 fetch、不走 `MysApi`，所以不触发 `mys.req.err`，过码是单独适配的；定时任务无 `e` 时手动打码不可用，自动通道不受影响；帖子任务（点赞 / 分享）不重试。
+- 测试：`signin-cloud` 11 → 21 条（弹窗解析与判定、超出上限、通知请求头），`signin-bbs` 22 → 31 条（1034 重试带 challenge、解不出仍判 captcha、`solveChallenge` 的重试与异常），`signin-luna` 19 → 21 条（challenge 透传）；全量 **41 套全绿**。
+
 ## 2.10.0
 
 - **签到改为 JS 自实现，移除 Python / MihoyoBBSTools**：`apps/mysSignin.js`、`modules/mysSignin/*`、`model/mysSignin/*`、`components/signinLogger.js`、`defSet/MihoyoBBSTools_config.yaml` 与 `tool/MihoyoBBSTools/`（子模块 + 桥接脚本）全部移除；`.gitmodules` 摘掉该子模块条目，目录里只留一份退役说明。
 - **判定门换成「用户有对应 CK 才签」**：不再有注册步骤与 `{qq}_n.yaml`，直接读框架用户库的 CK 与 `uids`，没有 CK 的跳过（不计失败）。命令收缩为 `#签到` / `#签到状态` / `#全部签到`，删掉 6 条围绕 profile 的注册类命令与 `#初始化签到环境`。
 - **失败判定改看 retcode**：`0` 成功、`-5003` 已签、`10001`/`-100` 用 stoken 换票重试一次、`1034`/`10035` 记验证码失败；不再依赖「本次签到失败」这类文本标记。
 - **社区签到默认开启、帖子任务默认关闭**：版块签到（`bbs.gids` 默认 `5,2`）默认执行；看帖 / 点赞 / 取消点赞 / 分享四个任务默认关，可在锅巴里单独打开。
-- **云原神链路（新增）**：`stoken → exchange → webVerifyForGame → combo/granter/login/webLogin → si 组装 → wallet/wallet/get`，不需要手工抓包填 token；`-100 TOKEN_INVALID` 时自动重换一次。签到判定用**每日登录奖励弹窗**（`listNotifications` 里的 `{"num":15,"over_num":0,"msg":"每日登录奖励"}`，与 MihoyoBBSTools / MiyoQian / MHYY 三份实现一致）——云原神没有独立签到接口，每日 15 分钟是登录即发，`over_num>0` 表示超出 600 分钟上限未到账。默认关闭（`signin.cloud.genshin`）；云绝区零与国际服未做（`nap_cn` 的 combo app_id / SDK 域未取证）。
+- **云原神链路（新增）**：`stoken → exchange → webVerifyForGame → combo/granter/login/webLogin → si 组装 → wallet/wallet/get`，不需要手工抓包填 token；`-100 TOKEN_INVALID` 时自动重换一次。默认关闭（`signin.cloud.genshin`）；云绝区零与国际服未做（`nap_cn` 的 combo app_id / SDK 域未取证）。
 - **退役子模块清理**：新增 `model/LegacyCleanup.js`（临时机制，2026-12-31 到期），启动时清理 `tool/MihoyoBBSTools/MihoyoBBSTools` 工作目录、`.git/config` 残留段与 `.git/modules` 对象；`git pull` 不会自动删子模块工作目录。
 - **配置**：`signin:` 段键名整批更换（`games` / `bbs` / `cloud` / `reportGroups` / `captchaRetries`），老配置文件缺键时由 `mergeSigninConfig()` 补默认值；锅巴面板与 `config/config.yaml.example` 同步。
 - 测试：新增 `signin-luna` / `signin-bbs` / `signin-cloud` / `signin-report` 四个套件，删除 `signin-runner-marks` / `signin-refresh-report`，改写 `review-a/b/c/d`、`mys-cookie`、`forward-msg`、`guoba-write`、`artis-rank` 里的旧签到断言；全量 **41 套全绿**。

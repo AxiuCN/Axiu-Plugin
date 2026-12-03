@@ -91,4 +91,20 @@ console.log('=== 各种 retcode ===')
   check('其它错误 → failed 且带 retcode', failed.status === 'failed' && failed.message.includes('-1'), JSON.stringify(failed))
 }
 
+console.log('=== 过码重试：带 x-rpc-challenge ===')
+{
+  calls.length = 0
+  let infoHits = 0
+  routes = {
+    'luna/info': (url, options) => {
+      infoHits++
+      if (!options?.headers?.['x-rpc-challenge']) return { retcode: 1034, message: '验证码' }
+      return { retcode: 0, data: { is_sign: true, total_sign_day: 1 } }
+    }
+  }
+  const r = await signOne({ ...base, challenge: 'CH-2' })
+  check('带 challenge 后不再 1034', r.status === 'already' && infoHits === 1, JSON.stringify({ r, infoHits }))
+  check('请求头带 x-rpc-challenge', String(calls[0]?.options?.headers?.['x-rpc-challenge']) === 'CH-2')
+}
+
 finish()

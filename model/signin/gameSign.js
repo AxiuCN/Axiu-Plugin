@@ -13,9 +13,9 @@ import { GAME_INFO, TAKUMI_API, USER_AGENT, APP_VERSION, dsWeb, requestJson } fr
  * @param {'gs'|'sr'|'zzz'} game
  * @returns {object}
  */
-export function buildHeaders (ck, game) {
+export function buildHeaders (ck, game, challenge = '') {
   const info = GAME_INFO[game] || GAME_INFO.gs
-  return {
+  const headers = {
     Accept: 'application/json, text/plain, */*',
     DS: dsWeb(),
     Cookie: ck,
@@ -28,6 +28,9 @@ export function buildHeaders (ck, game) {
     'X-Requested-With': 'com.mihoyo.hyperion',
     'User-Agent': USER_AGENT
   }
+  // 过码后重试时带上（与 loveMys.getvali 的重放口径一致）
+  if (challenge) headers['x-rpc-challenge'] = challenge
+  return headers
 }
 
 /**
@@ -35,10 +38,10 @@ export function buildHeaders (ck, game) {
  * @param {{uid: string, game: string, region: string, ck: string}} p
  * @returns {Promise<object>} luna/info 的响应
  */
-export async function getInfo ({ uid, game, region, ck }) {
+export async function getInfo ({ uid, game, region, ck, challenge = '' }) {
   const info = GAME_INFO[game] || GAME_INFO.gs
   const url = `${TAKUMI_API}/event/luna/info?act_id=${info.actId}&region=${encodeURIComponent(region)}&uid=${encodeURIComponent(uid)}&lang=zh-cn`
-  const res = await requestJson(url, { headers: buildHeaders(ck, game) })
+  const res = await requestJson(url, { headers: buildHeaders(ck, game, challenge) })
   return res.json || { retcode: -1, message: res.text || '接口无响应' }
 }
 
@@ -59,12 +62,12 @@ export async function getHome ({ game, ck }) {
  * @param {{uid: string, game: string, region: string, ck: string}} p
  * @returns {Promise<object>} luna/sign 的响应
  */
-export async function sign ({ uid, game, region, ck }) {
+export async function sign ({ uid, game, region, ck, challenge = '' }) {
   const info = GAME_INFO[game] || GAME_INFO.gs
   const body = JSON.stringify({ act_id: info.actId, region, uid, lang: 'zh-cn' })
   const res = await requestJson(`${TAKUMI_API}/event/luna/sign`, {
     method: 'POST',
-    headers: { ...buildHeaders(ck, game), 'Content-Type': 'application/json' },
+    headers: { ...buildHeaders(ck, game, challenge), 'Content-Type': 'application/json' },
     body
   })
   return res.json || { retcode: -1, message: res.text || '接口无响应' }
@@ -75,8 +78,8 @@ export async function sign ({ uid, game, region, ck }) {
  * @param {{uid: string, game: 'gs'|'sr'|'zzz', region: string, ck: string}} p
  * @returns {Promise<{status: 'signed'|'already'|'captcha'|'ckExpired'|'failed', message: string, day?: number, reward?: object}>}
  */
-export async function signOne ({ uid, game, region, ck }) {
-  const info = await getInfo({ uid, game, region, ck })
+export async function signOne ({ uid, game, region, ck, challenge = '' }) {
+  const info = await getInfo({ uid, game, region, ck, challenge })
   const code = Number(info?.retcode)
 
   if (code === 1034 || code === 10035) return { status: 'captcha', message: info?.message || '触发验证码' }
@@ -87,7 +90,7 @@ export async function signOne ({ uid, game, region, ck }) {
   if (info?.data?.is_sign) return { status: 'already', message: '今天已经签过了', day }
 
   const rewards = await getHome({ game, ck })
-  const res = await sign({ uid, game, region, ck })
+  const res = await sign({ uid, game, region, ck, challenge })
   const signCode = Number(res?.retcode)
 
   if (signCode === 0) {

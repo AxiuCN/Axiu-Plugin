@@ -95,4 +95,52 @@ console.log('=== 帖子任务：开了才拉帖子列表 ===')
   check('状态 signed 且明细含帖子任务', r.status === 'signed' && r.detail.some(d => d.includes('帖子任务')), r.detail.join(' | '))
 }
 
+console.log('=== 验证码：解一次后带 x-rpc-challenge 重试 ===')
+{
+  calls.length = 0
+  let signHits = 0
+  routes = {
+    getUserMissionsState: okMission,
+    signIn: (url, options) => {
+      signHits++
+      // 第一次 1034，第二次（带 challenge）成功
+      if (!options?.headers?.['x-rpc-challenge']) return { retcode: 1034, message: '验证码' }
+      return { retcode: 0, message: '签到成功' }
+    }
+  }
+  const r = await runBbs({ ck: 'ck', options: { gids: ['5'] }, solveCaptcha: async () => 'CH-1' })
+  check('触发 1034 后被重试', signHits === 2, String(signHits))
+  check('重试带 x-rpc-challenge', calls.some(c => String(c.options?.headers?.['x-rpc-challenge']) === 'CH-1'), '')
+  check('重试后判成功', r.status === 'signed', JSON.stringify(r))
+}
+
+console.log('=== 验证码：解不出来仍判 captcha ===')
+{
+  routes = { getUserMissionsState: okMission, signIn: { retcode: 1034, message: '验证码' } }
+  check('没有 solver 时标记 captcha', (await runBbs({ ck: 'ck', options: { gids: ['5'] } })).status === 'captcha')
+  check('solver 返回空也算 captcha', (await runBbs({ ck: 'ck', options: { gids: ['5'] }, solveCaptcha: async () => '' })).status === 'captcha')
+}
+
+console.log('=== 过码适配层（solveChallenge） ===')
+{
+  const { solveChallenge } = await importMod('model/signin/captcha.js')
+  let attempts = 0
+  const ok = await solveChallenge({ ck: 'ck', retries: 2 }, {
+    geetest: async () => { attempts++; return { data: { challenge: 'CH-OK' } } }
+  })
+  check('拿到 challenge 即返回', ok === 'CH-OK' && attempts === 1, `${ok}/${attempts}`)
+
+  let tries = 0
+  const bad = await solveChallenge({ ck: 'ck', retries: 3 }, {
+    geetest: async () => { tries++; return { data: null } }
+  })
+  check('失败时按 retries 重试', bad === '' && tries === 3, `${tries}`)
+  check('没有 ck 直接返回空', (await solveChallenge({ ck: '' })) === '')
+
+  const threw = await solveChallenge({ ck: 'ck', retries: 2 }, {
+    geetest: async () => { throw new Error('boom') }
+  })
+  check('过码抛错不冒泡', threw === '')
+}
+
 finish()

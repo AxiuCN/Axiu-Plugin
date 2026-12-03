@@ -11,6 +11,7 @@ import { signOne } from '../../model/signin/gameSign.js'
 import { runBbs } from '../../model/signin/bbsSign.js'
 import { signCloudGenshin } from '../../model/signin/cloudGenshin.js'
 import { refreshCkByLtuid } from '../../model/mys/ckRefresh.js'
+import { solveChallenge } from '../../model/signin/captcha.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
 const GAMES = ['gs', 'sr', 'zzz']
@@ -59,6 +60,18 @@ export async function signUser ({ qq, user = null, config = {} }) {
         }
       }
 
+      // 触发验证码：解一次后带 x-rpc-challenge 重试
+      if (ret.status === 'captcha') {
+        const challenge = await solveChallenge({
+          ck: mys.ck,
+          game,
+          uid,
+          retcode: 1034,
+          retries: Number(config.captchaRetries ?? 3)
+        })
+        if (challenge) ret = await signOne({ uid, game, region, ck: mys.ck, challenge })
+      }
+
       if (ret.status === 'signed') bucket.signed++
       else if (ret.status === 'already') bucket.already++
       else if (ret.status === 'captcha') bucket.failed.push({ uid, message: '触发验证码，未完成' })
@@ -73,8 +86,10 @@ export async function signUser ({ qq, user = null, config = {} }) {
   if (bbsConfig.enable !== false) {
     const ck = owner.getMysUser('gs')?.ck || owner.getMysUser('sr')?.ck || owner.getMysUser('zzz')?.ck
     if (ck) {
+      const retries = Number(config.captchaRetries ?? 3)
       result.bbs = await runBbs({
         ck,
+        solveCaptcha: (c) => solveChallenge({ ck: c, game: 'gs', uid: '', retcode: 1034, retries }),
         options: {
           gids: String(bbsConfig.gids || '5,2').split(/[,，\s]+/).filter(Boolean),
           read: bbsConfig.read === true,

@@ -110,11 +110,13 @@ export async function getTaskState (ck) {
  * @param {{ck: string, gid: string}} p
  * @returns {Promise<{status: 'signed'|'already'|'captcha'|'ckExpired'|'failed', message: string}>}
  */
-export async function signForum ({ ck, gid }) {
+export async function signForum ({ ck, gid, challenge = '' }) {
   const body = JSON.stringify({ gids: gid })
+  const headers = { ...appHeaders(ck), DS: dsPost(body) }
+  if (challenge) headers['x-rpc-challenge'] = challenge
   const res = await requestJson(`${BBS_API}/apihub/app/api/signIn`, {
     method: 'POST',
-    headers: { ...appHeaders(ck), DS: dsPost(body) },
+    headers,
     body
   })
   const json = res.json || {}
@@ -187,7 +189,7 @@ export async function sharePost ({ ck, postId }) {
  *   readNum?: number, likeNum?: number}}} p
  * @returns {Promise<{status: 'signed'|'already'|'partial'|'failed'|'ckExpired'|'captcha', message: string, detail: string[]}>}
  */
-export async function runBbs ({ ck, options = {} }) {
+export async function runBbs ({ ck, options = {}, solveCaptcha = null }) {
   const {
     gids = ['5', '2'],
     read = false,
@@ -210,7 +212,14 @@ export async function runBbs ({ ck, options = {} }) {
   for (const gid of gids) {
     const forum = BBS_FORUMS[gid]
     if (!forum) continue
-    const ret = await signForum({ ck, gid: forum.id })
+    let ret = await signForum({ ck, gid: forum.id })
+
+    // 触发验证码：解一次后带 x-rpc-challenge 重试（与 loveMys.getvali 的重放口径一致）
+    if (ret.status === 'captcha' && solveCaptcha) {
+      const challenge = await solveCaptcha(ck)
+      if (challenge) ret = await signForum({ ck, gid: forum.id, challenge })
+    }
+
     if (ret.status === 'signed') { signed++; detail.push(`${forum.name}：${ret.message}`) }
     else if (ret.status === 'already') { already++; detail.push(`${forum.name}：今天已签`) }
     else if (ret.status === 'ckExpired') return { status: 'ckExpired', message: ret.message, detail }
