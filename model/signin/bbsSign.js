@@ -323,7 +323,7 @@ export async function runBbs ({ ck, stoken = null, options = {}, solve = null, d
         // 同 signing()：-100 视为凭据失效（这里不删用户 stoken，只报出来）
         return { status: 'ckExpired', phase: 'sign', message: forum.name + '：' + ret.message, detail }
       } else if (ret.status === 'captcha') {
-        return { status: 'captcha', message: ret.message, detail }
+        return { status: 'captcha', message: forum.name + '：' + ret.message, detail }
       } else {
         failed++
         detail.push(forum.name + '：' + ret.message)

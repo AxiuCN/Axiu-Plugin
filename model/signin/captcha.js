@@ -15,21 +15,20 @@ const loveMys = new LoveMys()
 
 /**
  * 解一次极验
- * @param {{gt: string, challenge: string, ck: string, uid?: string, game?: 'gs'|'sr'|'zzz',
- *   retries?: number}} p
+ *
+ * **一个挑战只解一次**：重复提交同一个 gt/challenge 会被通道拒，重试的意义在于换新挑战，
+ * 所以重试放在调用方（luna 每轮拿响应里新的 gt/challenge、社区每轮重新 createVerification）。
+ *
+ * @param {{gt: string, challenge: string, ck: string, uid?: string, game?: 'gs'|'sr'|'zzz'}} p
  * @returns {Promise<string>} validate；失败返回空串
  */
-export async function solveGeetest ({ gt, challenge, ck, uid = '', game = 'gs', retries = 3 }, deps = {}) {
+export async function solveGeetest ({ gt, challenge, ck, uid = '', game = 'gs' }, deps = {}) {
   if (!gt || !challenge || !ck) return ''
   const solver = deps.solve || ((data) => loveMys.solveGeetest(data.gt, data.challenge, { uid, cookie: ck, game }))
-  const rounds = Math.max(1, Number(retries) || 1)
-  for (let i = 0; i < rounds; i++) {
-    try {
-      const validate = await solver({ gt, challenge })
-      if (validate) return validate
-    } catch (err) {
-      logger?.warn('[Axiu-Plugin][签到] 过码异常（第 ' + (i + 1) + '/' + rounds + ' 次）: ' + err.message)
-    }
+  try {
+    return (await solver({ gt, challenge })) || ''
+  } catch (err) {
+    logger?.warn('[Axiu-Plugin][签到] 过码异常: ' + err.message)
+    return ''
   }
-  return ''
 }

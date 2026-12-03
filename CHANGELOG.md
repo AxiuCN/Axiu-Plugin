@@ -10,7 +10,7 @@
 - **社区 -100 区分两种含义**：任务列表 -100 是 cookie_token 过期 → 换票重试一次；版块签到 -100 是 stoken 失效 → 报「登录失效」并中断，不删用户凭据。
 - **CK 刷新只换 cookie_token**：refreshCkByLtuid() 改成解析现有 cookie → 替换 cookie_token(_v2) → 旧名与 v2 同值 → 拼回（同 update_cookie_token），login_ticket / ltoken 等字段原样保留；此前的整体覆盖会丢字段，所以当时只能不落库。
 - **节流新增 signin.pace（默认开）**：每个 UID / 游戏 / 版块之间等 2–8 秒，过码重放前等 6–15 秒，帖子任务每个动作之间等 2–8 秒，对齐 wait() 与 time.sleep(random.randint(2, 8))。
-- **过码适配收缩为「只解不建挑战」**：model/signin/captcha.js 只保留 gt + challenge → validate（loveMys 新增 solveGeetest，通道仍是 test_nine / 2captcha），挑战由 luna 响应或 bbs 域各自创建。
+- **过码适配收缩为「只解不建挑战」**：model/signin/captcha.js 只保留 gt + challenge → validate（loveMys 新增 solveGeetest，通道仍是 test_nine / 2captcha），挑战由 luna 响应或 bbs 域各自创建；**一个挑战只解一次**，重试放在换新挑战那一层（重复提交同一个 gt/challenge 会被通道判无效）。
 - **云原神签到判定用「每日登录奖励」弹窗**：云原神没有独立签到接口——每日 15 分钟是登录即发，wallet/get 既是读取也是触发。真正能证明发放的是弹窗通知（口径取自 MHYY 与我们自己的抓包；MihoyoBBSTools 走的是 send_freetime + 二次读，两者不同）。over_num > 0 仍算成功并点明超出 600 分钟上限的部分未到账；列表为空判「今天已领」；通知接口异常才退回钱包的 send_freetime。
 - **云原神换票补 set-cookie**：webVerifyForGame 下发的通行证 cookie 必须带到 webLogin，否则 -114 登录状态失效；requestJson 现在返回 setCookie，signCloudGenshin 用合并后的 cookie 换票。
 - **设备号统一为 UUID v3 且按账号固定**：社区 / 游戏 / 云原神都用 uuid3(NAMESPACE_URL, 'axiu-<模块>-<ltuid>')，与 MihoyoBBSTools get_device_id() 同算法；此前社区用 md5、云原神每个请求随机 uuid4。

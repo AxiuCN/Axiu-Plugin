@@ -184,10 +184,11 @@ export default class LoveMys {
     let retry = 0
     try {
       if (type == 0) {
-        for (let i = 0; i < 3; i++) {
-          solveRes = await vali.getData('test_nine', data)
-          if (solveRes?.data?.validate) return String(solveRes.data.validate)
-        }
+        // 一个 gt/challenge 只解一次：重复提交同一个挑战会被通道判为无效（MihoyoBBSTools 的 captcha 回调同样是一次）
+        solveRes = await vali.getData('test_nine', data)
+        const validate = solveRes?.data?.validate
+        if (validate) return String(validate)
+        logger?.warn('[loveMys] 过码求解未拿到 validate: ' + (solveRes?.retcode ?? '?') + ' ' + (solveRes?.message || ''))
         return ''
       }
       if (type == 1) {
