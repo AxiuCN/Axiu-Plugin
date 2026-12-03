@@ -143,4 +143,19 @@ console.log('=== 过码适配层（solveChallenge） ===')
   check('过码抛错不冒泡', threw === '')
 }
 
+console.log('=== 请求头口径（对齐 MihoyoBBSTools） ===')
+{
+  calls.length = 0
+  routes = { getUserMissionsState: okMission, signIn: { retcode: 0, message: 'ok' } }
+  await runBbs({ ck: 'ltuid=123456;account_id=123456;cookie_token=t', options: { gids: ['5'] } })
+  const missions = calls.find(c => c.url.includes('getUserMissionsState'))
+  const signIn = calls.find(c => c.url.includes('signIn'))
+  check('任务列表不带 DS（带了会被判登录失效）', !missions?.options?.headers?.DS, JSON.stringify(missions?.options?.headers || {}))
+  check('任务列表带 Cookie', String(missions?.options?.headers?.Cookie).includes('ltuid=123456'))
+  check('签到头带 verify_key', signIn?.options?.headers?.['x-rpc-verify_key'] === 'bll8iq97cem8', '')
+  check('签到头带设备号', /^[0-9a-f]{32}$/.test(String(signIn?.options?.headers?.['x-rpc-device_id'] || '')), String(signIn?.options?.headers?.['x-rpc-device_id']))
+  check('签到头 client_type=2', signIn?.options?.headers?.['x-rpc-client_type'] === '2')
+  check('签到头带 DS', !!signIn?.options?.headers?.DS)
+}
+
 finish()

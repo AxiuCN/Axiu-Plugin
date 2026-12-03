@@ -16,7 +16,13 @@ globalThis.fetch = async (url, options = {}) => {
   const hit = Object.keys(routes).find(key => u.includes(key))
   const body = hit ? routes[hit] : { retcode: -404, message: 'no stub' }
   const payload = typeof body === 'function' ? body(u, options) : body
-  return { ok: true, status: 200, text: async () => JSON.stringify(payload) }
+  const setCookie = payload?.__setCookie || []
+  return {
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify(payload),
+    headers: { getSetCookie: () => setCookie }
+  }
 }
 
 const { buildComboToken, signCloudGenshin, parseDailyReward } = await importMod('model/signin/cloudGenshin.js')
@@ -129,6 +135,20 @@ console.log('=== 弹窗为空且钱包无发放量 → none ===')
     'listNotifications': { retcode: 0, data: { list: [] } }
   }
   check('无发放凭据 → none', (await signCloudGenshin({ ck: 'ck' })).status === 'none')
+}
+
+console.log('=== 通行证 set-cookie 要带进 webLogin（否则 -114） ===')
+{
+  calls.length = 0
+  routes = {
+    'webVerifyForGame': { retcode: 0, data: {}, __setCookie: ['ltoken_v2=NEW_TOKEN; Path=/; Domain=.mihoyo.com'] },
+    'webLogin': { retcode: 0, data: { open_id: '1', combo_token: 'v2_abc' } },
+    'wallet/get': { retcode: 0, data: { free_time: { free_time: 60, send_freetime: 60 }, play_card: { short_msg: '' }, coin: { coin_num: 0 } } },
+    'listNotifications': { retcode: 0, data: { list: [] } }
+  }
+  await signCloudGenshin({ ck: 'ltuid=1;cookie_token=t' })
+  const login = calls.find(c => c.url.includes('webLogin'))
+  check('webLogin 带上 verify 下发的 cookie', String(login?.options?.headers?.cookie).includes('ltoken_v2=NEW_TOKEN'), String(login?.options?.headers?.cookie))
 }
 
 finish()

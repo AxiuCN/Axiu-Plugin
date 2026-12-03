@@ -85,7 +85,10 @@ export async function verifyForGame ({ ck }) {
     }
   })
   const retcode = Number(res.json?.retcode ?? -1)
-  return { ok: retcode === 0, retcode, cookie: ck }
+  // 服务端会下发新 cookie（通行证会话），后面的 webLogin 必须带上，否则 -114 登录状态失效
+  const extra = (res.setCookie || []).map(item => String(item).split(';')[0]).filter(Boolean)
+  const cookie = [ck, ...extra].filter(Boolean).join('; ')
+  return { ok: retcode === 0, retcode, cookie }
 }
 
 /**
@@ -216,8 +219,8 @@ const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
  * @returns {Promise<{status: 'signed'|'none'|'failed'|'ckExpired', message: string, freeMinutes?: number, playCard?: string, coin?: number}>}
  */
 export async function signCloudGenshin ({ ck }) {
-  await verifyForGame({ ck })
-  const login = await webLogin({ ck })
+  const verified = await verifyForGame({ ck })
+  const login = await webLogin({ ck: verified.cookie || ck })
   if (!login.ok) {
     const expired = login.retcode === -100 || login.retcode === -1001
     return {

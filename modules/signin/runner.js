@@ -90,6 +90,7 @@ export async function signUser ({ qq, user = null, config = {} }) {
       result.bbs = await runBbs({
         ck,
         solveCaptcha: (c) => solveChallenge({ ck: c, game: 'gs', uid: '', retcode: 1034, retries }),
+        deviceId: owner.getMysUser('gs')?.device || '',
         options: {
           gids: String(bbsConfig.gids || '5,2').split(/[,，\s]+/).filter(Boolean),
           read: bbsConfig.read === true,

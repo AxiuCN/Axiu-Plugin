@@ -5,7 +5,7 @@
  * 任务是否已完成先查 `getUserMissionsState`，避免重复请求触发风控。
  * 接口与盐值口径对齐 MihoyoBBSTools `mihoyobbs.py`（DS v1 用于任务列表，DS2 用于签到与点赞）。
  */
-import { BBS_API, USER_AGENT, APP_VERSION, dsWeb, dsApp, dsPost, requestJson } from './client.js'
+import { BBS_API, USER_AGENT, APP_VERSION, dsApp, dsPost, md5, requestJson } from './client.js'
 
 /** 版块表：id=签到接口的 gids，forumId=帖子列表的 forum_id */
 export const BBS_FORUMS = {
@@ -26,12 +26,26 @@ const MISSIONS = {
   61: { key: 'share', done: 'is_get_award' }
 }
 
+/** 按 cookie 里的 ltuid 派生稳定的设备号（同一账号每次相同，避免每次请求都换设备） */
+function deviceIdFromCookie (ck) {
+  const ltuid = /(?:^|[;&]\s*)(?:ltuid|account_id)=([^;&\s]+)/i.exec(String(ck || ''))?.[1] || ''
+  return md5(`axiu-signin-${ltuid}`)
+}
+
+/** 社区 App 的 verify_key（与 App 的 app_id 同值） */
+const VERIFY_KEY = 'bll8iq97cem8'
+
 /**
- * 社区 App 头
+ * 社区 App 头（签到 / 点赞 / 帖子列表 / 分享都用这一套）
+ *
+ * 对齐 MihoyoBBSTools `mihoyobbs.py` 的 `self.headers`：DS 用 App 盐、client_type=2、
+ * 必须带 x-rpc-device_id 与 x-rpc-verify_key——缺设备号的请求会被判「登录失效」。
+ *
  * @param {string} ck
+ * @param {string} [deviceId]
  * @returns {object}
  */
-function appHeaders (ck) {
+function appHeaders (ck, deviceId = '') {
   return {
     DS: dsApp(),
     Cookie: ck,
@@ -39,6 +53,11 @@ function appHeaders (ck) {
     'x-rpc-app_version': APP_VERSION,
     'x-rpc-sys_version': '12',
     'x-rpc-channel': 'miyousheluodi',
+    'x-rpc-device_id': deviceId || deviceIdFromCookie(ck),
+    'x-rpc-device_name': 'Xiaomi MI 6',
+    'x-rpc-device_model': 'Mi 6',
+    'x-rpc-h265_supported': '1',
+    'x-rpc-verify_key': VERIFY_KEY,
     'x-rpc-csm_source': 'discussion',
     'Content-Type': 'application/json; charset=UTF-8',
     Referer: 'https://app.mihoyo.com',
@@ -51,17 +70,19 @@ function appHeaders (ck) {
  * @param {string} ck
  * @returns {object}
  */
-function webHeaders (ck) {
+function webHeaders (ck, deviceId = '') {
+  // 任务列表走网页头：**不能带 DS / client_type**（MihoyoBBSTools 的 task_header 就没有），
+  // 多带反而被拒成「登录失效」
   return {
     Accept: 'application/json, text/plain, */*',
-    DS: dsWeb(),
     Cookie: ck,
     Origin: 'https://webstatic.mihoyo.com',
     Referer: 'https://webstatic.mihoyo.com',
-    'x-rpc-app_version': APP_VERSION,
-    'x-rpc-client_type': '5',
+    'Accept-Encoding': 'gzip, deflate',
+    'Accept-Language': 'zh-CN,en-US;q=0.8',
     'X-Requested-With': 'com.mihoyo.hyperion',
-    'User-Agent': USER_AGENT
+    'User-Agent': USER_AGENT,
+    ...(deviceId ? { 'x-rpc-device_id': deviceId } : {})
   }
 }
 
@@ -70,9 +91,9 @@ function webHeaders (ck) {
  * @param {string} ck
  * @returns {Promise<{ok: boolean, retcode: number, canGet: number, already: number, total: number, done: object, need: object}>}
  */
-export async function getTaskState (ck) {
+export async function getTaskState (ck, deviceId = '') {
   const url = `${BBS_API}/apihub/wapi/getUserMissionsState?point_sn=myb`
-  const res = await requestJson(url, { headers: webHeaders(ck) })
+  const res = await requestJson(url, { headers: webHeaders(ck, deviceId) })
   const json = res.json || {}
   const retcode = Number(json.retcode ?? -1)
   const data = json.data || {}
@@ -110,9 +131,9 @@ export async function getTaskState (ck) {
  * @param {{ck: string, gid: string}} p
  * @returns {Promise<{status: 'signed'|'already'|'captcha'|'ckExpired'|'failed', message: string}>}
  */
-export async function signForum ({ ck, gid, challenge = '' }) {
+export async function signForum ({ ck, gid, challenge = '', deviceId = '' }) {
   const body = JSON.stringify({ gids: gid })
-  const headers = { ...appHeaders(ck), DS: dsPost(body) }
+  const headers = { ...appHeaders(ck, deviceId), DS: dsPost(body) }
   if (challenge) headers['x-rpc-challenge'] = challenge
   const res = await requestJson(`${BBS_API}/apihub/app/api/signIn`, {
     method: 'POST',
@@ -189,7 +210,7 @@ export async function sharePost ({ ck, postId }) {
  *   readNum?: number, likeNum?: number}}} p
  * @returns {Promise<{status: 'signed'|'already'|'partial'|'failed'|'ckExpired'|'captcha', message: string, detail: string[]}>}
  */
-export async function runBbs ({ ck, options = {}, solveCaptcha = null }) {
+export async function runBbs ({ ck, options = {}, solveCaptcha = null, deviceId = '' }) {
   const {
     gids = ['5', '2'],
     read = false,
@@ -200,7 +221,7 @@ export async function runBbs ({ ck, options = {}, solveCaptcha = null }) {
     likeNum = 5
   } = options
 
-  const state = await getTaskState(ck)
+  const state = await getTaskState(ck, deviceId)
   if (!state.ok && state.retcode === -100) return { status: 'ckExpired', message: 'CK 失效', detail: [] }
   if (!state.ok) return { status: 'failed', message: `任务状态查询失败(${state.retcode})`, detail: [] }
 
@@ -212,12 +233,12 @@ export async function runBbs ({ ck, options = {}, solveCaptcha = null }) {
   for (const gid of gids) {
     const forum = BBS_FORUMS[gid]
     if (!forum) continue
-    let ret = await signForum({ ck, gid: forum.id })
+    let ret = await signForum({ ck, gid: forum.id, deviceId })
 
     // 触发验证码：解一次后带 x-rpc-challenge 重试（与 loveMys.getvali 的重放口径一致）
     if (ret.status === 'captcha' && solveCaptcha) {
       const challenge = await solveCaptcha(ck)
-      if (challenge) ret = await signForum({ ck, gid: forum.id, challenge })
+      if (challenge) ret = await signForum({ ck, gid: forum.id, challenge, deviceId })
     }
 
     if (ret.status === 'signed') { signed++; detail.push(`${forum.name}：${ret.message}`) }

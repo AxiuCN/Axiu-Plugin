@@ -75,7 +75,7 @@ export const dsPost = (body = '') => dsV2(SALT_X6, '', body)
  * GET/POST JSON，超时后放弃
  * @param {string} url
  * @param {{method?: string, headers?: object, body?: string, timeout?: number}} [options]
- * @returns {Promise<{ok: boolean, status: number, json: object|null, text: string}>}
+ * @returns {Promise<{ok: boolean, status: number, json: object|null, text: string, setCookie: string[]}>}
  */
 export async function requestJson (url, options = {}) {
   const { method = 'GET', headers = {}, body, timeout = 15000 } = options
@@ -91,9 +91,11 @@ export async function requestJson (url, options = {}) {
     try {
       json = JSON.parse(text)
     } catch { /* 非 JSON 响应：交给调用方按失败处理 */ }
-    return { ok: res.ok, status: res.status, json, text }
+    // 通行证会话靠 set-cookie 续期，云游戏换票必须把它带到下一步
+    const setCookie = typeof res.headers?.getSetCookie === 'function' ? res.headers.getSetCookie() : []
+    return { ok: res.ok, status: res.status, json, text, setCookie }
   } catch (err) {
-    return { ok: false, status: 0, json: null, text: `${err.name}: ${err.message}` }
+    return { ok: false, status: 0, json: null, text: `${err.name}: ${err.message}`, setCookie: [] }
   }
 }
 
