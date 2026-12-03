@@ -130,9 +130,13 @@ export async function requestJson (url, options = {}) {
   }
 }
 
-/** 三个游戏：签到 act_id、x-rpc-signgame、中文名 */
+/** 三个游戏：签到 act_id、x-rpc-signgame、中文名、luna 基址
+ *
+ *  绝区零的 luna 在 act-nap-api.mihoyo.com/event/luna/zzz，不在 takumi 域（MihoyoBBSTools
+ *  setting.py 的 zzz_game_*_url）；只有原神、绝区零带 x-rpc-signgame，星铁不带。
+ */
 export const GAME_INFO = {
-  gs: { actId: 'e202311201442471', signGame: 'hk4e', name: '原神', mark: '原神' },
-  sr: { actId: 'e202304121516551', signGame: 'hkrpg', name: '星铁', mark: '星铁' },
-  zzz: { actId: 'e202406242138391', signGame: 'zzz', name: '绝区零', mark: '绝区零' }
+  gs: { actId: 'e202311201442471', signGame: 'hk4e', name: '原神', mark: '原神', base: TAKUMI_API + '/event/luna' },
+  sr: { actId: 'e202304121516551', signGame: '', name: '星铁', mark: '星铁', base: TAKUMI_API + '/event/luna' },
+  zzz: { actId: 'e202406242138391', signGame: 'zzz', name: '绝区零', mark: '绝区零', base: 'https://act-nap-api.mihoyo.com/event/luna/zzz' }
 }

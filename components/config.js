@@ -44,7 +44,8 @@ const defaultConfig = {
     },
     cloud: { genshin: false },
     reportGroups: '',
-    captchaRetries: 3
+    captchaRetries: 3,
+    pace: true
   }
 }
 

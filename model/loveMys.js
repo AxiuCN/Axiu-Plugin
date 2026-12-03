@@ -162,6 +162,68 @@ export default class LoveMys {
   }
 
   /**
+   * 只解极验：gt + challenge -> validate
+   *
+   * 签到链路自己建挑战（luna 在 sign 响应里给、社区在 bbs 域 createVerification），
+   * 所以这里不做 createVerification / verifyVerification，只把求解通道（test_nine / 2captcha）
+   * 抽出来复用。返回值是 validate 字符串，失败返回空串。
+   *
+   * @param {string} gt
+   * @param {string} challenge
+   * @param {{uid?: string, cookie: string, game?: 'gs'|'sr'|'zzz'}} ctx
+   * @returns {Promise<string>}
+   */
+  async solveGeetest (gt, challenge, ctx = {}) {
+    const { uid = '', cookie, game = 'gs' } = ctx
+    if (!gt || !challenge || !cookie) return ''
+    const type = gsCfg.api.type
+    const GtestType = gsCfg.api.GtestType
+    const vali = new MysApi(uid, cookie, { game })
+    const data = { gt, challenge }
+    let solveRes
+    let retry = 0
+    try {
+      if (type == 0) {
+        for (let i = 0; i < 3; i++) {
+          solveRes = await vali.getData('test_nine', data)
+          if (solveRes?.data?.validate) return String(solveRes.data.validate)
+        }
+        return ''
+      }
+      if (type == 1) {
+        if ([2, 1].includes(GtestType)) solveRes = await vali.getData('recognize', data)
+        if (solveRes?.resultid) {
+          const request = solveRes
+          await common.sleep(5000)
+          solveRes = await vali.getData('results', request)
+          while (solveRes?.status == 2 && retry < 10) {
+            await common.sleep(5000)
+            solveRes = await vali.getData('results', request)
+            retry++
+          }
+        }
+      } else if (type == 2) {
+        if ([2, 1].includes(GtestType)) solveRes = await vali.getData('in', data)
+        if (solveRes?.request) {
+          const request = solveRes
+          await common.sleep(5000)
+          solveRes = await vali.getData('res', request)
+          while (solveRes?.request == 'CAPCHA_NOT_READY' && retry < 10) {
+            await common.sleep(5000)
+            solveRes = await vali.getData('res', request)
+            retry++
+          }
+        }
+      }
+      const payload = solveRes?.data?.validate ? solveRes.data : (solveRes?.request?.geetest_validate ? solveRes.request : null)
+      return payload?.validate || payload?.geetest_validate || ''
+    } catch (error) {
+      logger.error(error)
+      return ''
+    }
+  }
+
+  /**
    * @param {{gt, challenge}} data
    */
   async Manual_geetest (e, data) {

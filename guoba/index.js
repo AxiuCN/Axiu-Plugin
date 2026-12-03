@@ -70,6 +70,7 @@ const TEMPLATE_VARS = {
   'signin.cloud.genshin': 'signin_cloud_genshin',
   'signin.reportGroups': 'signin_reportGroups',
   'signin.captchaRetries': 'signin_captchaRetries',
+  'signin.pace': 'signin_pace',
   'srChallenge.enabled': 'srChallenge_enabled',
   'srChallengeRank.enabled': 'srChallengeRank_enabled',
   'srChallengeRank.rankNumber': 'srChallengeRank_rankNumber',
@@ -209,6 +210,7 @@ export function supportGuoba () {
           'signin.cloud.genshin': readField(cfg, 'signin.cloud.genshin') ?? false,
           'signin.reportGroups': signinReportGroups ? String(signinReportGroups).split(/[,，\s]+/).filter(Boolean) : [],
           'signin.captchaRetries': readField(cfg, 'signin.captchaRetries') ?? 3,
+          'signin.pace': readField(cfg, 'signin.pace') ?? true,
 
         }
       },

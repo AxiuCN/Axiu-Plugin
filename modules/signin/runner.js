@@ -1,21 +1,25 @@
 /**
  * 签到编排 —— 以「用户有没有对应游戏的 CK」为唯一判定门
  *
- * 不再有 profile / 注册步骤：有 CK 就签该游戏下的全部 UID，没有就跳过（不计失败）。
- * CK 失效时用 stoken 换票重试一次；仍失败只记失败，**不删 CK、不删 stoken**。
+ * 节奏与重试对齐 MihoyoBBSTools：
+ * - 每个 UID 之间、每个游戏之间留 2-8 秒（signin.pace，默认开）
+ * - luna/info 非 0、社区任务列表 -100 → 用 stoken 换一次 cookie_token 后重试一次
+ * - 社区版块签到 -100 是 stoken 失效：不清用户凭据，只报出来
+ * - CK 失效时只换 cookie_token 这一个字段（patchCookieToken），其余字段原样保留
  */
 import NoteUser from '../../model/mys/NoteUser.js'
-import { getServer } from '../../model/mys/passportUtils.js'
+import { getServer, getSrServer } from '../../model/mys/passportUtils.js'
 import { GAME_INFO } from '../../model/signin/client.js'
 import { signOne } from '../../model/signin/gameSign.js'
 import { runBbs } from '../../model/signin/bbsSign.js'
 import { signCloudGenshin } from '../../model/signin/cloudGenshin.js'
 import { refreshCkByLtuid, findStokenByLtuid } from '../../model/mys/ckRefresh.js'
-import { solveChallenge } from '../../model/signin/captcha.js'
+import { solveGeetest } from '../../model/signin/captcha.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
 const GAMES = ['gs', 'sr', 'zzz']
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+const randomInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1))
 
 /**
  * 该用户是否有任何游戏 CK
@@ -39,6 +43,13 @@ export async function signUser ({ qq, user = null, config = {} }) {
     return result
   }
 
+  const pace = config.pace !== false
+  const retries = Number(config.captchaRetries ?? 3)
+  /** 签到节奏：MihoyoBBSTools 在每个账号 / 版块 / 换票之间都等 2-8 秒 */
+  const pause = async (min = 2000, max = 8000) => {
+    if (pace) await sleep(randomInt(min, max))
+  }
+
   const gamesConfig = config.games || {}
   for (const game of GAMES) {
     if (gamesConfig[game] === false) continue
@@ -48,35 +59,34 @@ export async function signUser ({ qq, user = null, config = {} }) {
     const uids = mys.uids?.[game] || []
     const bucket = { total: uids.length, signed: 0, already: 0, failed: [], skipped: 0 }
     for (const uid of uids) {
-      const region = getServer(uid)
-      let ret = await signOne({ uid, game, region, ck: mys.ck })
+      await pause()
+      // 区服标识按游戏取：原神是 cn_gf01 这类，星铁与绝区零是 prod_*（zzz 的 luna 只认 prod_*）
+      const region = game === 'gs' ? getServer(uid) : getSrServer(uid)
+      /** 验证码求解：gt/challenge 由 luna/sign 响应给出，这里只解 */
+      const solve = ({ gt, challenge }) => solveGeetest({ gt, challenge, ck: mys.ck, uid, game, retries })
+      let ret = await signOne({ uid, game, region, ck: mys.ck, solve, retries, pace })
 
-      // CK 失效：用 stoken 换票重试一次（换不到就记失败）
+      // CK 失效：换 cookie_token 后重试一次（同 gamecheckin.py 的 update_cookie_token）
       if (ret.status === 'ckExpired') {
-        const fresh = await refreshCkByLtuid(mys.ltuid, { persist: false })
+        const fresh = await refreshCkByLtuid(mys.ltuid, { ck: mys.ck })
         if (fresh) {
           mys.ck = fresh
-          ret = await signOne({ uid, game, region, ck: fresh })
+          ret = await signOne({
+            uid,
+            game,
+            region,
+            ck: fresh,
+            solve: ({ gt, challenge }) => solveGeetest({ gt, challenge, ck: fresh, uid, game, retries }),
+            retries,
+            pace
+          })
         }
-      }
-
-      // 触发验证码：解一次后带 x-rpc-challenge 重试
-      if (ret.status === 'captcha') {
-        const challenge = await solveChallenge({
-          ck: mys.ck,
-          game,
-          uid,
-          retcode: 1034,
-          retries: Number(config.captchaRetries ?? 3)
-        })
-        if (challenge) ret = await signOne({ uid, game, region, ck: mys.ck, challenge })
       }
 
       if (ret.status === 'signed') bucket.signed++
       else if (ret.status === 'already') bucket.already++
       else if (ret.status === 'captcha') bucket.failed.push({ uid, message: '触发验证码，未完成' })
       else bucket.failed.push({ uid, message: ret.message || '签到失败' })
-      await sleep(300)
     }
     result.games[game] = bucket
   }
@@ -86,16 +96,17 @@ export async function signUser ({ qq, user = null, config = {} }) {
   if (bbsConfig.enable !== false) {
     const source = ['gs', 'sr', 'zzz'].map(g => owner.getMysUser(g)).find(m => m?.ck)
     if (source?.ck) {
-      const retries = Number(config.captchaRetries ?? 3)
-      // App 端点（版块签到 / 点赞）认 stoken，网页端点（任务列表 / 帖子）认账号 cookie
+      await pause()
+      // App 头认 stoken，网页头（任务列表）认账号 cookie
       const stoken = (await findStokenByLtuid(source.ltuid))?.stoken || null
       const runOnce = (ck) => runBbs({
         ck,
         stoken,
-        solveCaptcha: (c) => solveChallenge({ ck: c, game: 'gs', uid: '', retcode: 1034, retries }),
+        pace,
         deviceId: source.device || '',
+        solve: ({ gt, challenge }) => solveGeetest({ gt, challenge, ck, game: 'gs', retries }),
         options: {
-          gids: String(bbsConfig.gids || '5,2').split(/[,，\s]+/).filter(Boolean),
+          gids: String(bbsConfig.gids || '5,2').split(/[,，s]+/).filter(Boolean),
           read: bbsConfig.read === true,
           like: bbsConfig.like === true,
           cancelLike: bbsConfig.cancelLike === true,
@@ -106,9 +117,9 @@ export async function signUser ({ qq, user = null, config = {} }) {
       })
 
       result.bbs = await runOnce(source.ck)
-      // 两套凭据都被拒，才算 CK 真过期：换一份新 cookie 重试一次（不回写账号，避免冲刷原有字段）
-      if (result.bbs.status === 'ckExpired') {
-        const fresh = await refreshCkByLtuid(source.ltuid, { persist: false })
+      // 任务列表 -100 才是 cookie_token 过期：换票重试一次；版块签到 -100 属 stoken 失效，不重试
+      if (result.bbs.status === 'ckExpired' && result.bbs.phase === 'task') {
+        const fresh = await refreshCkByLtuid(source.ltuid, { ck: source.ck })
         if (fresh) {
           source.ck = fresh
           result.bbs = await runOnce(fresh)
@@ -123,9 +134,8 @@ export async function signUser ({ qq, user = null, config = {} }) {
     if (mys?.ck) {
       const stoken = (await findStokenByLtuid(mys.ltuid))?.stoken || null
       let ret = await signCloudGenshin({ ck: mys.ck, stoken })
-      // 通行证凭据失效：用 stoken 换票重试一次（与游戏签到同一口径）
       if (ret.status === 'ckExpired') {
-        const fresh = await refreshCkByLtuid(mys.ltuid, { persist: false })
+        const fresh = await refreshCkByLtuid(mys.ltuid, { ck: mys.ck })
         if (fresh) {
           mys.ck = fresh
           ret = await signCloudGenshin({ ck: fresh, stoken })
@@ -150,7 +160,7 @@ export async function signAllUsers ({ config = {}, delayMs = 1500, onUser = null
     const { default: UserDB } = await import('../../model/db/index.js')
     rows = await UserDB.findAll({ where: { type: 'qq' } })
   } catch (err) {
-    logger?.error(`${LOG_PREFIX}[签到] 读取用户表失败: ${err.message}`)
+    logger?.error('[Axiu-Plugin][签到] 读取用户表失败: ' + err.message)
     return list
   }
 

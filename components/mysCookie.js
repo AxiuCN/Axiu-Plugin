@@ -44,3 +44,30 @@ export function buildV2Cookie ({ stuid, mid = '', ltoken, cookieToken }) {
 export function buildStokenCookie ({ stuid, stoken, mid = '' }) {
   return [`stuid=${stuid}`, `stoken=${stoken}`, mid ? `mid=${mid}` : ''].filter(Boolean).join(';')
 }
+/**
+ * 在原 cookie 上替换 cookie_token（保留其它字段）
+ *
+ * 同 MihoyoBBSTools update_cookie_token()：解析现有 cookie -> 换掉 cookie_token(_v2)
+ * -> 旧名与 v2 同值（sync_cookie_aliases）-> 按原顺序拼回。login_ticket / ltoken 等
+ * 字段原样保留，所以刷新不会冲掉用户原有凭据。
+ *
+ * @param {string} ck 现有 cookie 串
+ * @param {string} cookieToken 新换到的 cookie_token
+ * @returns {string} 以分号结尾的 cookie 串
+ */
+export function patchCookieToken (ck, cookieToken) {
+  const fields = {}
+  for (const segment of String(ck || '').split(/[;\r\n]+/)) {
+    const text = segment.trim()
+    if (!text || !text.includes('=')) continue
+    const cut = text.indexOf('=')
+    const key = text.slice(0, cut).trim()
+    const value = text.slice(cut + 1).trim()
+    if (key) fields[key] = value
+  }
+  if (!Object.keys(fields).length) return ''
+  // v2 存在时旧名与 v2 同值（米游社 App CookieTokenPresenter#f 即如此）
+  fields.cookie_token_v2 = cookieToken
+  fields.cookie_token = cookieToken
+  return Object.entries(fields).filter(([, value]) => value).map(([key, value]) => key + '=' + value).join(';') + ';'
+}

@@ -114,6 +114,12 @@ export function getSchema () {
       label: '过码重试次数',
       component: 'InputNumber',
       componentProps: { min: 0, max: 10, placeholder: '3' }
+    },
+    {
+      field: 'signin.pace',
+      label: '按官方节奏签到',
+      bottomHelpMessage: '每个 UID / 版块之间等 2-8 秒、过码重放前等 6-15 秒（同 MihoyoBBSTools）；关掉会快很多但更容易触发风控',
+      component: 'Switch'
     }
   ]
 }

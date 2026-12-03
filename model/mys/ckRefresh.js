@@ -11,7 +11,7 @@
  */
 import stokenStore from '../stokenStore.js'
 import QrUser from '../qrUser.js'
-import { buildV2Cookie } from '../../components/mysCookie.js'
+import { buildV2Cookie, patchCookieToken } from '../../components/mysCookie.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
 /** Map<ltuid, Promise<string|null>> 刷新互斥 */
@@ -54,11 +54,11 @@ export async function findStokenByLtuid (ltuid) {
 }
 
 /**
- * 用 stoken 换一套新 cookie
+ * 用 stoken 换 ltoken_v2 + cookie_token_v2
  * @param {{userId: string, stoken: object}} found
- * @returns {Promise<string|null>}
+ * @returns {Promise<{stuid: string, mid: string, ltoken: string, cookieToken: string}|null>}
  */
-async function exchangeCookie (found) {
+async function exchangeTokens (found) {
   const st = found.stoken || {}
   const mid = st.mid || ''
   if (!String(st.stoken || '').startsWith('v2_') || !mid) {
@@ -77,21 +77,30 @@ async function exchangeCookie (found) {
     return null
   }
 
-  return buildV2Cookie({ stuid: st.stuid, mid, ltoken, cookieToken })
+  return { stuid: String(st.stuid), mid, ltoken, cookieToken }
 }
 
 /**
  * 刷新并回写账号级 ck
+ *
+ * 换票只换 cookie_token，其余字段原样保留（对齐 MihoyoBBSTools update_cookie_token()）：
+ * 直接拿 exchange 结果整体覆盖会丢掉 login_ticket / ltoken 等字段。
+ *
  * @param {string} ltuid 米游社账号 ID
  * @param {{userId: string, stoken: object}} found
+ * @param {{persist?: boolean, ck?: string}} [options]
+ *   ck - 现有 cookie；给了就在它上面打补丁
  * @returns {Promise<string|null>} 新 cookie，失败返回 null
  */
-async function doRefresh (ltuid, found, persist = true) {
+async function doRefresh (ltuid, found, { persist = true, ck = '' } = {}) {
   logger?.info(`${LOG_PREFIX}[CK自动刷新] 检测到 ck 失效 ltuid:${ltuid}，尝试用 stoken 刷新`)
-  const cookie = await exchangeCookie(found)
-  if (!cookie) return null
+  const tokens = await exchangeTokens(found)
+  if (!tokens) return null
 
-  // 只给本次请求换一份用：换票得到的 cookie 只含 v2 字段，覆盖账号 CK 会丢掉 login_ticket 等旧字段
+  const cookie = (ck && patchCookieToken(ck, tokens.cookieToken)) ||
+    buildV2Cookie({ stuid: tokens.stuid, mid: tokens.mid, ltoken: tokens.ltoken, cookieToken: tokens.cookieToken })
+
+  // 只给本次请求换一份用
   if (!persist) {
     logger?.info(`${LOG_PREFIX}[CK自动刷新] 新 ck 仅用于本次请求，不回写账号 ltuid:${ltuid}`)
     return cookie
@@ -128,11 +137,12 @@ async function doRefresh (ltuid, found, persist = true) {
  *
  * 与 `refreshAndRetry` 共用同一把按 ltuid 的互斥锁，避免并发重复换票。
  * @param {string} ltuid 米游社账号 ID
- * @param {{persist?: boolean}} [options]
- *   persist - 是否回写账号 CK；签到链路传 false（换出来的 cookie 只含 v2 字段，覆盖会丢旧字段）
+ * @param {{persist?: boolean, ck?: string}} [options]
+ *   ck - 现有 cookie，给了就只替换其中的 cookie_token（字段不丢）
+ *   persist - 是否回写账号 CK
  * @returns {Promise<string|null>} 新 cookie，无法刷新返回 null
  */
-export async function refreshCkByLtuid (ltuid, { persist = true } = {}) {
+export async function refreshCkByLtuid (ltuid, { persist = true, ck = '' } = {}) {
   const key = String(ltuid || '')
   if (!key) return null
   const found = await findStokenByLtuid(key)
@@ -145,7 +155,7 @@ export async function refreshCkByLtuid (ltuid, { persist = true } = {}) {
   const lock = new Promise(resolve => (resolveLock = resolve))
   refreshLocks.set(key, lock)
   try {
-    return await doRefresh(key, found, persist)
+    return await doRefresh(key, found, { persist, ck })
   } finally {
     resolveLock(null)
     refreshLocks.delete(key)
@@ -169,7 +179,7 @@ export async function refreshAndRetry (mysApi, type, data, cached, found = null)
     const lock = new Promise(resolve => (resolveLock = resolve))
     refreshLocks.set(ltuid, lock)
     try {
-      newCookie = await doRefresh(ltuid, found)
+      newCookie = await doRefresh(ltuid, found, { persist: true, ck: mysApi.cookie })
     } finally {
       resolveLock(newCookie)
       refreshLocks.delete(ltuid)
