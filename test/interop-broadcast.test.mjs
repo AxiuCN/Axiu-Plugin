@@ -162,4 +162,9 @@ check('账号入口 priority = -10000', accP === -10000)
 check('两者都压过 xhh(-666) / TRSS(10) / xiaoyao(50)', qrP < -666 && accP < -666 && qrP < 10 && accP < 50)
 check('监听端留在 xiaoyao(50) 之后（xiaoyao 先绑）', interopP > 50 && interopP === 400)
 
+process.env.AXIU_STOKEN_FALLBACK = extDir
+const external = await store.getExternalStokens()
+check('外部目录也能整批读（CK 刷新按 stuid 找 sk 用）', external.length >= 2, String(external.length))
+delete process.env.AXIU_STOKEN_FALLBACK
+
 finish()

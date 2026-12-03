@@ -30,15 +30,23 @@ function getLtuid (cookie) {
  * @returns {Promise<{userId: string, stoken: object}|null>}
  */
 export async function findStokenByLtuid (ltuid) {
-  try {
-    const allStokens = await stokenStore.getBingStoken()
+  /** 在一组 `{ [uid]: stoken }` 里按 stuid 找条目 */
+  const search = (allStokens = []) => {
     for (const userStokens of allStokens) {
-      for (const st of Object.values(userStokens)) {
+      for (const st of Object.values(userStokens || {})) {
         if (String(st?.stuid) === String(ltuid)) {
           return { userId: String(st.userId), stoken: st }
         }
       }
     }
+    return null
+  }
+
+  try {
+    const own = search(await stokenStore.getBingStoken())
+    if (own) return own
+    // 自有目录没有时再找 xiaoyao / xhh 的目录：用它们扫码登录的用户 sk 只在那边
+    return search(await stokenStore.getExternalStokens())
   } catch (err) {
     logger?.error(`${LOG_PREFIX}[CK自动刷新] 搜索 stoken 失败: ${err.message}`)
   }

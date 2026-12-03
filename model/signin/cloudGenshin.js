@@ -220,12 +220,17 @@ const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
  */
 export async function signCloudGenshin ({ ck }) {
   const verified = await verifyForGame({ ck })
+  // 会话校验失败说明 cookie_token 已过期（MihoyoBBSTools 同口径：-100 时刷新 cookie_token 后重试）
+  if (!verified.ok && [-100, -114, -1001].includes(verified.retcode)) {
+    return { status: 'ckExpired', message: `通行证会话失效(${verified.retcode})` }
+  }
+
   const login = await webLogin({ ck: verified.cookie || ck })
   if (!login.ok) {
-    const expired = login.retcode === -100 || login.retcode === -1001
+    const expired = [-100, -114, -1001].includes(login.retcode)
     return {
       status: expired ? 'ckExpired' : 'failed',
-      message: expired ? '通行证凭据失效' : `换 combo_token 失败(${login.retcode}) ${login.message}`.trim()
+      message: expired ? `登录状态失效(${login.retcode})` : `换 combo_token 失败(${login.retcode}) ${login.message}`.trim()
     }
   }
 

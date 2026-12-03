@@ -84,13 +84,13 @@ export async function signUser ({ qq, user = null, config = {} }) {
   // 社区签到：默认开；四个帖子任务默认关
   const bbsConfig = config.bbs || {}
   if (bbsConfig.enable !== false) {
-    const ck = owner.getMysUser('gs')?.ck || owner.getMysUser('sr')?.ck || owner.getMysUser('zzz')?.ck
-    if (ck) {
+    const source = ['gs', 'sr', 'zzz'].map(g => owner.getMysUser(g)).find(m => m?.ck)
+    if (source?.ck) {
       const retries = Number(config.captchaRetries ?? 3)
-      result.bbs = await runBbs({
+      const runOnce = (ck) => runBbs({
         ck,
         solveCaptcha: (c) => solveChallenge({ ck: c, game: 'gs', uid: '', retcode: 1034, retries }),
-        deviceId: owner.getMysUser('gs')?.device || '',
+        deviceId: source.device || '',
         options: {
           gids: String(bbsConfig.gids || '5,2').split(/[,，\s]+/).filter(Boolean),
           read: bbsConfig.read === true,
@@ -101,6 +101,17 @@ export async function signUser ({ qq, user = null, config = {} }) {
           likeNum: Number(bbsConfig.likeNum ?? 5)
         }
       })
+
+      result.bbs = await runOnce(source.ck)
+      // 社区要的是 cookie_token：过期时只用 ltoken 的 CK 会被判「登录失效」
+      // （MihoyoBBSTools 在 get_tasks_list 里正是先 update_cookie_token 再重试）
+      if (result.bbs.status === 'ckExpired') {
+        const fresh = await refreshCkByLtuid(source.ltuid)
+        if (fresh) {
+          source.ck = fresh
+          result.bbs = await runOnce(fresh)
+        }
+      }
     }
   }
 

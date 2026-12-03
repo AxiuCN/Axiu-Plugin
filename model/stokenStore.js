@@ -106,6 +106,34 @@ class StokenStore {
     return null
   }
 
+  /** 读取外部目录里的全部 stoken（xiaoyao / xhh 等，只读）
+   *
+   *  CK 刷新按 stuid 找 stoken 时不能只看自有目录：用 xiaoyao 扫码登录的用户，
+   *  sk 存在对方目录里，只看自有目录会「找不到 stoken」而不刷新。
+   *  @returns {Promise<object[]>} 每项形如 `{ [uid]: {...} }`
+   */
+  async getExternalStokens () {
+    // 测试重定向（AXIU_STOKEN_DIR）下不跨插件读，避免套件读到机器上的真实数据
+    if (process.env.AXIU_STOKEN_DIR && !process.env.AXIU_STOKEN_FALLBACK) return []
+
+    const out = []
+    for (const item of externalStokenDirs()) {
+      const dir = item.dir
+      let files = []
+      try {
+        if (!fs.existsSync(dir)) continue
+        files = fs.readdirSync(dir).filter(name => name.endsWith('.yaml'))
+      } catch {
+        continue
+      }
+      for (const name of files) {
+        const data = readStokenFile(`${dir}${name}`)
+        if (data) out.push(data)
+      }
+    }
+    return out
+  }
+
   /** 读取全部用户绑定的 stoken */
   async getBingStoken () {
     const ck = []

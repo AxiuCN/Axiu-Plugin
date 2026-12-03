@@ -151,4 +151,13 @@ console.log('=== 通行证 set-cookie 要带进 webLogin（否则 -114） ===')
   check('webLogin 带上 verify 下发的 cookie', String(login?.options?.headers?.cookie).includes('ltoken_v2=NEW_TOKEN'), String(login?.options?.headers?.cookie))
 }
 
+console.log('=== -114 登录状态失效 → ckExpired（交给上层刷新 CK） ===')
+{
+  routes = { 'webVerifyForGame': { retcode: 0, data: {} }, 'webLogin': { retcode: -114, message: '登录状态失效，请重新登录' } }
+  check('webLogin -114 → ckExpired', (await signCloudGenshin({ ck: 'ck' })).status === 'ckExpired')
+
+  routes = { 'webVerifyForGame': { retcode: -114, message: '登录状态失效' }, 'webLogin': { retcode: 0, data: {} } }
+  check('会话校验 -114 → ckExpired', (await signCloudGenshin({ ck: 'ck' })).status === 'ckExpired')
+}
+
 finish()

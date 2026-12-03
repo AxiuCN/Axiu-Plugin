@@ -222,8 +222,8 @@ export async function runBbs ({ ck, options = {}, solveCaptcha = null, deviceId 
   } = options
 
   const state = await getTaskState(ck, deviceId)
-  if (!state.ok && state.retcode === -100) return { status: 'ckExpired', message: 'CK 失效', detail: [] }
-  if (!state.ok) return { status: 'failed', message: `任务状态查询失败(${state.retcode})`, detail: [] }
+  if (!state.ok && state.retcode === -100) return { status: 'ckExpired', message: `任务列表：登录失效(${state.retcode})`, detail: [] }
+  if (!state.ok) return { status: 'failed', message: `任务列表：查询失败(${state.retcode})`, detail: [] }
 
   const detail = []
   let signed = 0
@@ -243,7 +243,7 @@ export async function runBbs ({ ck, options = {}, solveCaptcha = null, deviceId 
 
     if (ret.status === 'signed') { signed++; detail.push(`${forum.name}：${ret.message}`) }
     else if (ret.status === 'already') { already++; detail.push(`${forum.name}：今天已签`) }
-    else if (ret.status === 'ckExpired') return { status: 'ckExpired', message: ret.message, detail }
+    else if (ret.status === 'ckExpired') return { status: 'ckExpired', message: `${forum.name}：${ret.message}`, detail }
     else if (ret.status === 'captcha') return { status: 'captcha', message: ret.message, detail }
     else { failed++; detail.push(`${forum.name}：${ret.message}`) }
   }
