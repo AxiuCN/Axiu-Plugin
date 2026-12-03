@@ -86,10 +86,16 @@ async function exchangeCookie (found) {
  * @param {{userId: string, stoken: object}} found
  * @returns {Promise<string|null>} 新 cookie，失败返回 null
  */
-async function doRefresh (ltuid, found) {
+async function doRefresh (ltuid, found, persist = true) {
   logger?.info(`${LOG_PREFIX}[CK自动刷新] 检测到 ck 失效 ltuid:${ltuid}，尝试用 stoken 刷新`)
   const cookie = await exchangeCookie(found)
   if (!cookie) return null
+
+  // 只给本次请求换一份用：换票得到的 cookie 只含 v2 字段，覆盖账号 CK 会丢掉 login_ticket 等旧字段
+  if (!persist) {
+    logger?.info(`${LOG_PREFIX}[CK自动刷新] 新 ck 仅用于本次请求，不回写账号 ltuid:${ltuid}`)
+    return cookie
+  }
 
   try {
     // 动态 import：MysUser 将来接 checkCkStatus 时会反向依赖 MysApi，避免静态循环
@@ -118,13 +124,15 @@ async function doRefresh (ltuid, found) {
  * @returns {Promise<object|false>} 重试结果；无法刷新时返回 false
  */
 /**
- * 按 ltuid 用 stoken 换一套新 CK 并回写账号（签到等非 MysApi 链路复用）
+ * 按 ltuid 用 stoken 换一套新 CK（签到等非 MysApi 链路复用）
  *
  * 与 `refreshAndRetry` 共用同一把按 ltuid 的互斥锁，避免并发重复换票。
  * @param {string} ltuid 米游社账号 ID
+ * @param {{persist?: boolean}} [options]
+ *   persist - 是否回写账号 CK；签到链路传 false（换出来的 cookie 只含 v2 字段，覆盖会丢旧字段）
  * @returns {Promise<string|null>} 新 cookie，无法刷新返回 null
  */
-export async function refreshCkByLtuid (ltuid) {
+export async function refreshCkByLtuid (ltuid, { persist = true } = {}) {
   const key = String(ltuid || '')
   if (!key) return null
   const found = await findStokenByLtuid(key)
@@ -137,7 +145,7 @@ export async function refreshCkByLtuid (ltuid) {
   const lock = new Promise(resolve => (resolveLock = resolve))
   refreshLocks.set(key, lock)
   try {
-    return await doRefresh(key, found)
+    return await doRefresh(key, found, persist)
   } finally {
     resolveLock(null)
     refreshLocks.delete(key)

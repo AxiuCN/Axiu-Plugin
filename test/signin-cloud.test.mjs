@@ -160,4 +160,72 @@ console.log('=== -114 登录状态失效 → ckExpired（交给上层刷新 CK�
   check('会话校验 -114 → ckExpired', (await signCloudGenshin({ ck: 'ck' })).status === 'ckExpired')
 }
 
+console.log('=== 凭据候选：账号 cookie 被拒 → stoken cookie ===')
+{
+  calls.length = 0
+  let hits = 0
+  routes = {
+    'webVerifyForGame': (url, options) => {
+      hits++
+      const ck = String(options?.headers?.cookie || '')
+      return /stoken=/.test(ck) ? { retcode: 0, data: {} } : { retcode: -100, message: '登录状态失效' }
+    },
+    'webLogin': { retcode: 0, data: { open_id: '100000001', combo_token: 'v2_abc' } },
+    'wallet/get': { retcode: 0, data: { free_time: { free_time: 30, send_freetime: 30 }, play_card: { short_msg: '' }, coin: { coin_num: 0 } } },
+    'listNotifications': { retcode: 0, data: { list: [] } }
+  }
+  const r = await signCloudGenshin({ ck: 'ltuid=1;cookie_token=t', stoken: { stuid: '1', stoken: 'v2_x', mid: 'M' } })
+  check('换到 stoken 凭据后签成功', r.status === 'signed' && hits === 2, JSON.stringify({ status: r.status, hits }))
+  check('记下通过的凭据', r.credential === 'stoken', String(r.credential))
+  const login = calls.find(c => c.url.includes('webLogin'))
+  check('webLogin 跟着用通过校验的那份 cookie', /stoken=/.test(String(login?.options?.headers?.cookie)), String(login?.options?.headers?.cookie))
+}
+
+console.log('=== 凭据候选：三份都试（ck → stoken → ck+stoken） ===')
+{
+  calls.length = 0
+  const seen = []
+  routes = {
+    'webVerifyForGame': (url, options) => {
+      seen.push(String(options?.headers?.cookie || ''))
+      return { retcode: -100, message: '登录状态失效' }
+    },
+    'webLogin': { retcode: 0, data: {} }
+  }
+  const r = await signCloudGenshin({ ck: 'ltuid=1;cookie_token=t', stoken: { stuid: '1', stoken: 'v2_x', mid: '' } })
+  check('鉴权失败会试满三份', seen.length === 3, String(seen.length))
+  check('最后一份是拼接凭据', seen[2] === 'ltuid=1;cookie_token=t; stuid=1;stoken=v2_x', String(seen[2]))
+  check('三份都失效 → ckExpired', r.status === 'ckExpired', JSON.stringify(r))
+  check('消息点明最后用的凭据', r.message.includes('ck+stoken'), r.message)
+}
+
+console.log('=== 非鉴权失败不换凭据（换了也没用） ===')
+{
+  calls.length = 0
+  routes = {
+    'webVerifyForGame': { retcode: -3006, message: '请求过于频繁' },
+    'webLogin': { retcode: 0, data: {} }
+  }
+  await signCloudGenshin({ ck: 'ltuid=1;cookie_token=t', stoken: { stuid: '1', stoken: 'v2_x' } })
+  check('风控错误只打一次', calls.filter(c => c.url.includes('webVerifyForGame')).length === 1, String(calls.filter(c => c.url.includes('webVerifyForGame')).length))
+}
+
+console.log('=== 设备号：同一账号稳定、UUID 形态 ===')
+{
+  calls.length = 0
+  routes = {
+    'webVerifyForGame': { retcode: 0, data: {} },
+    'webLogin': { retcode: 0, data: { open_id: '1', combo_token: 'v2_abc' } },
+    'wallet/get': { retcode: 0, data: { free_time: { free_time: 10, send_freetime: 10 }, play_card: { short_msg: '' }, coin: { coin_num: 0 } } },
+    'listNotifications': { retcode: 0, data: { list: [] } }
+  }
+  await signCloudGenshin({ ck: 'ltuid=9;cookie_token=t' })
+  await signCloudGenshin({ ck: 'ltuid=9;cookie_token=t2' })
+  const ids = calls.filter(c => c.url.includes('webVerifyForGame')).map(c => String(c.options?.headers?.['x-rpc-device_id']))
+  check('两次运行设备号相同（换 token 也不变）', ids.length === 2 && ids[0] === ids[1], ids.join(' / '))
+  check('设备号是 UUID 形态', /^[0-9a-f]{8}-[0-9a-f]{4}-3[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(ids[0] || ''), ids[0])
+  const wallets = calls.filter(c => c.url.includes('wallet/get')).map(c => String(c.options?.headers?.['x-rpc-device_id']))
+  check('钱包请求沿用同一设备号', wallets.length === 2 && wallets.every(id => id === ids[0]), wallets.join(' / '))
+}
+
 finish()

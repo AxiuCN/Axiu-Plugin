@@ -10,7 +10,7 @@ import { GAME_INFO } from '../../model/signin/client.js'
 import { signOne } from '../../model/signin/gameSign.js'
 import { runBbs } from '../../model/signin/bbsSign.js'
 import { signCloudGenshin } from '../../model/signin/cloudGenshin.js'
-import { refreshCkByLtuid } from '../../model/mys/ckRefresh.js'
+import { refreshCkByLtuid, findStokenByLtuid } from '../../model/mys/ckRefresh.js'
 import { solveChallenge } from '../../model/signin/captcha.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
@@ -53,7 +53,7 @@ export async function signUser ({ qq, user = null, config = {} }) {
 
       // CK 失效：用 stoken 换票重试一次（换不到就记失败）
       if (ret.status === 'ckExpired') {
-        const fresh = await refreshCkByLtuid(mys.ltuid)
+        const fresh = await refreshCkByLtuid(mys.ltuid, { persist: false })
         if (fresh) {
           mys.ck = fresh
           ret = await signOne({ uid, game, region, ck: fresh })
@@ -87,8 +87,11 @@ export async function signUser ({ qq, user = null, config = {} }) {
     const source = ['gs', 'sr', 'zzz'].map(g => owner.getMysUser(g)).find(m => m?.ck)
     if (source?.ck) {
       const retries = Number(config.captchaRetries ?? 3)
+      // App 端点（版块签到 / 点赞）认 stoken，网页端点（任务列表 / 帖子）认账号 cookie
+      const stoken = (await findStokenByLtuid(source.ltuid))?.stoken || null
       const runOnce = (ck) => runBbs({
         ck,
+        stoken,
         solveCaptcha: (c) => solveChallenge({ ck: c, game: 'gs', uid: '', retcode: 1034, retries }),
         deviceId: source.device || '',
         options: {
@@ -103,10 +106,9 @@ export async function signUser ({ qq, user = null, config = {} }) {
       })
 
       result.bbs = await runOnce(source.ck)
-      // 社区要的是 cookie_token：过期时只用 ltoken 的 CK 会被判「登录失效」
-      // （MihoyoBBSTools 在 get_tasks_list 里正是先 update_cookie_token 再重试）
+      // 两套凭据都被拒，才算 CK 真过期：换一份新 cookie 重试一次（不回写账号，避免冲刷原有字段）
       if (result.bbs.status === 'ckExpired') {
-        const fresh = await refreshCkByLtuid(source.ltuid)
+        const fresh = await refreshCkByLtuid(source.ltuid, { persist: false })
         if (fresh) {
           source.ck = fresh
           result.bbs = await runOnce(fresh)
@@ -119,13 +121,14 @@ export async function signUser ({ qq, user = null, config = {} }) {
   if (config.cloud?.genshin === true) {
     const mys = owner.getMysUser('gs')
     if (mys?.ck) {
-      let ret = await signCloudGenshin({ ck: mys.ck })
+      const stoken = (await findStokenByLtuid(mys.ltuid))?.stoken || null
+      let ret = await signCloudGenshin({ ck: mys.ck, stoken })
       // 通行证凭据失效：用 stoken 换票重试一次（与游戏签到同一口径）
       if (ret.status === 'ckExpired') {
-        const fresh = await refreshCkByLtuid(mys.ltuid)
+        const fresh = await refreshCkByLtuid(mys.ltuid, { persist: false })
         if (fresh) {
           mys.ck = fresh
-          ret = await signCloudGenshin({ ck: fresh })
+          ret = await signCloudGenshin({ ck: fresh, stoken })
         }
       }
       result.cloud = ret

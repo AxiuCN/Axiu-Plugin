@@ -10,7 +10,8 @@
  * 本次只做 `hk4e_cn`（云原神）；云绝区零的 app_id/SDK 域未取证，留参数位不做。
  */
 import crypto from 'node:crypto'
-import { requestJson } from './client.js'
+import { requestJson, uuidV3, ltuidFromCookie } from './client.js'
+import { buildStokenCookie } from '../../components/mysCookie.js'
 
 /** passport 域的 app_id（webVerifyForGame 用，与云游戏 app_id 不是同一个） */
 const PASSPORT_APP_ID = 'c76ync6mutq8'
@@ -19,6 +20,9 @@ export const COMBO_APP_ID = 4
 export const COMBO_CHANNEL_ID = 1
 /** x-rpc-combo_token 里 si 的 HMAC 密钥（combo-web 模块 68828） */
 const COMBO_APP_KEY = 'd0d3a7342df2026a70f650b907800111'
+
+/** 鉴权类失败码：换一份 cookie 还有救；其它码（风控 / 参数）换什么结果都一样 */
+const AUTH_RETCODES = [-100, -114, -1001]
 
 const GAME_BIZ = 'hk4e_cn'
 const CLOUD_BASE = 'https://api-cloudgame.mihoyo.com/hk4e_cg_cn'
@@ -63,10 +67,11 @@ export function buildComboToken ({ openId, comboToken, appId = COMBO_APP_ID, cha
 
 /**
  * 校验通行证会话（拿到服务端下发的新 cookie）
- * @param {{ck: string}} p
+ * @param {{ck: string, deviceId?: string}} p
+ *   deviceId - 设备号；传空才临时生成（服务端按设备维度风控，正式链路必须传稳定值）
  * @returns {Promise<{ok: boolean, retcode: number, cookie: string}>}
  */
-export async function verifyForGame ({ ck }) {
+export async function verifyForGame ({ ck, deviceId = '' }) {
   const res = await requestJson('https://passport-api.mihoyo.com/account/ma-cn-session/web/webVerifyForGame', {
     method: 'POST',
     headers: {
@@ -78,7 +83,7 @@ export async function verifyForGame ({ ck }) {
       'x-rpc-client_type': COMBO_CLIENT_TYPE,
       'x-rpc-lifecycle_id': randomHex(10),
       'x-rpc-mi_referrer': 'https://ys.mihoyo.com/cloud/m/#/',
-      'x-rpc-device_id': uuid4(),
+      'x-rpc-device_id': deviceId || uuid4(),
       'x-rpc-game_biz': GAME_BIZ,
       'x-rpc-channel': 'mihoyo',
       'x-rpc-language': 'zh-cn'
@@ -93,10 +98,10 @@ export async function verifyForGame ({ ck }) {
 
 /**
  * 换取 combo_token
- * @param {{ck: string}} p
+ * @param {{ck: string, deviceId?: string}} p
  * @returns {Promise<{ok: boolean, retcode: number, openId: string, comboToken: string, message: string}>}
  */
-export async function webLogin ({ ck }) {
+export async function webLogin ({ ck, deviceId = '' }) {
   const res = await requestJson(`https://hk4e-sdk.mihoyo.com/${GAME_BIZ}/combo/granter/login/webLogin`, {
     method: 'POST',
     headers: {
@@ -108,7 +113,7 @@ export async function webLogin ({ ck }) {
       'x-rpc-game_biz': GAME_BIZ,
       'x-rpc-channel_id': String(COMBO_CHANNEL_ID),
       'x-rpc-mdk_version': '2.57.0',
-      'x-rpc-device_id': uuid4(),
+      'x-rpc-device_id': deviceId || uuid4(),
       'x-rpc-channel': 'mihoyo',
       'x-rpc-language': 'zh-cn'
     },
@@ -128,10 +133,10 @@ export async function webLogin ({ ck }) {
 
 /**
  * 读云游戏钱包（签到接口）
- * @param {{comboToken: string}} p
+ * @param {{comboToken: string, deviceId?: string}} p
  * @returns {Promise<{retcode: number, data: object|null, message: string}>}
  */
-export async function getWallet ({ comboToken }) {
+export async function getWallet ({ comboToken, deviceId = '' }) {
   const res = await requestJson(`${CLOUD_BASE}/wallet/wallet/get`, {
     headers: {
       'x-rpc-app_id': String(COMBO_APP_ID),
@@ -143,7 +148,7 @@ export async function getWallet ({ comboToken }) {
       'x-rpc-cps': 'touch_mihoyo',
       'x-rpc-language': 'zh-cn',
       'x-rpc-sys_version': 'Android 13',
-      'x-rpc-device_id': uuid4(),
+      'x-rpc-device_id': deviceId || uuid4(),
       'x-rpc-combo_token': comboToken
     }
   })
@@ -153,10 +158,10 @@ export async function getWallet ({ comboToken }) {
 
 /**
  * 读云游戏弹窗通知（每日登录奖励的发放凭据）
- * @param {{comboToken: string}} p
+ * @param {{comboToken: string, deviceId?: string}} p
  * @returns {Promise<{retcode: number, list: object[]}>}
  */
-export async function getNotifications ({ comboToken }) {
+export async function getNotifications ({ comboToken, deviceId = '' }) {
   const res = await requestJson(`${CLOUD_BASE}/gamer/api/listNotifications?status=NotificationStatusUnread&type=NotificationTypePopup&is_sort=true`, {
     headers: {
       'x-rpc-app_id': String(COMBO_APP_ID),
@@ -168,7 +173,7 @@ export async function getNotifications ({ comboToken }) {
       'x-rpc-cps': 'touch_mihoyo',
       'x-rpc-language': 'zh-cn',
       'x-rpc-sys_version': 'Android 13',
-      'x-rpc-device_id': uuid4(),
+      'x-rpc-device_id': deviceId || uuid4(),
       'x-rpc-combo_token': comboToken
     }
   })
@@ -214,34 +219,72 @@ export function parseDailyReward (list = []) {
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 
 /**
- * 云原神签到
- * @param {{ck: string}} p
- * @returns {Promise<{status: 'signed'|'none'|'failed'|'ckExpired', message: string, freeMinutes?: number, playCard?: string, coin?: number}>}
+ * 通行证 cookie 的候选顺序
+ *
+ * 云·原神页面是「登录后由服务端下发 cookie」（见 `docs/account.md`），我们手上只有签到用的
+ * 合成 cookie，因此按「账号 cookie → stoken cookie → 两者拼接」依次试，谁先被 passport 认下就用谁。
+ *
+ * @param {{ck: string, stoken?: object|null}} p
+ * @returns {Array<{label: string, cookie: string}>}
  */
-export async function signCloudGenshin ({ ck }) {
-  const verified = await verifyForGame({ ck })
-  // 会话校验失败说明 cookie_token 已过期（MihoyoBBSTools 同口径：-100 时刷新 cookie_token 后重试）
-  if (!verified.ok && [-100, -114, -1001].includes(verified.retcode)) {
-    return { status: 'ckExpired', message: `通行证会话失效(${verified.retcode})` }
+export function cookieVariants ({ ck, stoken = null }) {
+  const list = [{ label: 'ck', cookie: ck }]
+  const stokenCk = stoken?.stoken
+    ? buildStokenCookie({ stuid: stoken.stuid || ltuidFromCookie(ck), stoken: stoken.stoken, mid: stoken.mid || '' })
+    : ''
+  if (stokenCk) {
+    list.push({ label: 'stoken', cookie: stokenCk })
+    list.push({ label: 'ck+stoken', cookie: `${ck}; ${stokenCk}` })
+  }
+  return list
+}
+
+/**
+ * 云原神签到
+ * @param {{ck: string, stoken?: object|null, deviceId?: string}} p
+ *   stoken - stoken 条目（`{stuid, stoken, mid}`），用于在账号 cookie 被判失效时换凭据复试
+ * @returns {Promise<{status: 'signed'|'none'|'failed'|'ckExpired', message: string, freeMinutes?: number,
+ *   playCard?: string, coin?: number, credential?: string}>}
+ */
+export async function signCloudGenshin ({ ck, stoken = null, deviceId = '' }) {
+  // 设备号按账号固定：服务端按设备维度风控，每次换新设备会被当成陌生设备
+  const device = deviceId || uuidV3(`axiu-cloud-${stoken?.stuid || ltuidFromCookie(ck) || 'anonymous'}`)
+  const variants = cookieVariants({ ck, stoken })
+
+  // 会话校验：只在鉴权类失败时换下一份 cookie
+  let verified = { ok: false, retcode: -1, cookie: ck }
+  let credential = variants[0].label
+  for (const variant of variants) {
+    verified = await verifyForGame({ ck: variant.cookie, deviceId: device })
+    credential = variant.label
+    if (!AUTH_RETCODES.includes(verified.retcode)) break
   }
 
-  const login = await webLogin({ ck: verified.cookie || ck })
+  if (!verified.ok && AUTH_RETCODES.includes(verified.retcode)) {
+    return { status: 'ckExpired', message: `通行证会话失效(${verified.retcode}，凭据 ${credential})`, credential }
+  }
+
+  const loginCookie = verified.cookie || ck
+  const login = await webLogin({ ck: loginCookie, deviceId: device })
   if (!login.ok) {
-    const expired = [-100, -114, -1001].includes(login.retcode)
+    const expired = AUTH_RETCODES.includes(login.retcode)
     return {
       status: expired ? 'ckExpired' : 'failed',
-      message: expired ? `登录状态失效(${login.retcode})` : `换 combo_token 失败(${login.retcode}) ${login.message}`.trim()
+      message: expired
+        ? `登录状态失效(${login.retcode}，凭据 ${credential})`
+        : `换 combo_token 失败(${login.retcode}) ${login.message}`.trim(),
+      credential
     }
   }
 
   const comboToken = buildComboToken({ openId: login.openId, comboToken: login.comboToken })
-  let wallet = await getWallet({ comboToken })
+  let wallet = await getWallet({ comboToken, deviceId: device })
 
   // combo_token 失效时重新换一次
   if (wallet.retcode === -100) {
-    const again = await webLogin({ ck })
-    if (!again.ok) return { status: 'ckExpired', message: '云游戏凭据失效，重换失败' }
-    wallet = await getWallet({ comboToken: buildComboToken({ openId: again.openId, comboToken: again.comboToken }) })
+    const again = await webLogin({ ck: loginCookie, deviceId: device })
+    if (!again.ok) return { status: 'ckExpired', message: '云游戏凭据失效，重换失败', credential }
+    wallet = await getWallet({ comboToken: buildComboToken({ openId: again.openId, comboToken: again.comboToken }), deviceId: device })
   }
   if (wallet.retcode !== 0 || !wallet.data) {
     return { status: 'failed', message: `钱包接口失败(${wallet.retcode}) ${wallet.message}`.trim() }
@@ -253,9 +296,9 @@ export async function signCloudGenshin ({ ck }) {
   const sendFree = Number(wallet.data?.free_time?.send_freetime || 0)
 
   // 弹窗通知是发放凭据；拿不到时退回钱包的 send_freetime
-  const notify = await getNotifications({ comboToken })
+  const notify = await getNotifications({ comboToken, deviceId: device })
   const reward = notify.retcode === 0 ? parseDailyReward(notify.list) : { kind: 'none', num: 0, over: 0, message: '' }
-  const base = { freeMinutes: freeTime, playCard, coin }
+  const base = { freeMinutes: freeTime, playCard, coin, credential }
 
   if (reward.kind === 'granted' || reward.kind === 'capped') {
     const parts = [`获得 ${reward.num} 分钟免费时长`]

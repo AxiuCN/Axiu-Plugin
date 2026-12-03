@@ -4,7 +4,8 @@
  * 覆盖默认开关（版块签到开、帖子任务关）、gids 循环、retcode 语义、
  * 以及「帖子任务关了就不该拉帖子列表」——这条守住的是风控面。
  */
-import { checker, importMod, installFrameworkStubs } from './_helper.mjs'
+import fs from 'node:fs'
+import { checker, importMod, installFrameworkStubs, mod } from './_helper.mjs'
 
 const { check, finish } = checker()
 installFrameworkStubs()
@@ -153,9 +154,78 @@ console.log('=== 请求头口径（对齐 MihoyoBBSTools） ===')
   check('任务列表不带 DS（带了会被判登录失效）', !missions?.options?.headers?.DS, JSON.stringify(missions?.options?.headers || {}))
   check('任务列表带 Cookie', String(missions?.options?.headers?.Cookie).includes('ltuid=123456'))
   check('签到头带 verify_key', signIn?.options?.headers?.['x-rpc-verify_key'] === 'bll8iq97cem8', '')
-  check('签到头带设备号', /^[0-9a-f]{32}$/.test(String(signIn?.options?.headers?.['x-rpc-device_id'] || '')), String(signIn?.options?.headers?.['x-rpc-device_id']))
+  check('签到头带设备号（UUID v3 形态）', /^[0-9a-f]{8}-[0-9a-f]{4}-3[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(String(signIn?.options?.headers?.['x-rpc-device_id'] || '')), String(signIn?.options?.headers?.['x-rpc-device_id']))
   check('签到头 client_type=2', signIn?.options?.headers?.['x-rpc-client_type'] === '2')
   check('签到头带 DS', !!signIn?.options?.headers?.DS)
+}
+
+console.log('=== App 端点用 stoken 凭据（任务列表仍用账号 cookie） ===')
+{
+  calls.length = 0
+  routes = { getUserMissionsState: okMission, signIn: { retcode: 0, message: 'ok' } }
+  await runBbs({
+    ck: 'ltuid=305071844;cookie_token=t',
+    stoken: { stuid: '305071844', stoken: 'v2_abc', mid: 'MID1' },
+    options: { gids: ['5'] }
+  })
+  const missions = calls.find(c => c.url.includes('getUserMissionsState'))
+  const signIn = calls.find(c => c.url.includes('signIn'))
+  check('任务列表仍用账号 cookie', String(missions?.options?.headers?.Cookie).includes('cookie_token=t'), String(missions?.options?.headers?.Cookie))
+  check('签到用 stuid;stoken;mid', String(signIn?.options?.headers?.Cookie) === 'stuid=305071844;stoken=v2_abc;mid=MID1', String(signIn?.options?.headers?.Cookie))
+  check('设备号与账号绑定、与 stoken 无关', /^[0-9a-f]{8}-[0-9a-f]{4}-3[0-9a-f]{3}-/.test(String(signIn?.options?.headers?.['x-rpc-device_id'] || '')), '')
+}
+
+console.log('=== stoken 被拒时换账号 cookie 抢救 ===')
+{
+  calls.length = 0
+  routes = {
+    getUserMissionsState: okMission,
+    signIn: (url, options) => /stoken=/.test(String(options?.headers?.Cookie))
+      ? { retcode: -100, message: '登录失效' }
+      : { retcode: 0, message: '签到成功' }
+  }
+  const r = await runBbs({
+    ck: 'ltuid=1;cookie_token=t',
+    stoken: { stuid: '1', stoken: 'v2_x', mid: '' },
+    options: { gids: ['5', '2'] }
+  })
+  const signs = calls.filter(c => c.url.includes('signIn'))
+  check('stoken 被拒后改用账号 cookie 签成功', r.status === 'signed', JSON.stringify(r))
+  check('只试探一次：5 号两次、2 号一次', signs.length === 3, String(signs.length))
+  check('第二版块复用抢救成功的凭据', String(signs[2]?.options?.headers?.Cookie).includes('cookie_token=t'), String(signs[2]?.options?.headers?.Cookie))
+}
+
+console.log('=== 两套凭据都被拒 → ckExpired 且点明 ===')
+{
+  calls.length = 0
+  routes = { getUserMissionsState: okMission, signIn: { retcode: -100, message: '登录失效，请重新登录' } }
+  const r = await runBbs({
+    ck: 'ltuid=1;cookie_token=t',
+    stoken: { stuid: '1', stoken: 'v2_x', mid: '' },
+    options: { gids: ['5'] }
+  })
+  check('判 ckExpired', r.status === 'ckExpired', JSON.stringify(r))
+  check('消息点明两套凭据都试过', r.message.includes('两套凭据'), r.message)
+  check('两套各打了一次', calls.filter(c => c.url.includes('signIn')).length === 2, String(calls.filter(c => c.url.includes('signIn')).length))
+}
+
+console.log('=== 接线：runner 传 stoken、刷新不回写账号 ===')
+{
+  const src = fs.readFileSync(mod('modules/signin/runner.js'), 'utf8')
+  check('社区签到把 stoken 传进 runBbs', /runBbs\(\{[\s\S]{0,120}stoken,/.test(src), '')
+  check('云原神把 stoken 传进 signCloudGenshin', /signCloudGenshin\(\{ ck: mys\.ck, stoken \}\)/.test(src), '')
+  check('三处刷新都不回写账号 CK', (src.match(/refreshCkByLtuid\([^)]*persist: false/g) || []).length === 3, '')
+  check('社区 stoken 按 ltuid 查', /findStokenByLtuid\(source\.ltuid\)/.test(src), '')
+}
+
+console.log('=== 没有 stoken 时 App 端点退回账号 cookie ===')
+{
+  calls.length = 0
+  routes = { getUserMissionsState: okMission, signIn: { retcode: 0, message: 'ok' } }
+  await runBbs({ ck: 'ltuid=1;cookie_token=t', options: { gids: ['5'] } })
+  const signIn = calls.find(c => c.url.includes('signIn'))
+  check('没有 stoken 就用账号 cookie', String(signIn?.options?.headers?.Cookie).includes('cookie_token=t'), String(signIn?.options?.headers?.Cookie))
+  check('不会凭空造 stoken', !String(signIn?.options?.headers?.Cookie).includes('stoken='), String(signIn?.options?.headers?.Cookie))
 }
 
 finish()

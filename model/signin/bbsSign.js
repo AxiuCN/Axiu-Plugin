@@ -5,7 +5,8 @@
  * 任务是否已完成先查 `getUserMissionsState`，避免重复请求触发风控。
  * 接口与盐值口径对齐 MihoyoBBSTools `mihoyobbs.py`（DS v1 用于任务列表，DS2 用于签到与点赞）。
  */
-import { BBS_API, USER_AGENT, APP_VERSION, dsApp, dsPost, md5, requestJson } from './client.js'
+import { BBS_API, USER_AGENT, APP_VERSION, dsApp, dsPost, requestJson, uuidV3, ltuidFromCookie } from './client.js'
+import { buildStokenCookie } from '../../components/mysCookie.js'
 
 /** 版块表：id=签到接口的 gids，forumId=帖子列表的 forum_id */
 export const BBS_FORUMS = {
@@ -26,10 +27,14 @@ const MISSIONS = {
   61: { key: 'share', done: 'is_get_award' }
 }
 
-/** 按 cookie 里的 ltuid 派生稳定的设备号（同一账号每次相同，避免每次请求都换设备） */
-function deviceIdFromCookie (ck) {
-  const ltuid = /(?:^|[;&]\s*)(?:ltuid|account_id)=([^;&\s]+)/i.exec(String(ck || ''))?.[1] || ''
-  return md5(`axiu-signin-${ltuid}`)
+/**
+ * 按账号派生稳定设备号
+ *
+ * 必须是 UUID 形态且同一账号每次一致：服务端按设备维度做风控，
+ * 每次换新设备会被当成陌生设备（MihoyoBBSTools 的 `get_device_id()` 也是 uuid3）。
+ */
+function deviceIdFor (ck) {
+  return uuidV3(`axiu-signin-${ltuidFromCookie(ck) || 'anonymous'}`)
 }
 
 /** 社区 App 的 verify_key（与 App 的 app_id 同值） */
@@ -53,7 +58,7 @@ function appHeaders (ck, deviceId = '') {
     'x-rpc-app_version': APP_VERSION,
     'x-rpc-sys_version': '12',
     'x-rpc-channel': 'miyousheluodi',
-    'x-rpc-device_id': deviceId || deviceIdFromCookie(ck),
+    'x-rpc-device_id': deviceId || deviceIdFor(ck),
     'x-rpc-device_name': 'Xiaomi MI 6',
     'x-rpc-device_model': 'Mi 6',
     'x-rpc-h265_supported': '1',
@@ -129,7 +134,7 @@ export async function getTaskState (ck, deviceId = '') {
 /**
  * 版块签到
  * @param {{ck: string, gid: string}} p
- * @returns {Promise<{status: 'signed'|'already'|'captcha'|'ckExpired'|'failed', message: string}>}
+ * @returns {Promise<{status: 'signed'|'already'|'captcha'|'ckExpired'|'failed', retcode: number, message: string}>}
  */
 export async function signForum ({ ck, gid, challenge = '', deviceId = '' }) {
   const body = JSON.stringify({ gids: gid })
@@ -145,12 +150,12 @@ export async function signForum ({ ck, gid, challenge = '', deviceId = '' }) {
   const message = String(json.message || '')
 
   // 已签到也是 retcode 0，只能按文案区分（真实接口两种情况都返回 0）
-  if (code === 0 && /已签|已经签到|签到了/.test(message)) return { status: 'already', message }
-  if (code === 0) return { status: 'signed', message: message || '签到成功' }
-  if (code === 1034 || code === 10035) return { status: 'captcha', message: message || '触发验证码' }
-  if (code === -100) return { status: 'ckExpired', message: message || 'CK 失效' }
-  if (/已签|已经签到|签到了/.test(message)) return { status: 'already', message }
-  return { status: 'failed', message: message || `(${code})` }
+  if (code === 0 && /已签|已经签到|签到了/.test(message)) return { status: 'already', retcode: code, message }
+  if (code === 0) return { status: 'signed', retcode: code, message: message || '签到成功' }
+  if (code === 1034 || code === 10035) return { status: 'captcha', retcode: code, message: message || '触发验证码' }
+  if (code === -100) return { status: 'ckExpired', retcode: code, message: message || 'CK 失效' }
+  if (/已签|已经签到|签到了/.test(message)) return { status: 'already', retcode: code, message }
+  return { status: 'failed', retcode: code, message: message || `(${code})` }
 }
 
 /**
@@ -206,11 +211,19 @@ export async function sharePost ({ ck, postId }) {
 
 /**
  * 执行社区签到（版块签到 + 可选任务）
- * @param {{ck: string, options?: {gids?: string[], read?: boolean, like?: boolean, cancelLike?: boolean, share?: boolean,
- *   readNum?: number, likeNum?: number}}} p
+ *
+ * 凭据分两套：网页端点（任务列表 / 帖子列表 / 看帖）认账号 cookie 里的 `cookie_token`；
+ * App 端点（`/apihub/app/*`：版块签到、点赞）认 stoken。只带账号 cookie 打 App 端点会回
+ * `-100 登录失效`——与 MihoyoBBSTools 把 `task_header`（账号 cookie）和 `headers`（stoken cookie）
+ * 分开用是同一个道理。
+ *
+ * @param {{ck: string, stoken?: object|null, options?: {gids?: string[], read?: boolean, like?: boolean,
+ *   cancelLike?: boolean, share?: boolean, readNum?: number, likeNum?: number}, solveCaptcha?: Function,
+ *   deviceId?: string}} p
+ *   stoken - stoken 条目（`{stuid, stoken, mid}`）；有则 App 端点优先用它，被拒时退回账号 cookie
  * @returns {Promise<{status: 'signed'|'already'|'partial'|'failed'|'ckExpired'|'captcha', message: string, detail: string[]}>}
  */
-export async function runBbs ({ ck, options = {}, solveCaptcha = null, deviceId = '' }) {
+export async function runBbs ({ ck, stoken = null, options = {}, solveCaptcha = null, deviceId = '' }) {
   const {
     gids = ['5', '2'],
     read = false,
@@ -221,9 +234,30 @@ export async function runBbs ({ ck, options = {}, solveCaptcha = null, deviceId 
     likeNum = 5
   } = options
 
-  const state = await getTaskState(ck, deviceId)
+  const device = deviceId || deviceIdFor(ck)
+  const stokenCk = stoken?.stoken
+    ? buildStokenCookie({ stuid: stoken.stuid || ltuidFromCookie(ck), stoken: stoken.stoken, mid: stoken.mid || '' })
+    : ''
+  // App 端点默认用 stoken；没有 stoken 的账号只能拿账号 cookie 试
+  let appCk = stokenCk || ck
+  let altTried = false
+
+  const state = await getTaskState(ck)
   if (!state.ok && state.retcode === -100) return { status: 'ckExpired', message: `任务列表：登录失效(${state.retcode})`, detail: [] }
   if (!state.ok) return { status: 'failed', message: `任务列表：查询失败(${state.retcode})`, detail: [] }
+
+  /** 签一个版块：当前凭据被拒时换另一套复试一次，成功的凭据留给后续版块复用 */
+  const signOnce = async (gid) => {
+    altTried = false
+    const first = await signForum({ ck: appCk, gid, deviceId: device })
+    if (first.status !== 'ckExpired') return first
+    const alt = appCk === ck ? stokenCk : ck
+    if (!alt || alt === appCk) return first
+    altTried = true
+    const second = await signForum({ ck: alt, gid, deviceId: device })
+    if (second.status !== 'ckExpired') appCk = alt
+    return second
+  }
 
   const detail = []
   let signed = 0
@@ -233,17 +267,20 @@ export async function runBbs ({ ck, options = {}, solveCaptcha = null, deviceId 
   for (const gid of gids) {
     const forum = BBS_FORUMS[gid]
     if (!forum) continue
-    let ret = await signForum({ ck, gid: forum.id, deviceId })
+    let ret = await signOnce(forum.id)
 
     // 触发验证码：解一次后带 x-rpc-challenge 重试（与 loveMys.getvali 的重放口径一致）
     if (ret.status === 'captcha' && solveCaptcha) {
       const challenge = await solveCaptcha(ck)
-      if (challenge) ret = await signForum({ ck, gid: forum.id, challenge, deviceId })
+      if (challenge) ret = await signForum({ ck: appCk, gid: forum.id, challenge, deviceId: device })
     }
 
     if (ret.status === 'signed') { signed++; detail.push(`${forum.name}：${ret.message}`) }
     else if (ret.status === 'already') { already++; detail.push(`${forum.name}：今天已签`) }
-    else if (ret.status === 'ckExpired') return { status: 'ckExpired', message: `${forum.name}：${ret.message}`, detail }
+    else if (ret.status === 'ckExpired') {
+      const extra = altTried ? '（stoken 与 ck 两套凭据均被拒）' : ''
+      return { status: 'ckExpired', message: `${forum.name}：${ret.message}${extra}`, detail }
+    }
     else if (ret.status === 'captcha') return { status: 'captcha', message: ret.message, detail }
     else { failed++; detail.push(`${forum.name}：${ret.message}`) }
   }
@@ -259,8 +296,13 @@ export async function runBbs ({ ck, options = {}, solveCaptcha = null, deviceId 
     for (const post of posts) {
       if (readLeft > 0) { await readPost({ ck, postId: post.postId }); readLeft-- }
       if (likeLeft > 0) {
-        const ok = await votePost({ ck, postId: post.postId })
-        if (ok && cancelLike) await votePost({ ck, postId: post.postId, cancel: true })
+        // 点赞同属 App 端点：凭据被拒时同样换另一套试一次
+        let ok = await votePost({ ck: appCk, postId: post.postId })
+        if (!ok && appCk !== ck) {
+          ok = await votePost({ ck, postId: post.postId })
+          if (ok) appCk = ck
+        }
+        if (ok && cancelLike) await votePost({ ck: appCk, postId: post.postId, cancel: true })
         likeLeft--
       }
       if (!shareDone) shareDone = await sharePost({ ck, postId: post.postId })

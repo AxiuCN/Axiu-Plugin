@@ -6,11 +6,14 @@
 - **验证码链路接线**：游戏签到与社区版块签到命中 `1034` / `10035` 时，走 `model/signin/captcha.js` → `loveMys.geetest()`（test_nine / 2captcha / 手动），拿到 challenge 后带 `x-rpc-challenge` 重试，次数取 `signin.captchaRetries`。签到是直接 fetch、不走 `MysApi`，所以不触发 `mys.req.err`，过码是单独适配的；定时任务无 `e` 时手动打码不可用，自动通道不受影响；帖子任务（点赞 / 分享）不重试。
 - **社区签到请求头对齐 MihoyoBBSTools（真机反馈修复）**：任务列表走网页头时**不再带 DS / client_type**（多了会被判「登录失效」）；版块签到补齐 `x-rpc-verify_key`、`x-rpc-device_id` / `device_name` / `device_model`、`x-rpc-client_type: 2` 与 `x-rpc-h265_supported`，设备号按 cookie 里的 ltuid 派生（同账号稳定）。原神签到成功而社区报「登录失效」不是 CK 问题，是这两个头不对。
 - **云原神换票补 set-cookie（-114 修复）**：`webVerifyForGame` 下发的通行证 cookie 必须带到 `webLogin`，否则返回 `-114 登录状态失效`；`requestJson` 现在返回 `setCookie`，`signCloudGenshin` 用合并后的 cookie 换票。
-- **社区 -100 先换 cookie_token 再重试（对齐 MihoyoBBSTools）**：`mihoyobbs.py get_tasks_list()` 接到 `-100` 时并不认为 sk 失效，而是调 `login.update_cookie_token()` 用 stoken 换一个新 `cookie_token` 写回 cookie 再重试一次。签到现在同口径：社区报登录失效 → `refreshCkByLtuid` 换票 → 重试一次。这也解释了「原神签到成功、社区却说不登录」——luna 认 ltoken，社区认 cookie_token。
+- **社区 `-100` 根因是凭据发错，不是 CK 过期（真机二次反馈修复）**：同一份 CK，`getUserMissionsState`（网页端点）返回 `0`，`apihub/app/api/signIn`（App 端点）回 `-100 登录失效`——米游社两套凭据分工，网页端点认 `cookie_token`、App 端点认 stoken（MihoyoBBSTools 的 `task_header` 用账号 cookie、`headers` 用 `get_stoken_cookie()` 正是这两套）。`runBbs` 现在按端点分凭据：App 端点带 `stuid;stoken;mid`，被拒时先换账号 cookie 复试一次（成功的留作本轮后续版块复用），两套都被拒才换票重试，错误文案点明「两套凭据均被拒」。
+- **设备号改 UUID v3 且按账号固定**：`x-rpc-device_id` 由 `md5('axiu-signin-<ltuid>')` 改为 `uuid3(NAMESPACE_URL, 'axiu-signin-<ltuid>')`（MihoyoBBSTools 的 `get_device_id()` 同为 uuid3）；云原神四个请求也统一用固定设备号，此前每请求 `uuid4()` 新生成一个，服务端每次都当新设备。
+- **刷新 CK 不再回写账号**：签到链路改走 `refreshCkByLtuid(ltuid, { persist: false })`，新 cookie 只用于本次请求。换票得到的 cookie 只含 v2 字段，覆盖会丢掉 `login_ticket` 等旧字段；此前每次失败都覆盖一次，等于反复冲刷用户原有 CK。需要落库用 `#刷新ck`。
+- **真机排查脚本**：新增 `scripts/probe-signin.mjs`（维护脚本，不参与运行时），一次跑完「任务列表 / 两种凭据的版块签到 / 三种凭据的会话校验 + webLogin」，只打印 retcode 与 message。
 - **云原神 -114 归为凭据失效**：`webVerifyForGame` 会话校验失败或 `webLogin` 返回 `-114` 时按 `ckExpired` 处理，交给上层刷新 CK 重试（此前只认 `-100/-1001`，`-114` 被当普通失败而不刷新）。
 - **CK 刷新支持外部 stoken 目录**：`findStokenByLtuid()` 在自有目录找不到 stuid 时，再去 `xiaoyao` / `xhh` 目录只读查找——用这些插件扫码登录的用户，sk 只在对方目录里，原来会「找不到 stoken 所以不刷新」。
 - **失败信息带步骤**：社区失败会写明是「任务列表」还是「某版块」，方便定位。
-- 测试：`signin-cloud` 11 → 24 条（弹窗解析与判定、超出上限、通知请求头、set-cookie 传递、-114 归类），`signin-bbs` 22 → 37 条（1034 重试带 challenge、请求头口径、`solveChallenge` 的重试与异常），`signin-luna` 19 → 21 条（challenge 透传），`interop-broadcast` 35 条（外部 stoken 整批读取）；全量 **41 套全绿**。
+- 测试：`signin-cloud` 11 → 35 条（弹窗解析与判定、超出上限、通知请求头、set-cookie 传递、-114 归类、凭据候选与顺序、风控错误不换凭据、设备号稳定），`signin-bbs` 22 → 52 条（1034 重试带 challenge、请求头口径、凭据分工与抢救、两套都拒、runner 接线静态断言、`solveChallenge` 的重试与异常），`signin-luna` 19 → 21 条（challenge 透传），`interop-broadcast` 35 条（外部 stoken 整批读取）；全量 **41 套全绿**。
 
 ## 2.10.0
 

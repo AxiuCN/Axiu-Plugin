@@ -40,6 +40,37 @@ export function randomStr (len = 6) {
   return out
 }
 
+/** UUID v3 命名空间：RFC 4122 的 URL 命名空间 */
+const NAMESPACE_URL = '6ba7b8119dad11d180b400c04fd430c8'
+
+/**
+ * 生成稳定的 UUID v3（md5(命名空间 + 名字)，再置版本位）
+ *
+ * 设备号必须是 UUID 形态且同一账号每次一致：服务端按设备维度做风控，
+ * 每次换新设备会被当成陌生设备（MihoyoBBSTools 的 `get_device_id()` 同为 uuid3）。
+ *
+ * @param {string} name 种子（同一账号固定用同一串）
+ * @returns {string}
+ */
+export function uuidV3 (name) {
+  const hash = crypto.createHash('md5')
+    .update(Buffer.concat([Buffer.from(NAMESPACE_URL, 'hex'), Buffer.from(String(name), 'utf8')]))
+    .digest()
+  hash[6] = (hash[6] & 0x0f) | 0x30
+  hash[8] = (hash[8] & 0x3f) | 0x80
+  const hex = hash.toString('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+/**
+ * 从 cookie 串取 ltuid（账号级 ID，ltuid / account_id 同值）
+ * @param {string} ck
+ * @returns {string}
+ */
+export function ltuidFromCookie (ck) {
+  return /(?:^|[;&]\s*)(?:ltuid|account_id)=([^;&\s]+)/i.exec(String(ck || ''))?.[1] || ''
+}
+
 /**
  * DS 签名 v1：salt=t=r
  * @param {string} salt
