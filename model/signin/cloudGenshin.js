@@ -148,6 +148,65 @@ export async function getWallet ({ comboToken }) {
   return { retcode: Number(json.retcode ?? -1), data: json.data || null, message: String(json.message || '') }
 }
 
+/**
+ * 读云游戏弹窗通知（每日登录奖励的发放凭据）
+ * @param {{comboToken: string}} p
+ * @returns {Promise<{retcode: number, list: object[]}>}
+ */
+export async function getNotifications ({ comboToken }) {
+  const res = await requestJson(`${CLOUD_BASE}/gamer/api/listNotifications?status=NotificationStatusUnread&type=NotificationTypePopup&is_sort=true`, {
+    headers: {
+      'x-rpc-app_id': String(COMBO_APP_ID),
+      'x-rpc-app_version': CLOUD_APP_VERSION,
+      'x-rpc-client_type': CLOUD_CLIENT_TYPE,
+      'x-rpc-cg_game_biz': GAME_BIZ,
+      'x-rpc-op_biz': 'clgm_cn',
+      'x-rpc-channel': 'mihoyo',
+      'x-rpc-cps': 'touch_mihoyo',
+      'x-rpc-language': 'zh-cn',
+      'x-rpc-sys_version': 'Android 13',
+      'x-rpc-device_id': uuid4(),
+      'x-rpc-combo_token': comboToken
+    }
+  })
+  const json = res.json || {}
+  return { retcode: Number(json.retcode ?? -1), list: json?.data?.list || [] }
+}
+
+/**
+ * 解析「每日登录奖励」弹窗
+ *
+ * 云原神的每日 15 分钟是**登录即发**，没有单独的签到接口；发放凭据就是这条弹窗通知：
+ *   `{"num":15,"over_num":0,"type":2,"msg":"每日登录奖励","func_type":1}`
+ * `over_num` 是超出免费时长上限（600 分钟）没到账的部分。
+ *
+ * @param {object[]} list 通知列表
+ * @returns {{kind: 'granted'|'capped'|'none'|'unknown', num: number, over: number, message: string}}
+ */
+export function parseDailyReward (list = []) {
+  for (const item of list) {
+    let msg = item?.msg
+    if (typeof msg === 'string') {
+      try {
+        msg = JSON.parse(msg)
+      } catch {
+        continue
+      }
+    }
+    if (!msg || typeof msg !== 'object') continue
+    if (!/每日登录|登录奖励/.test(String(msg.msg || ''))) continue
+    const num = Number(msg.num || 0)
+    const over = Number(msg.over_num || 0)
+    return {
+      kind: over > 0 ? 'capped' : 'granted',
+      num,
+      over,
+      message: String(msg.msg || '每日登录奖励')
+    }
+  }
+  return { kind: 'none', num: 0, over: 0, message: '' }
+}
+
 /** 等待若干毫秒 */
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -183,21 +242,23 @@ export async function signCloudGenshin ({ ck }) {
   const freeTime = Number(wallet.data?.free_time?.free_time || 0)
   const playCard = String(wallet.data?.play_card?.short_msg || '')
   const coin = Number(wallet.data?.coin?.coin_num || 0)
-  let send = Number(wallet.data?.free_time?.send_freetime || 0)
+  const sendFree = Number(wallet.data?.free_time?.send_freetime || 0)
 
-  // 首次查询没给发放量时，隔几秒再查一次看有没有涨
-  if (!send && freeTime < 600) {
-    await sleep(3000)
-    const second = await getWallet({ comboToken })
-    const freeTime2 = Number(second.data?.free_time?.free_time || 0)
-    send = Math.max(0, freeTime2 - freeTime)
+  // 弹窗通知是发放凭据；拿不到时退回钱包的 send_freetime
+  const notify = await getNotifications({ comboToken })
+  const reward = notify.retcode === 0 ? parseDailyReward(notify.list) : { kind: 'none', num: 0, over: 0, message: '' }
+  const base = { freeMinutes: freeTime, playCard, coin }
+
+  if (reward.kind === 'granted' || reward.kind === 'capped') {
+    const parts = [`获得 ${reward.num} 分钟免费时长`]
+    if (reward.over > 0) parts.push(`其中 ${reward.over} 分钟因超出上限未到账`)
+    return { status: 'signed', message: `签到成功：${parts.join('，')}`, ...base }
   }
 
-  return {
-    status: send > 0 ? 'signed' : 'none',
-    message: send > 0 ? `签到成功，已获得 ${send} 分钟免费时长` : '未获得免费时长（可能今天已签或已达上限）',
-    freeMinutes: freeTime,
-    playCard,
-    coin
+  if (sendFree > 0) {
+    return { status: 'signed', message: `签到成功：获得 ${sendFree} 分钟免费时长`, ...base }
   }
+
+  // 通知为空 + 钱包没有发放量：多半是今天已领且通知已读
+  return { status: 'none', message: '未获得免费时长（今天已签或已达上限）', ...base }
 }

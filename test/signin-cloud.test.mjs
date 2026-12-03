@@ -19,7 +19,7 @@ globalThis.fetch = async (url, options = {}) => {
   return { ok: true, status: 200, text: async () => JSON.stringify(payload) }
 }
 
-const { buildComboToken, signCloudGenshin } = await importMod('model/signin/cloudGenshin.js')
+const { buildComboToken, signCloudGenshin, parseDailyReward } = await importMod('model/signin/cloudGenshin.js')
 
 console.log('=== combo_token 组装（对齐抓包 fixture） ===')
 {
@@ -30,6 +30,14 @@ console.log('=== combo_token 组装（对齐抓包 fixture） ===')
   check('格式 ai/ci/oi/ct/si/bi', /^ai=4;ci=1;oi=100000001;ct=v2_[0-9a-f]+;si=[0-9a-f]{64};bi=hk4e_cn$/.test(header), header)
   const si = header.split('si=')[1].split(';')[0]
   check('si 与文档 fixture 一致', si === 'c3cfb041cd387fde2a35c075b8689d6cb8c0f33ef01cf11d95767ae7afc585c0', si)
+}
+
+console.log('=== 每日奖励解析（纯函数） ===')
+{
+  check('数字字段的弹窗', parseDailyReward([{ msg: '{"num":15,"over_num":0,"msg":"每日登录奖励"}' }]).num === 15)
+  check('对象字段的弹窗', parseDailyReward([{ msg: { num: 15, over_num: 2, msg: '每日登录奖励' } }]).kind === 'capped')
+  check('无关弹窗忽略', parseDailyReward([{ msg: '{"msg":"版本更新"}' }]).kind === 'none')
+  check('坏 JSON 不抛', parseDailyReward([{ msg: '{oops' }]).kind === 'none')
 }
 
 console.log('=== 签到：换票 → 钱包 → 发放时长 ===')
@@ -83,6 +91,44 @@ console.log('=== 未获得时长（已签或达上限） ===')
   }
   const r = await signCloudGenshin({ ck: 'ck' })
   check('状态 none（不是失败）', r.status === 'none', JSON.stringify(r))
+}
+
+console.log('=== 每日登录奖励弹窗（发放凭据） ===')
+{
+  routes = {
+    'webVerifyForGame': { retcode: 0, data: {} },
+    'webLogin': { retcode: 0, data: { open_id: '1', combo_token: 'v2_abc' } },
+    'wallet/get': { retcode: 0, data: { free_time: { free_time: 60, send_freetime: 0 }, play_card: { short_msg: '' }, coin: { coin_num: 0 } } },
+    'listNotifications': { retcode: 0, data: { list: [{ msg: JSON.stringify({ num: 15, over_num: 0, type: 2, msg: '每日登录奖励', func_type: 1 }) }] } }
+  }
+  const r = await signCloudGenshin({ ck: 'ck' })
+  check('弹窗报 15 分钟 → signed', r.status === 'signed', JSON.stringify(r))
+  check('文案带分钟数', r.message.includes('15 分钟'), r.message)
+  check('通知请求带 combo_token', String(calls.filter(c => c.url.includes('listNotifications')).pop()?.options?.headers?.['x-rpc-combo_token']).startsWith('ai=4;ci=1;'))
+}
+
+console.log('=== 超出上限：over_num > 0 仍算成功 ===')
+{
+  routes = {
+    'webVerifyForGame': { retcode: 0, data: {} },
+    'webLogin': { retcode: 0, data: { open_id: '1', combo_token: 'v2_abc' } },
+    'wallet/get': { retcode: 0, data: { free_time: { free_time: 598, send_freetime: 0 }, play_card: { short_msg: '' }, coin: { coin_num: 0 } } },
+    'listNotifications': { retcode: 0, data: { list: [{ msg: JSON.stringify({ num: 15, over_num: 13, type: 2, msg: '每日登录奖励', func_type: 1 }) }] } }
+  }
+  const r = await signCloudGenshin({ ck: 'ck' })
+  check('已上限仍判成功', r.status === 'signed', JSON.stringify(r))
+  check('文案点明超出上限', r.message.includes('超出上限'), r.message)
+}
+
+console.log('=== 弹窗为空且钱包无发放量 → none ===')
+{
+  routes = {
+    'webVerifyForGame': { retcode: 0, data: {} },
+    'webLogin': { retcode: 0, data: { open_id: '1', combo_token: 'v2_abc' } },
+    'wallet/get': { retcode: 0, data: { free_time: { free_time: 0, send_freetime: 0 }, play_card: { short_msg: '' }, coin: { coin_num: 0 } } },
+    'listNotifications': { retcode: 0, data: { list: [] } }
+  }
+  check('无发放凭据 → none', (await signCloudGenshin({ ck: 'ck' })).status === 'none')
 }
 
 finish()
