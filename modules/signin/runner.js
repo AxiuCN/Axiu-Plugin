@@ -105,8 +105,19 @@ export async function signUser ({ qq, user = null, config = {} }) {
 
   // 云游戏（本次只有云原神）
   if (config.cloud?.genshin === true) {
-    const ck = owner.getMysUser('gs')?.ck
-    if (ck) result.cloud = await signCloudGenshin({ ck })
+    const mys = owner.getMysUser('gs')
+    if (mys?.ck) {
+      let ret = await signCloudGenshin({ ck: mys.ck })
+      // 通行证凭据失效：用 stoken 换票重试一次（与游戏签到同一口径）
+      if (ret.status === 'ckExpired') {
+        const fresh = await refreshCkByLtuid(mys.ltuid)
+        if (fresh) {
+          mys.ck = fresh
+          ret = await signCloudGenshin({ ck: fresh })
+        }
+      }
+      result.cloud = ret
+    }
   }
 
   return result
