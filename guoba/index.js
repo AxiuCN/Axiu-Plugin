@@ -31,14 +31,12 @@ const PLUGIN_DIR = path.join(__dirname, '..')
 
 /**
  * 配置路径：主配置 / 群配置走 `components/` 的解析函数（与插件侧读的是同一份，
- * 且回归套件能用 `AXIU_CONFIG_DIR` 重定向）；MihoyoBBSTools 模板只在锅巴这条路上用，跟着同一目录。
+ * 且回归套件能用 `AXIU_CONFIG_DIR` 重定向）。
  * 模板 `defSet/config.yaml` 是只读输入，路径固定。
  */
 const configDir = () => process.env.AXIU_CONFIG_DIR || path.join(PLUGIN_DIR, 'config')
 const CONFIG_PATH = () => resolveConfigPath()
 const GROUP_CONFIG_PATH = () => resolveGroupConfigPath(PLUGIN_DIR)
-const BBS_TOOLS_TEMPLATE_PATH = () => path.join(configDir(), 'MihoyoBBSTools_config.yaml')
-const BBS_TOOLS_TEMPLATE_EXAMPLE = () => path.join(configDir(), 'MihoyoBBSTools_config.yaml.example')
 const DEFSET_CONFIG_PATH = path.join(PLUGIN_DIR, 'defSet', 'config.yaml')
 
 /** guoba field → defSet 模板变量名 */
@@ -57,16 +55,21 @@ const TEMPLATE_VARS = {
   'api.GtestType': 'api_GtestType',
   'api.qrLogin_enabled': 'api_qrLogin_enabled',
   'signin.enable': 'signin_enable',
-  'signin.manualSignin': 'signin_manualSignin',
   'signin.schedule': 'signin_schedule',
-  'signin.refreshMode': 'signin_refreshMode',
-  'signin.refreshSchedule': 'signin_refreshSchedule',
-  'signin.randomDelayMin': 'signin_randomDelayMin',
-  'signin.pythonCommand': 'signin_pythonCommand',
-  'signin.notifyGroup': 'signin_notifyGroup',
+  'signin.games.gs': 'signin_game_gs',
+  'signin.games.sr': 'signin_game_sr',
+  'signin.games.zzz': 'signin_game_zzz',
+  'signin.bbs.enable': 'signin_bbs_enable',
+  'signin.bbs.gids': 'signin_bbs_gids',
+  'signin.bbs.read': 'signin_bbs_read',
+  'signin.bbs.like': 'signin_bbs_like',
+  'signin.bbs.cancelLike': 'signin_bbs_cancelLike',
+  'signin.bbs.share': 'signin_bbs_share',
+  'signin.bbs.readNum': 'signin_bbs_readNum',
+  'signin.bbs.likeNum': 'signin_bbs_likeNum',
+  'signin.cloud.genshin': 'signin_cloud_genshin',
   'signin.reportGroups': 'signin_reportGroups',
   'signin.captchaRetries': 'signin_captchaRetries',
-  'signin.captchaTimeout': 'signin_captchaTimeout',
   'srChallenge.enabled': 'srChallenge_enabled',
   'srChallengeRank.enabled': 'srChallengeRank_enabled',
   'srChallengeRank.rankNumber': 'srChallengeRank_rankNumber',
@@ -97,85 +100,6 @@ function readGroupConfigRaw () {
   return { groups: [] }
 }
 
-/**
- * 读取 MihoyoBBSTools 模板配置
- * 优先级: config/MihoyoBBSTools_config.yaml > config/MihoyoBBSTools_config.yaml.example
- */
-function readBbsToolsTemplateRaw () {
-  let file = null
-  if (fs.existsSync(BBS_TOOLS_TEMPLATE_PATH())) {
-    file = BBS_TOOLS_TEMPLATE_PATH()
-  } else if (fs.existsSync(BBS_TOOLS_TEMPLATE_EXAMPLE())) {
-    file = BBS_TOOLS_TEMPLATE_EXAMPLE()
-  }
-  if (!file) return {}
-  try {
-    return YAML.parse(fs.readFileSync(file, 'utf8')) || {}
-  } catch (err) {
-    logger.error('[Axiu-Plugin] 读取 MihoyoBBSTools 模板失败：', err)
-    return {}
-  }
-}
-
-/**
- * MihoyoBBSTools 模板里由锅巴面板管理的键，以及文件里没有该键时的参考默认值
- *
- * 写入时按「表单值 → 文件当前值 → 参考默认值」取值：面板没提交的键沿用文件现值
- * （配置写入口径第 4 条），不会再把用户手开/手填的内容抹掉。
- */
-const BBS_TEMPLATE_FIELDS = [
-  // BBS
-  ['mihoyobbs.enable', true],
-  ['mihoyobbs.checkin', true],
-  ['mihoyobbs.read', false],
-  ['mihoyobbs.like', false],
-  ['mihoyobbs.cancel_like', false],
-  ['mihoyobbs.share', false],
-  // 国服
-  ['games.cn.enable', true],
-  ['games.cn.retries', 3],
-  ['games.cn.genshin.checkin', true],
-  ['games.cn.honkai_sr.checkin', true],
-  ['games.cn.zzz.checkin', true],
-  ['games.cn.honkai3rd.checkin', false],
-  ['games.cn.honkai2.checkin', false],
-  ['games.cn.tears_of_themis.checkin', false],
-  // 国际服
-  ['games.os.enable', false],
-  ['games.os.cookie', ''],
-  ['games.os.genshin.checkin', false],
-  ['games.os.honkai_sr.checkin', false],
-  ['games.os.zzz.checkin', false],
-  // 云游戏
-  ['cloud_games.cn.enable', false],
-  ['cloud_games.cn.genshin.enable', false],
-  ['cloud_games.cn.zzz.enable', false],
-  ['cloud_games.os.enable', false],
-  ['cloud_games.os.genshin.enable', false],
-  // 网页活动
-  ['web_activity.enable', false]
-]
-
-/** 按点分路径取嵌套值（中途不是对象时返回 undefined） */
-function getByPath (obj, dotted) {
-  let cur = obj
-  for (const key of dotted.split('.')) {
-    if (cur == null || typeof cur !== 'object') return undefined
-    cur = cur[key]
-  }
-  return cur
-}
-
-/** 按点分路径写嵌套值，缺哪层就建哪层（模板缺节时不再 TypeError） */
-function setByPath (obj, dotted, value) {
-  const keys = dotted.split('.')
-  let cur = obj
-  for (const key of keys.slice(0, -1)) {
-    if (cur[key] == null || typeof cur[key] !== 'object') cur[key] = {}
-    cur = cur[key]
-  }
-  cur[keys[keys.length - 1]] = value
-}
 
 /**
  * 按 defSet 模板渲染出运行时配置文本
@@ -226,13 +150,6 @@ export function supportGuoba () {
         const cfg = read.config
         const signinReportGroups = readField(cfg, 'signin.reportGroups')
         const groupRaw = readGroupConfigRaw()
-        const bbsTemplate = readBbsToolsTemplateRaw()
-        const mihoyobbs = bbsTemplate.mihoyobbs || {}
-        const gamesCn = bbsTemplate.games?.cn || {}
-        const gamesOs = bbsTemplate.games?.os || {}
-        const cloudCn = bbsTemplate.cloud_games?.cn || {}
-        const cloudOs = bbsTemplate.cloud_games?.os || {}
-        const web = bbsTemplate.web_activity || {}
 
         return {
           // 群配置：手写的映射格式也转成行，面板不丢规则
@@ -277,48 +194,22 @@ export function supportGuoba () {
 
           // signin 主配置
           'signin.enable': readField(cfg, 'signin.enable') ?? true,
-          'signin.manualSignin': readField(cfg, 'signin.manualSignin') ?? true,
-          'signin.schedule': readField(cfg, 'signin.schedule') ?? '0 0 5 * * ? *',
-          'signin.refreshMode': readField(cfg, 'signin.refreshMode') ?? 'onDemand',
-          'signin.refreshSchedule': readField(cfg, 'signin.refreshSchedule') ?? '0 30 4 * * ? *',
-          'signin.randomDelayMin': readField(cfg, 'signin.randomDelayMin') ?? 0,
-          'signin.pythonCommand': readField(cfg, 'signin.pythonCommand') ?? 'python',
-          'signin.notifyGroup': readField(cfg, 'signin.notifyGroup') ?? true,
-          // GSelectGroup 需要数组，config 存的是逗号分隔字符串，这里做转换
+          'signin.schedule': readField(cfg, 'signin.schedule') ?? '0 0 5 * * ?',
+          'signin.games.gs': readField(cfg, 'signin.games.gs') ?? true,
+          'signin.games.sr': readField(cfg, 'signin.games.sr') ?? true,
+          'signin.games.zzz': readField(cfg, 'signin.games.zzz') ?? true,
+          'signin.bbs.enable': readField(cfg, 'signin.bbs.enable') ?? true,
+          'signin.bbs.gids': readField(cfg, 'signin.bbs.gids') ?? '5,2',
+          'signin.bbs.read': readField(cfg, 'signin.bbs.read') ?? false,
+          'signin.bbs.like': readField(cfg, 'signin.bbs.like') ?? false,
+          'signin.bbs.cancelLike': readField(cfg, 'signin.bbs.cancelLike') ?? false,
+          'signin.bbs.share': readField(cfg, 'signin.bbs.share') ?? false,
+          'signin.bbs.readNum': readField(cfg, 'signin.bbs.readNum') ?? 3,
+          'signin.bbs.likeNum': readField(cfg, 'signin.bbs.likeNum') ?? 5,
+          'signin.cloud.genshin': readField(cfg, 'signin.cloud.genshin') ?? false,
           'signin.reportGroups': signinReportGroups ? String(signinReportGroups).split(/[,，\s]+/).filter(Boolean) : [],
           'signin.captchaRetries': readField(cfg, 'signin.captchaRetries') ?? 3,
-          'signin.captchaTimeout': readField(cfg, 'signin.captchaTimeout') ?? 240,
 
-          // MihoyoBBSTools 模板
-          'mihoyobbs.enable': mihoyobbs.enable ?? true,
-          'mihoyobbs.checkin': mihoyobbs.checkin ?? true,
-          'mihoyobbs.read': mihoyobbs.read ?? false,
-          'mihoyobbs.like': mihoyobbs.like ?? false,
-          'mihoyobbs.cancel_like': mihoyobbs.cancel_like ?? false,
-          'mihoyobbs.share': mihoyobbs.share ?? false,
-
-          'games.cn.enable': gamesCn.enable ?? true,
-          'games.cn.retries': gamesCn.retries ?? 3,
-          'games.cn.genshin.checkin': gamesCn.genshin?.checkin ?? true,
-          'games.cn.honkai_sr.checkin': gamesCn.honkai_sr?.checkin ?? true,
-          'games.cn.zzz.checkin': gamesCn.zzz?.checkin ?? true,
-          'games.cn.honkai3rd.checkin': gamesCn.honkai3rd?.checkin ?? false,
-          'games.cn.honkai2.checkin': gamesCn.honkai2?.checkin ?? false,
-          'games.cn.tears_of_themis.checkin': gamesCn.tears_of_themis?.checkin ?? false,
-
-          'games.os.enable': gamesOs.enable ?? false,
-          'games.os.cookie': gamesOs.cookie ?? '',
-          'games.os.genshin.checkin': gamesOs.genshin?.checkin ?? false,
-          'games.os.honkai_sr.checkin': gamesOs.honkai_sr?.checkin ?? false,
-          'games.os.zzz.checkin': gamesOs.zzz?.checkin ?? false,
-
-          'cloud_games.cn.enable': cloudCn.enable ?? false,
-          'cloud_games.cn.genshin.enable': cloudCn.genshin?.enable ?? false,
-          'cloud_games.cn.zzz.enable': cloudCn.zzz?.enable ?? false,
-          'cloud_games.os.enable': cloudOs.enable ?? false,
-          'cloud_games.os.genshin.enable': cloudOs.genshin?.enable ?? false,
-
-          'web_activity.enable': web.enable ?? false
         }
       },
 
@@ -375,21 +266,9 @@ export function supportGuoba () {
             }
           }
 
-          // ---------- MihoyoBBSTools 模板配置：直接读写 YAML ----------
-          const bbsTemplate = readBbsToolsTemplateRaw()
-          // 逐键取值：表单值 → 文件当前值 → 参考默认值。
-          // 用 setByPath 逐层建对象，模板缺 genshin / web_activity 等节时不会再 TypeError。
-          for (const [key, fallback] of BBS_TEMPLATE_FIELDS) {
-            const current = getByPath(bbsTemplate, key)
-            setByPath(bbsTemplate, key, data[key] ?? current ?? fallback)
-          }
-
-          const bbsText = YAML.stringify(bbsTemplate)
-
           // ---------- 全部验证通过后才落盘 ----------
           writeConfigAtomic(CONFIG_PATH(), text)
           if (groupText !== null) writeConfigAtomic(GROUP_CONFIG_PATH(), groupText)
-          writeConfigAtomic(BBS_TOOLS_TEMPLATE_PATH(), bbsText)
 
           // 清除 gsCfg 缓存
           delete gsCfg.config.config

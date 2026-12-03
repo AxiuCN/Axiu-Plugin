@@ -109,6 +109,33 @@ async function doRefresh (ltuid, found) {
  * @param {boolean} cached 是否写缓存
  * @returns {Promise<object|false>} 重试结果；无法刷新时返回 false
  */
+/**
+ * 按 ltuid 用 stoken 换一套新 CK 并回写账号（签到等非 MysApi 链路复用）
+ *
+ * 与 `refreshAndRetry` 共用同一把按 ltuid 的互斥锁，避免并发重复换票。
+ * @param {string} ltuid 米游社账号 ID
+ * @returns {Promise<string|null>} 新 cookie，无法刷新返回 null
+ */
+export async function refreshCkByLtuid (ltuid) {
+  const key = String(ltuid || '')
+  if (!key) return null
+  const found = await findStokenByLtuid(key)
+  if (!found) return null
+
+  const running = refreshLocks.get(key)
+  if (running) return running
+
+  let resolveLock
+  const lock = new Promise(resolve => (resolveLock = resolve))
+  refreshLocks.set(key, lock)
+  try {
+    return await doRefresh(key, found)
+  } finally {
+    resolveLock(null)
+    refreshLocks.delete(key)
+  }
+}
+
 export async function refreshAndRetry (mysApi, type, data, cached, found = null) {
   const ltuid = found ? String(found.stoken.stuid) : getLtuid(mysApi.cookie)
   if (!ltuid) return false

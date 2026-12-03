@@ -26,6 +26,10 @@ if (!fs.existsSync(configFile) && fs.existsSync(exampleFile)) {
 gsCfg.copyPath();
 gsCfg.startGT();
 
+// 退役子模块残留清理（临时机制，见 model/LegacyCleanup.js）
+const { runLegacyCleanup } = await import('./model/LegacyCleanup.js');
+await runLegacyCleanup();
+
 const files = await readdir('./plugins/Axiu-Plugin/apps').catch((err) => {
   logger.error(err);
 });

@@ -33,28 +33,33 @@ api:
 
 # 米游社签到
 signin:
-  # 是否启用自动签到
+  # 是否启用定时自动签到
   enable: true
-  # 是否启用手动签到（#签到 / #全部签到）
-  manualSignin: true
-  # 签到时间 cron 表达式（Quartz格式），默认每天5:00
-  schedule: "0 0 5 * * ? *"
-  # cookie 刷新策略：onDemand=仅在签到失败(cookie过期)时刷新（默认，省换ck次数、少撞风控）；scheduled=按 refreshSchedule 定时全量刷新
-  refreshMode: onDemand
-  # 定时全量刷新 cookie 的 cron 表达式（仅 refreshMode=scheduled 时生效），默认每天4:30
-  refreshSchedule: "0 30 4 * * ? *"
-  # 随机延迟上限（分钟），0=不延迟
-  randomDelayMin: 0
-  # Python 命令
-  pythonCommand: python
-  # 自动签到完成后在群内通知
-  notifyGroup: true
-  # 签到报告发送的目标群号，逗号分隔，为空则仅通知 master
+  # 签到时间 cron（Quartz），默认每天 5:00
+  schedule: "0 0 5 * * ?"
+  # 要签的游戏（用户在该游戏有 CK 才会签）
+  games:
+    gs: true
+    sr: true
+    zzz: true
+  # 社区签到：版块签到默认开启，帖子任务默认关闭
+  bbs:
+    enable: true
+    # 版块 id，逗号分隔（1 崩坏3 / 2 原神 / 5 大别野 / 6 星铁 / 8 绝区零）
+    gids: "5,2"
+    read: false
+    like: false
+    cancelLike: false
+    share: false
+    readNum: 3
+    likeNum: 5
+  # 云游戏（当前只支持云原神）
+  cloud:
+    genshin: false
+  # 签到报告发送的目标群号，逗号分隔，为空则只发 master
   reportGroups: ""
   # 过码最大重试次数
   captchaRetries: 3
-  # 过码超时（秒）
-  captchaTimeout: 240
 
 # 原神深渊查询
 gsAbyss:

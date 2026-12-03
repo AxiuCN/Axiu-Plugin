@@ -27,7 +27,47 @@ export const resolveExamplePath = () => path.join(resolvedConfigDir(), 'config.y
 const defaultConfig = {
   srChallenge: { enabled: true },
   srChallengeRank: { enabled: true, rankNumber: 20 },
-  proxySpeak: { enabled: true }
+  proxySpeak: { enabled: true },
+  signin: {
+    enable: true,
+    schedule: '0 0 5 * * ?',
+    games: { gs: true, sr: true, zzz: true },
+    bbs: {
+      enable: true,
+      gids: '5,2',
+      read: false,
+      like: false,
+      cancelLike: false,
+      share: false,
+      readNum: 3,
+      likeNum: 5
+    },
+    cloud: { genshin: false },
+    reportGroups: '',
+    captchaRetries: 3
+  }
+}
+
+/**
+ * 合并 signin 段：老配置文件只有部分键时，缺的键用默认值补齐
+ *
+ * 签到改成 CK 驱动后键名整批换了（旧的 manualSignin / pythonCommand 已废弃）。
+ * 用户没重跑锅巴保存时，文件里的 `signin:` 仍是老结构——直接顶替默认值会让
+ * `signin.bbs` 整个缺失，签到就静默不签社区。这里按三层做浅合并。
+ *
+ * @param {object} parsed 文件里读出来的配置
+ * @returns {object} 合并后的 signin 段
+ */
+function mergeSigninConfig (parsed = {}) {
+  const def = defaultConfig.signin
+  const cur = parsed.signin || {}
+  return {
+    ...def,
+    ...cur,
+    games: { ...def.games, ...(cur.games || {}) },
+    bbs: { ...def.bbs, ...(cur.bbs || {}) },
+    cloud: { ...def.cloud, ...(cur.cloud || {}) }
+  }
 }
 
 /**
@@ -40,7 +80,8 @@ export function getPluginConfig () {
   const example = resolveExamplePath()
   if (fs.existsSync(file)) {
     try {
-      return { ...defaultConfig, ...YAML.parse(fs.readFileSync(file, 'utf8')) }
+      const parsed = YAML.parse(fs.readFileSync(file, 'utf8'))
+      return { ...defaultConfig, ...parsed, signin: mergeSigninConfig(parsed) }
     } catch (e) {
       logger?.warn('[Axiu-Plugin] 配置文件解析失败，使用默认配置')
       return defaultConfig
@@ -50,7 +91,8 @@ export function getPluginConfig () {
     fs.copyFileSync(example, file)
     logger?.info('[Axiu-Plugin] 已从 config.yaml.example 创建配置文件')
     try {
-      return { ...defaultConfig, ...YAML.parse(fs.readFileSync(file, 'utf8')) }
+      const parsed = YAML.parse(fs.readFileSync(file, 'utf8'))
+      return { ...defaultConfig, ...parsed, signin: mergeSigninConfig(parsed) }
     } catch (e) {
       return defaultConfig
     }
@@ -175,4 +217,3 @@ export function writeConfigAtomic (file, text) {
 }
 
 export { pluginRoot, configDir, configFile, exampleFile }
-

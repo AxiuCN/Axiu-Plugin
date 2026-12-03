@@ -3,7 +3,6 @@
  *
  * - #9 星铁「垫 N」兜底方向：记录规范是「新在前」，旧实现固定从数组末尾（最旧端）数
  * - #10 排行榜名次与展示值必须来自同一次观测：名次取最优、`extra` 却取最新
- * - #7 锅巴写 MihoyoBBSTools 模板：模板缺节会 TypeError、未提交的键被默认值抹掉、非原子写
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -14,7 +13,7 @@ import { checker, importMod, installFrameworkStubs, pluginRoot, tmpDir } from '.
 const cfgDir = path.join(tmpDir, 'review-c-cfg')
 fs.rmSync(cfgDir, { recursive: true, force: true })
 fs.mkdirSync(cfgDir, { recursive: true })
-for (const name of ['config.yaml.example', 'group_config.yaml.example', 'MihoyoBBSTools_config.yaml.example']) {
+for (const name of ['config.yaml.example', 'group_config.yaml.example']) {
   const src = path.join(pluginRoot, 'config', name)
   if (fs.existsSync(src)) fs.copyFileSync(src, path.join(cfgDir, name))
 }
@@ -104,66 +103,6 @@ console.log('\n=== #10 星铁侧同样成立 ===')
   check('更差的分不覆盖名次键', slot.scores.score === 500, String(slot.scores.score))
   check('展示总分也保持 500（旧实现会变成 100）', slot.extra.total_score === 500, String(slot.extra.total_score))
   check('累计类字段仍刷新（战斗 9）', slot.extra.battle_num === 9, String(slot.extra.battle_num))
-}
-
-console.log('\n=== #7 锅巴写模板：未提交的键沿用文件值 ===')
-{
-  const info = supportGuoba().configInfo
-  const Result = { ok: () => ({ status: 'ok' }), error: msg => ({ status: 'error', msg }) }
-  const bbsPath = path.join(cfgDir, 'MihoyoBBSTools_config.yaml')
-
-  // 用完整的参考模板，先把 like 手动打开
-  fs.copyFileSync(path.join(pluginRoot, 'config', 'MihoyoBBSTools_config.yaml.example'), bbsPath)
-  const full = YAML.parse(fs.readFileSync(bbsPath, 'utf8'))
-  full.mihoyobbs = { ...(full.mihoyobbs || {}), enable: true, checkin: true, like: true }
-  fs.writeFileSync(bbsPath, YAML.stringify(full), 'utf8')
-
-  const data = info.getConfigData()
-  check('读回时 like 是文件里的 true', data['mihoyobbs.like'] === true, String(data['mihoyobbs.like']))
-  delete data['mihoyobbs.like'] // 模拟面板没提交这个键
-  const res = await info.setConfigData(data, { Result })
-  check('保存成功', res?.status === 'ok', JSON.stringify(res))
-  const after = YAML.parse(fs.readFileSync(bbsPath, 'utf8'))
-  check('未提交的 like 沿用文件值（旧实现被默认 false 抹掉）', after.mihoyobbs?.like === true, JSON.stringify(after.mihoyobbs))
-}
-
-console.log('\n=== #7 锅巴写模板：模板缺节不炸、原子写 ===')
-{
-  const info = supportGuoba().configInfo
-  const Result = { ok: () => ({ status: 'ok' }), error: msg => ({ status: 'error', msg }) }
-  const bbsPath = path.join(cfgDir, 'MihoyoBBSTools_config.yaml')
-
-  // 故意给一份缺 games.cn.genshin / web_activity 的模板
-  fs.writeFileSync(bbsPath, [
-    'account:',
-    '  cookie: ""',
-    'mihoyobbs:',
-    '  enable: true',
-    '  checkin: true',
-    'games:',
-    '  cn:',
-    '    enable: true',
-    '  os: {}',
-    ''
-  ].join('\n'), 'utf8')
-
-  const data = info.getConfigData()
-  let res
-  let threw = false
-  try {
-    res = await info.setConfigData(data, { Result })
-  } catch {
-    threw = true
-  }
-  check('模板缺节时保存不抛 TypeError', threw === false)
-  check('保存成功（旧实现报 Cannot set properties of undefined）', res?.status === 'ok', JSON.stringify(res))
-
-  const after = YAML.parse(fs.readFileSync(bbsPath, 'utf8'))
-  check('缺的节被逐层建出来', after.games?.cn?.genshin?.checkin === true, JSON.stringify(after.games?.cn))
-  check('web_activity 也建出来了', after.web_activity?.enable === false, JSON.stringify(after.web_activity))
-
-  const leftovers = fs.readdirSync(cfgDir).filter(f => f.includes('.tmp') || f.endsWith('.bak'))
-  check('原子写不留临时文件', leftovers.length === 0, leftovers.join(','))
 }
 
 finish()

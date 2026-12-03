@@ -1,0 +1,88 @@
+/**
+ * 云原神链路（model/signin/cloudGenshin.js）
+ *
+ * 重点守 combo_token 的 si 算法（文档里有抓包 fixture）、以及 -100 时的重新换票。
+ */
+import { checker, importMod, installFrameworkStubs } from './_helper.mjs'
+
+const { check, finish } = checker()
+installFrameworkStubs()
+
+let routes = {}
+const calls = []
+globalThis.fetch = async (url, options = {}) => {
+  const u = String(url)
+  calls.push({ url: u, options })
+  const hit = Object.keys(routes).find(key => u.includes(key))
+  const body = hit ? routes[hit] : { retcode: -404, message: 'no stub' }
+  const payload = typeof body === 'function' ? body(u, options) : body
+  return { ok: true, status: 200, text: async () => JSON.stringify(payload) }
+}
+
+const { buildComboToken, signCloudGenshin } = await importMod('model/signin/cloudGenshin.js')
+
+console.log('=== combo_token 组装（对齐抓包 fixture） ===')
+{
+  const header = buildComboToken({
+    openId: '100000001',
+    comboToken: 'v2_0123456789abcdef0123456789abcdef01234567'
+  })
+  check('格式 ai/ci/oi/ct/si/bi', /^ai=4;ci=1;oi=100000001;ct=v2_[0-9a-f]+;si=[0-9a-f]{64};bi=hk4e_cn$/.test(header), header)
+  const si = header.split('si=')[1].split(';')[0]
+  check('si 与文档 fixture 一致', si === 'c3cfb041cd387fde2a35c075b8689d6cb8c0f33ef01cf11d95767ae7afc585c0', si)
+}
+
+console.log('=== 签到：换票 → 钱包 → 发放时长 ===')
+{
+  calls.length = 0
+  routes = {
+    'webVerifyForGame': { retcode: 0, data: { user_info: { aid: '100000001' } } },
+    'webLogin': { retcode: 0, data: { open_id: '100000001', combo_token: 'v2_abc' } },
+    'wallet/get': { retcode: 0, data: { free_time: { free_time: 120, send_freetime: 60 }, play_card: { short_msg: '未开通' }, coin: { coin_num: 10 } } }
+  }
+  const r = await signCloudGenshin({ ck: 'ltuid=1;cookie_token=t' })
+  check('状态 signed', r.status === 'signed', JSON.stringify(r))
+  check('报告发放分钟数', r.freeMinutes === 120, String(r.freeMinutes))
+  check('带畅玩卡与米云币', r.playCard === '未开通' && r.coin === 10, JSON.stringify(r))
+  check('先校验会话再换票', calls.findIndex(c => c.url.includes('webVerifyForGame')) < calls.findIndex(c => c.url.includes('webLogin')))
+  check('钱包请求带 combo_token', String(calls.find(c => c.url.includes('wallet/get'))?.options?.headers?.['x-rpc-combo_token']).startsWith('ai=4;ci=1;'))
+}
+
+console.log('=== combo_token 失效：重换一次 ===')
+{
+  let walletHits = 0
+  routes = {
+    'webVerifyForGame': { retcode: 0, data: {} },
+    'webLogin': { retcode: 0, data: { open_id: '100000001', combo_token: 'v2_abc' } },
+    'wallet/get': () => {
+      walletHits++
+      return walletHits === 1
+        ? { retcode: -100, message: 'TOKEN_INVALID' }
+        : { retcode: 0, data: { free_time: { free_time: 60, send_freetime: 60 }, play_card: { short_msg: '' }, coin: { coin_num: 0 } } }
+    }
+  }
+  const r = await signCloudGenshin({ ck: 'ck' })
+  check('-100 后重换并成功', r.status === 'signed' && walletHits === 2, JSON.stringify({ r, walletHits }))
+}
+
+console.log('=== 换票失败 ===')
+{
+  routes = { 'webVerifyForGame': { retcode: 0, data: {} }, 'webLogin': { retcode: -100, message: '登录失效' } }
+  check('通行证失效 → ckExpired', (await signCloudGenshin({ ck: 'ck' })).status === 'ckExpired')
+
+  routes = { 'webVerifyForGame': { retcode: 0, data: {} }, 'webLogin': { retcode: 0, data: {} } }
+  check('拿不到 combo_token → failed', (await signCloudGenshin({ ck: 'ck' })).status === 'failed')
+}
+
+console.log('=== 未获得时长（已签或达上限） ===')
+{
+  routes = {
+    'webVerifyForGame': { retcode: 0, data: {} },
+    'webLogin': { retcode: 0, data: { open_id: '1', combo_token: 'v2_abc' } },
+    'wallet/get': { retcode: 0, data: { free_time: { free_time: 700, send_freetime: 0 }, play_card: { short_msg: '' }, coin: { coin_num: 0 } } }
+  }
+  const r = await signCloudGenshin({ ck: 'ck' })
+  check('状态 none（不是失败）', r.status === 'none', JSON.stringify(r))
+}
+
+finish()

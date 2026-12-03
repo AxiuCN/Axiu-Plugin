@@ -153,7 +153,7 @@ export class RankRefreshApp extends plugin {
 
   // ==================== 汇总与通知 ====================
 
-  /** 组装刷新汇总文本（口径参考 apps/mysSignin.js 的报告格式，文案独立） */
+  /** 组装刷新汇总文本（口径参考签到报告：统计头 + 失败明细） */
   _buildSummary ({ axiu, miao, minutes }) {
     const lines = ['--- 排行定时刷新汇总 ---', `耗时: ${minutes} 分钟`]
 
@@ -174,7 +174,7 @@ export class RankRefreshApp extends plugin {
     return lines.join('\n')
   }
 
-  /** 私聊 master 汇总（取主人口径与 apps/mysSignin.js 一致） */
+  /** 私聊 master 汇总（取主人口径与签到报告一致） */
   async _notifyMaster (text) {
     try {
       const masterQQ = (await import('../../../lib/config/config.js')).default?.masterQQ

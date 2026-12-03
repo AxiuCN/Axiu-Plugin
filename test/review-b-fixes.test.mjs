@@ -13,88 +13,46 @@ const store = installFrameworkStubs()
 globalThis.plugin = class { constructor (cfg = {}) { Object.assign(this, cfg) } }
 
 const { default: stokenStore } = await importMod('model/stokenStore.js')
-const {
-  registerGroupMembers,
-  tryAcquireBatchLock,
-  releaseBatchLock,
-  acquireBatchLockWaiting,
-  tryAcquireUserLock,
-  releaseUserLock,
-  isBatchRunning
-} = await importMod('modules/mysSignin/signinManager.js')
+const lock = await importMod('modules/signin/lock.js')
 
 const { check, finish } = checker()
 
-console.log('=== #3 无 stoken 的成员：直接跳过、不计失败、不空等 ===')
+console.log('=== 签到锁：单用户锁与批量锁分开，让路方向单向 ===')
 {
-  const raw = stokenStore.getUserStoken
-  stokenStore.getUserStoken = async () => ({})
-  try {
-    const t0 = Date.now()
-    const r = await registerGroupMembers(['10001', '10002', '10003'])
-    const cost = Date.now() - t0
-    check('无 stoken 的成员计入 skipped', r.skipped === 3, JSON.stringify(r))
-    check('不再被计为注册失败（旧实现 failed=3）', r.failed.length === 0, JSON.stringify(r.failed))
-    check('没有真实注册成功的成员时 ok 为 false', r.ok === false, String(r.ok))
-    // 旧实现每个成员 await randomDelay(1000, 3000)，3 个至少 3 秒
-    check('没有白白等待随机延迟', cost < 800, `${cost}ms`)
-  } finally {
-    stokenStore.getUserStoken = raw
-  }
+  check('同一用户不可重入', lock.tryAcquireUser('1') === true && lock.tryAcquireUser('1') === false)
+  check('不同用户互不影响', lock.tryAcquireUser('2') === true)
+  check('用户持锁不妨碍批量任务', lock.tryAcquireBatch('manual') === true)
+  check('批量任务在跑时单用户让路', lock.tryAcquireUser('3') === false)
+  check('batchBusy 反映批量状态', lock.batchBusy() === true)
+  lock.releaseBatch()
+  check('批量结束后单用户可拿锁', lock.tryAcquireUser('3') === true)
+  lock.releaseUser('1'); lock.releaseUser('2'); lock.releaseUser('3')
+  check('释放后可再次拿锁', lock.tryAcquireUser('1') === true && (lock.releaseUser('1'), true))
 }
 
-console.log('\n=== #3 跨群去重：同一 QQ 只处理一次 ===')
-{
-  const raw = stokenStore.getUserStoken
-  stokenStore.getUserStoken = async () => ({})
-  try {
-    const seen = new Set()
-    const first = await registerGroupMembers(['10001', '10002'], seen)
-    const second = await registerGroupMembers(['10002', '10003'], seen)
-    check('第一个群处理 2 人', first.total === 2, JSON.stringify(first))
-    check('第二个群只处理未出现过的 1 人（旧实现会重复处理 10002）', second.total === 1, JSON.stringify(second))
-    check('全局已记录 3 个 QQ', seen.size === 3, [...seen].join(','))
-  } finally {
-    stokenStore.getUserStoken = raw
-  }
-}
-
-console.log('\n=== #2 单用户锁与批量锁分开 ===')
-{
-  check('同一用户不可重入', tryAcquireUserLock('1') === true && tryAcquireUserLock('1') === false)
-  check('不同用户互不影响', tryAcquireUserLock('2') === true)
-  check('用户持锁不妨碍批量任务（旧实现会被卡住）', tryAcquireBatchLock() === true)
-  check('批量任务在跑时单用户命令让路', tryAcquireUserLock('3') === false)
-  check('isBatchRunning 反映批量状态', isBatchRunning() === true)
-  releaseBatchLock()
-  check('批量结束后单用户可拿锁', tryAcquireUserLock('3') === true)
-  releaseUserLock('1'); releaseUserLock('2'); releaseUserLock('3')
-  check('释放后同一用户可再次拿锁', tryAcquireUserLock('1') === true && (releaseUserLock('1'), true))
-}
-
-console.log('\n=== #2 定时任务拿不到锁时排队等待，而不是整天跳过 ===')
+console.log('=== 定时任务拿不到锁时排队等待，而不是整天跳过 ===')
 {
   const t0 = Date.now()
-  const got = await acquireBatchLockWaiting(300, 50)
+  const got = await lock.acquireBatchWaiting('cron', 300, 50)
   check('空闲时立即拿到', got === true && Date.now() - t0 < 200, `${Date.now() - t0}ms`)
-  releaseBatchLock()
+  lock.releaseBatch()
 
-  tryAcquireBatchLock()
+  lock.tryAcquireBatch('busy')
   const t1 = Date.now()
-  const got2 = await acquireBatchLockWaiting(250, 50)
+  const got2 = await lock.acquireBatchWaiting('cron', 250, 50)
   const waited = Date.now() - t1
-  check('被占用时确实等待后放弃（旧实现 0ms 直接返回）', got2 === false && waited >= 200, `${waited}ms`)
-  releaseBatchLock()
-  check('释放后恢复可用', tryAcquireBatchLock() === true && (releaseBatchLock(), true))
+  check('被占用时确实等待后放弃', got2 === false && waited >= 200, `${waited}ms`)
+  lock.releaseBatch()
+  check('释放后恢复可用', lock.tryAcquireBatch('after') === true && (lock.releaseBatch(), true))
 }
 
-console.log('\n=== #2 命令侧接线：用户锁 / 批量锁 / 定时排队 ===')
+console.log('=== 签到入口接线（静态约束） ===')
 {
-  const src = fs.readFileSync(path.join(pluginRoot, 'apps/mysSignin.js'), 'utf8')
-  check('不再引用旧的全局锁', !src.includes('tryAcquireAutoSignin'))
-  check('用户命令走按 QQ 的锁', /tryAcquireUserLock\(e\.user_id\)/.test(src))
-  check('批量命令走批量锁', /tryAcquireBatchLock\(\)/.test(src))
-  check('定时任务排队等锁而不是直接返回', /acquireBatchLockWaiting\(\)/.test(src))
+  const src = fs.readFileSync(path.join(pluginRoot, 'apps/signin.js'), 'utf8')
+  check('命令侧用按 QQ 的用户锁', /tryAcquireUser\(qq\)/.test(src))
+  check('批量命令用批量锁', /tryAcquireBatch\('manual-all'\)/.test(src))
+  check('定时任务排队等锁', /acquireBatchWaiting\('cron'\)/.test(src))
+  check('签到只按 CK 判定（不再有 profile/注册命令）', !src.includes('注册自动签到') && !src.includes('注册本群签到'))
 }
 
 console.log('\n=== #1 入群审核的配置与监听器只在模块级建一次 ===')

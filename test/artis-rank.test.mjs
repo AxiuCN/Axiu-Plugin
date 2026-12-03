@@ -29,7 +29,7 @@ globalThis.plugin = class { constructor (cfg = {}) { Object.assign(this, cfg) } 
 const cfgDir = path.join(tmpDir, 'artis-rank-cfg')
 fs.rmSync(cfgDir, { recursive: true, force: true })
 fs.mkdirSync(cfgDir, { recursive: true })
-for (const name of ['config.yaml.example', 'group_config.yaml.example', 'MihoyoBBSTools_config.yaml.example']) {
+for (const name of ['config.yaml.example', 'group_config.yaml.example']) {
   fs.copyFileSync(path.join(pluginRoot, 'config', name), path.join(cfgDir, name))
 }
 process.env.AXIU_CONFIG_DIR = cfgDir

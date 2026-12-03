@@ -1,0 +1,245 @@
+/**
+ * 社区签到（米游社讨论区）
+ *
+ * 版块签到默认开启；看帖 / 点赞 / 取消点赞 / 分享默认关闭。
+ * 任务是否已完成先查 `getUserMissionsState`，避免重复请求触发风控。
+ * 接口与盐值口径对齐 MihoyoBBSTools `mihoyobbs.py`（DS v1 用于任务列表，DS2 用于签到与点赞）。
+ */
+import { BBS_API, USER_AGENT, APP_VERSION, dsWeb, dsApp, dsPost, requestJson } from './client.js'
+
+/** 版块表：id=签到接口的 gids，forumId=帖子列表的 forum_id */
+export const BBS_FORUMS = {
+  1: { id: '1', forumId: '1', name: '崩坏3' },
+  2: { id: '2', forumId: '26', name: '原神' },
+  3: { id: '3', forumId: '30', name: '崩坏2' },
+  4: { id: '4', forumId: '37', name: '未定事件簿' },
+  5: { id: '5', forumId: '34', name: '大别野' },
+  6: { id: '6', forumId: '52', name: '崩坏：星穹铁道' },
+  8: { id: '8', forumId: '57', name: '绝区零' }
+}
+
+/** 任务 id → 业务名 */
+const MISSIONS = {
+  58: { key: 'sign', done: 'is_get_award' },
+  59: { key: 'read', done: 'is_get_award', num: 'read_num' },
+  60: { key: 'like', done: 'is_get_award', num: 'like_num' },
+  61: { key: 'share', done: 'is_get_award' }
+}
+
+/**
+ * 社区 App 头
+ * @param {string} ck
+ * @returns {object}
+ */
+function appHeaders (ck) {
+  return {
+    DS: dsApp(),
+    Cookie: ck,
+    'x-rpc-client_type': '2',
+    'x-rpc-app_version': APP_VERSION,
+    'x-rpc-sys_version': '12',
+    'x-rpc-channel': 'miyousheluodi',
+    'x-rpc-csm_source': 'discussion',
+    'Content-Type': 'application/json; charset=UTF-8',
+    Referer: 'https://app.mihoyo.com',
+    'User-Agent': 'okhttp/4.9.3'
+  }
+}
+
+/**
+ * 社区网页头（任务列表用）
+ * @param {string} ck
+ * @returns {object}
+ */
+function webHeaders (ck) {
+  return {
+    Accept: 'application/json, text/plain, */*',
+    DS: dsWeb(),
+    Cookie: ck,
+    Origin: 'https://webstatic.mihoyo.com',
+    Referer: 'https://webstatic.mihoyo.com',
+    'x-rpc-app_version': APP_VERSION,
+    'x-rpc-client_type': '5',
+    'X-Requested-With': 'com.mihoyo.hyperion',
+    'User-Agent': USER_AGENT
+  }
+}
+
+/**
+ * 读取今日任务状态
+ * @param {string} ck
+ * @returns {Promise<{ok: boolean, retcode: number, canGet: number, already: number, total: number, done: object, need: object}>}
+ */
+export async function getTaskState (ck) {
+  const url = `${BBS_API}/apihub/wapi/getUserMissionsState?point_sn=myb`
+  const res = await requestJson(url, { headers: webHeaders(ck) })
+  const json = res.json || {}
+  const retcode = Number(json.retcode ?? -1)
+  const data = json.data || {}
+  const done = { sign: false, read: false, like: false, share: false }
+  const need = { read: 3, like: 5 }
+
+  if (retcode === 0) {
+    if (Number(data.can_get_points) === 0) {
+      done.sign = true
+      done.read = true
+      done.like = true
+      done.share = true
+    } else {
+      for (const [id, meta] of Object.entries(MISSIONS)) {
+        const state = (data.states || []).find(x => Number(x.mission_id) === Number(id))
+        if (!state) continue
+        if (state[meta.done]) done[meta.key] = true
+        else if (meta.num) need[meta.key] = Math.max(0, need[meta.key] - Number(state.happened_times || 0))
+      }
+    }
+  }
+  return {
+    ok: retcode === 0,
+    retcode,
+    canGet: Number(data.can_get_points || 0),
+    already: Number(data.already_received_points || 0),
+    total: Number(data.total_points || 0),
+    done,
+    need
+  }
+}
+
+/**
+ * 版块签到
+ * @param {{ck: string, gid: string}} p
+ * @returns {Promise<{status: 'signed'|'already'|'captcha'|'ckExpired'|'failed', message: string}>}
+ */
+export async function signForum ({ ck, gid }) {
+  const body = JSON.stringify({ gids: gid })
+  const res = await requestJson(`${BBS_API}/apihub/app/api/signIn`, {
+    method: 'POST',
+    headers: { ...appHeaders(ck), DS: dsPost(body) },
+    body
+  })
+  const json = res.json || {}
+  const code = Number(json.retcode ?? -1)
+  const message = String(json.message || '')
+
+  // 已签到也是 retcode 0，只能按文案区分（真实接口两种情况都返回 0）
+  if (code === 0 && /已签|已经签到|签到了/.test(message)) return { status: 'already', message }
+  if (code === 0) return { status: 'signed', message: message || '签到成功' }
+  if (code === 1034 || code === 10035) return { status: 'captcha', message: message || '触发验证码' }
+  if (code === -100) return { status: 'ckExpired', message: message || 'CK 失效' }
+  if (/已签|已经签到|签到了/.test(message)) return { status: 'already', message }
+  return { status: 'failed', message: message || `(${code})` }
+}
+
+/**
+ * 帖子列表（看帖/点赞/分享取目标用）
+ * @param {{ck: string, forumId?: string, size?: number}} p
+ * @returns {Promise<Array<{postId: string, subject: string}>>}
+ */
+export async function getPostList ({ ck, forumId = '34', size = 20 }) {
+  const url = `${BBS_API}/post/api/getForumPostList?forum_id=${forumId}&is_good=false&is_hot=false&page_size=${size}&sort_type=1`
+  const res = await requestJson(url, { headers: webHeaders(ck) })
+  return (res.json?.data?.list || []).map(item => ({
+    postId: String(item?.post?.post_id || ''),
+    subject: String(item?.post?.subject || '')
+  })).filter(p => p.postId)
+}
+
+/**
+ * 看帖
+ * @param {{ck: string, postId: string}} p
+ * @returns {Promise<boolean>}
+ */
+export async function readPost ({ ck, postId }) {
+  const res = await requestJson(`${BBS_API}/post/api/getPostFull?post_id=${postId}`, { headers: webHeaders(ck) })
+  return res.json?.message === 'OK'
+}
+
+/**
+ * 点赞 / 取消点赞
+ * @param {{ck: string, postId: string, cancel?: boolean}} p
+ * @returns {Promise<boolean>}
+ */
+export async function votePost ({ ck, postId, cancel = false }) {
+  const body = JSON.stringify({ post_id: postId, is_cancel: cancel })
+  const res = await requestJson(`${BBS_API}/apihub/sapi/upvotePost`, {
+    method: 'POST',
+    headers: { ...appHeaders(ck), DS: dsPost(body) },
+    body
+  })
+  return res.json?.message === 'OK'
+}
+
+/**
+ * 分享
+ * @param {{ck: string, postId: string}} p
+ * @returns {Promise<boolean>}
+ */
+export async function sharePost ({ ck, postId }) {
+  const res = await requestJson(`${BBS_API}/apihub/api/getShareConf?entity_id=${postId}&entity_type=1`, {
+    headers: webHeaders(ck)
+  })
+  return res.json?.message === 'OK'
+}
+
+/**
+ * 执行社区签到（版块签到 + 可选任务）
+ * @param {{ck: string, options?: {gids?: string[], read?: boolean, like?: boolean, cancelLike?: boolean, share?: boolean,
+ *   readNum?: number, likeNum?: number}}} p
+ * @returns {Promise<{status: 'signed'|'already'|'partial'|'failed'|'ckExpired'|'captcha', message: string, detail: string[]}>}
+ */
+export async function runBbs ({ ck, options = {} }) {
+  const {
+    gids = ['5', '2'],
+    read = false,
+    like = false,
+    cancelLike = false,
+    share = false,
+    readNum = 3,
+    likeNum = 5
+  } = options
+
+  const state = await getTaskState(ck)
+  if (!state.ok && state.retcode === -100) return { status: 'ckExpired', message: 'CK 失效', detail: [] }
+  if (!state.ok) return { status: 'failed', message: `任务状态查询失败(${state.retcode})`, detail: [] }
+
+  const detail = []
+  let signed = 0
+  let already = 0
+  let failed = 0
+
+  for (const gid of gids) {
+    const forum = BBS_FORUMS[gid]
+    if (!forum) continue
+    const ret = await signForum({ ck, gid: forum.id })
+    if (ret.status === 'signed') { signed++; detail.push(`${forum.name}：${ret.message}`) }
+    else if (ret.status === 'already') { already++; detail.push(`${forum.name}：今天已签`) }
+    else if (ret.status === 'ckExpired') return { status: 'ckExpired', message: ret.message, detail }
+    else if (ret.status === 'captcha') return { status: 'captcha', message: ret.message, detail }
+    else { failed++; detail.push(`${forum.name}：${ret.message}`) }
+  }
+
+  const needRead = read && !state.done.read && readNum > 0
+  const needLike = like && !state.done.like && likeNum > 0
+  const needShare = share && !state.done.share
+  if (needRead || needLike || needShare) {
+    const posts = await getPostList({ ck })
+    let readLeft = needRead ? readNum : 0
+    let likeLeft = needLike ? likeNum : 0
+    let shareDone = !needShare
+    for (const post of posts) {
+      if (readLeft > 0) { await readPost({ ck, postId: post.postId }); readLeft-- }
+      if (likeLeft > 0) {
+        const ok = await votePost({ ck, postId: post.postId })
+        if (ok && cancelLike) await votePost({ ck, postId: post.postId, cancel: true })
+        likeLeft--
+      }
+      if (!shareDone) shareDone = await sharePost({ ck, postId: post.postId })
+      if (readLeft <= 0 && likeLeft <= 0 && shareDone) break
+    }
+    detail.push('帖子任务：已执行')
+  }
+
+  const status = failed > 0 && signed === 0 ? 'failed' : (signed === 0 ? 'already' : (failed > 0 ? 'partial' : 'signed'))
+  const message = `成功 ${signed}、已签 ${already}、失败 ${failed}`
+  return { status, message, detail }
+}

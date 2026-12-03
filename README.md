@@ -107,47 +107,23 @@ sk（stoken）/ ck（cookie）/ uid 三层凭据的查看与解绑。
 
 ### 米游社签到
 
-基于 [MihoyoBBSTools](https://github.com/Womsxd/MihoyoBBSTools)（Python，git 子模块）的社区+游戏签到。
-
-**环境初始化**（首次使用）：
-```bash
-#初始化签到环境
-```
-自动检查 Python、安装依赖、拉取子模块。**运行环境要求：Python 3.12+、Node 22+**（签到桥接与插件代码用到 `dict | None`、`AbortSignal.timeout` 等较新语法，低版本会直接报错）。依赖安装失败时自动处理常见问题，仍失败则透出真实错误便于排查：
-- 未检测到 pip → 自动执行 `ensurepip --upgrade` 后重试
-- 系统 Python 受 PEP 668 保护（Debian 12+ / Ubuntu 23.04+）→ 自动加 `--break-system-packages` 重试
-- 连接 PyPI 失败 → 自动切换清华镜像重试
-- 全部重试仍失败 → 返回错误输出尾部（stderr 不再被吞），并提示手动处理
-
-**命令**：
+JS 自实现（2.10.0 起不再依赖 Python / MihoyoBBSTools），判定门是**你在该游戏有没有 CK**：
+有就签该游戏下的全部 UID，没有就跳过。
 
 | 命令 | 说明 |
 |------|------|
-| `#初始化签到环境` | 检查 Python、自动安装依赖、拉取 MihoyoBBSTools 子模块（仅 master） |
-| `#注册自动签到` | 用已绑定的 stoken 注册签到，生成个人签到配置（增量：已有账号更新、新增创建、残留清理） |
-| `#注册本群签到` | 为群内成员增量注册（仅群主/管理员） |
-| `#注册所有群签到` | 为机器人所在全部群的成员增量注册（仅 master） |
-| `#签到` | 手动执行当前用户的签到（兼容旧命令 `#开始签到` / `#手动签到`） |
-| `#全部签到` | 执行全部已注册用户的签到（仅 master） |
-| `#签到状态` | 查看已绑定账号数及每个签到配置的开关状态 |
-| `#刷新自动签到` | 用 stoken 刷新所有个人签到配置的 cookie |
-| `#删除签到` | 删除当前账号的全部签到配置（需重新 `#注册自动签到`） |
-| `#签到名单列表` | 列出所有已注册签到用户（仅 master） |
+| `#签到` | 签自己（兼容旧命令 `#开始签到` / `#手动签到` / `#测试签到`） |
+| `#签到状态` | 查看各游戏 CK/UID 覆盖、社区与云游戏开关、定时 |
+| `#全部签到` | 扫库全量签（仅 master） |
 
-- 每天 5:00 自动签到（cron 可配），完成后向 master 和配置群聊发送汇总
-- cookie 刷新默认「按需」：签到报 cookie/stoken 失效时才换票刷新并重跑一次。需要每天定时全量刷新时把 `signin.refreshMode` 设为 `scheduled`（此时 4:30 的 `refreshSchedule` 才生效）
-- 签到详细日志写入 `log/signin-{date}.log`，保留 7 天自动清理
-- 支持一个 QQ 绑定多个米游社账号（`{qq}_1.yaml`、`{qq}_2.yaml` …），同一 stuid 自动去重
-- 注册为增量语义：重复注册时已有账号原地更新 cookie，新增账号才新建配置；stoken 中已删除的账号对应配置自动清理
-- 社区签到触发验证码时自动过码（最多重试 3 次，复用现有过码平台）
-- stoken 失效自动清理：`#注册自动签到` 时 stoken 失效 → 自动删除该 stoken 条目并提示重新扫码；`#刷新自动签到` / 定时全量刷新时失效 → 自动删除对应签到配置 `{qq}_n.yaml`，避免自动签到持续失败空转（仅登录类错误触发，临时网络错误不误删）
-- 个人签到配置存储在 `tool/MihoyoBBSTools/MihoyoBBSTools/config/{qq}_n.yaml`
-- 可在锅巴后台配置签到时间、游戏开关、BBS 任务开关、报告群聊等
+- 每天 5:00 自动签到（cron 可配），完成后向 master 私聊与 `reportGroups` 里的群发文本报告
+- **社区签到默认开启**（米游社讨论区版块签到）；看帖 / 点赞 / 取消点赞 / 分享任务默认关闭，可在锅巴里单独打开
+- **云原神签到**可选（默认关闭）：用 stoken 现换 `combo_token`，不需要手工抓包；云绝区零暂不支持
+- CK 失效时自动用 stoken 换票重试一次；换不到只记失败，不会删你的 CK 或 stoken
+- 不再需要 `#注册自动签到` / `#刷新自动签到` / `#删除签到` 这类命令，也没有 `{qq}_n.yaml` 配置文件
 
-**手动配置**：
-- 签到主配置（schedule、refreshMode、refreshSchedule、pythonCommand、reportGroups 等）：`config/config.yaml` → `signin:` 段
-- 签到模板（游戏、BBS 任务开关）：`config/MihoyoBBSTools_config.yaml`
-
+**手动配置**：`config/config.yaml` → `signin:` 段（schedule、games、bbs、cloud、reportGroups）；
+旧版 `config/MihoyoBBSTools_config.yaml` 已废弃，升级时自动删除（不做备份）。
 ### 米游社验证码过码
 
 自动处理米游社 API 返回的 Geetest 验证码（retcode 1034/10035），支持三种过码平台 + 手动打码回退。

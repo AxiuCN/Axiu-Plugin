@@ -4,7 +4,6 @@
  * 每项对应一处真实缺陷，断言都按「还原修复就会转红」写：
  * - #15 排行开关命令在私聊里也会写库
  * - #8  `#签到状态` 用字符串 includes 判断，三游戏恒为开启
- * - #6  锅巴 schema 缺 `cloud_games.os.genshin.enable`，保存即把该开关抹成 false
  * - #11 `#刷新ck` 替换 `e.reply` 后没有还原
  * - #14 GT-Manual 的 listen 没有 error 监听
  * - #16 扫码防重复是「读 → 请求 → 写」，有竞态；轮询抛异常不释放占位
@@ -17,7 +16,7 @@ import { checker, importMod, installFrameworkStubs, pluginRoot, tmpDir } from '.
 const cfgDir = path.join(tmpDir, 'review-a-cfg')
 fs.rmSync(cfgDir, { recursive: true, force: true })
 fs.mkdirSync(cfgDir, { recursive: true })
-for (const name of ['config.yaml.example', 'group_config.yaml.example', 'MihoyoBBSTools_config.yaml.example']) {
+for (const name of ['config.yaml.example', 'group_config.yaml.example']) {
   const src = path.join(pluginRoot, 'config', name)
   if (fs.existsSync(src)) fs.copyFileSync(src, path.join(cfgDir, name))
 }
@@ -39,7 +38,6 @@ globalThis.fetch = async () => ({
   text: async () => '<html>bad gateway</html>'
 })
 
-const { parseSigninSwitches } = await importMod('modules/mysSignin/signinManager.js')
 const { supportGuoba } = await importMod('guoba/index.js')
 const { ChallengeApp } = await importMod('apps/challenge.js')
 const { QrLoginApp } = await importMod('apps/qrLogin.js')
@@ -53,79 +51,6 @@ const { default: GsChallengeRank } = await importMod('model/gsChallengeRank.js')
 
 const { check, finish } = checker()
 const yaml = obj => JSON.stringify(obj).replace(/"/g, '')
-
-console.log('=== #8 parseSigninSwitches：不再是「有 genshin: 就算开」 ===')
-{
-  // 只开国服原神；社区开；其余关
-  const raw = `
-mihoyobbs:
-  enable: true
-  checkin: true
-games:
-  cn:
-    enable: true
-    genshin:
-      checkin: true
-    honkai_sr:
-      checkin: false
-    zzz:
-      checkin: false
-  os:
-    enable: false
-    genshin:
-      checkin: false
-`
-  const sw = parseSigninSwitches(raw)
-  check('只开原神时 sr/zzz 为 false（旧实现恒 true）',
-    sw.genshin === true && sw.sr === false && sw.zzz === false, yaml(sw))
-  check('社区签到按 mihoyobbs.enable && checkin 判定', sw.bbs === true, yaml(sw))
-}
-
-{
-  // 三游戏全关、只有 mihoyobbs.checkin: true —— 旧实现会误报三个游戏都开
-  const raw = `
-mihoyobbs:
-  enable: true
-  checkin: true
-games:
-  cn:
-    enable: true
-    genshin:
-      checkin: false
-    honkai_sr:
-      checkin: false
-    zzz:
-      checkin: false
-`
-  const sw = parseSigninSwitches(raw)
-  check('全关时三游戏均为 false（旧实现由 mihoyobbs 的 checkin 撑成 true）',
-    sw.genshin === false && sw.sr === false && sw.zzz === false, yaml(sw))
-}
-
-{
-  // 国际服：总开关关着时，子项写了 true 也不算开
-  const raw = `
-games:
-  cn:
-    enable: true
-    genshin:
-      checkin: false
-  os:
-    enable: false
-    genshin:
-      checkin: true
-`
-  check('国际服总开关关闭时子项不生效', parseSigninSwitches(raw).genshin === false, yaml(parseSigninSwitches(raw)))
-
-  const raw2 = raw.replace('enable: false\n    genshin:\n      checkin: true', 'enable: true\n    genshin:\n      checkin: true')
-  check('国际服总开关打开后子项生效', parseSigninSwitches(raw2).genshin === true, yaml(parseSigninSwitches(raw2)))
-}
-
-{
-  const sw = parseSigninSwitches('games: [unclosed')
-  check('坏 YAML 不抛，按全关处理',
-    sw.genshin === false && sw.sr === false && sw.zzz === false && sw.bbs === false, yaml(sw))
-}
 
 console.log('\n=== #15 排行开关命令在私聊被拒 ===')
 {
@@ -159,22 +84,14 @@ console.log('\n=== #6 锅巴保存不再抹掉「国际服云原神」 ===')
   const info = supportGuoba().configInfo
   // 面板 schema 挂在 configInfo.schemas 上（{ 模块名: { label, component, elements } }）
   const schemaText = JSON.stringify(info.schemas)
-  check('schema 里有 cloud_games.os.genshin.enable',
-    schemaText.includes('cloud_games.os.genshin.enable'))
 
   const data = info.getConfigData()
-  check('getConfigData 返回该键', Object.prototype.hasOwnProperty.call(data, 'cloud_games.os.genshin.enable'))
-  check('该键是布尔值', typeof data['cloud_games.os.genshin.enable'] === 'boolean',
-    String(data['cloud_games.os.genshin.enable']))
 
   // 把它打开后保存，再读回来必须仍是 true（旧实现在这里必被 `?? false` 抹掉）
-  data['cloud_games.os.genshin.enable'] = true
   const Result = { ok: () => ({ status: 'ok' }), error: msg => ({ status: 'error', msg }) }
   const res = await info.setConfigData(data, { Result })
   check('保存成功', res?.status === 'ok', JSON.stringify(res))
   const after = info.getConfigData()
-  check('保存后仍是 true', after['cloud_games.os.genshin.enable'] === true,
-    String(after['cloud_games.os.genshin.enable']))
 }
 
 console.log('\n=== #11 #刷新ck 异常后还原 e.reply ===')

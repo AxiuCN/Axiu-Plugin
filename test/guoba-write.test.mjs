@@ -20,14 +20,13 @@ for (const rel of [
   'defSet/config.yaml',
   'config/config.yaml.example',
   'config/group_config.yaml.example',
-  'config/MihoyoBBSTools_config.yaml.example'
 ]) requireFile(rel)
 
 /* ---------------- 重定向到临时目录 ---------------- */
 const cfgDir = path.join(tmpDir, 'guoba-cfg')
 fs.rmSync(cfgDir, { recursive: true, force: true })
 fs.mkdirSync(cfgDir, { recursive: true })
-for (const name of ['config.yaml.example', 'group_config.yaml.example', 'MihoyoBBSTools_config.yaml.example']) {
+for (const name of ['config.yaml.example', 'group_config.yaml.example']) {
   fs.copyFileSync(path.join(pluginRoot, 'config', name), path.join(cfgDir, name))
 }
 process.env.AXIU_CONFIG_DIR = cfgDir
@@ -81,10 +80,10 @@ check('裸写以 * 开头的值确实会炸（这条闸不是多余的）', (() 
 
 console.log('\n【2】端到端保存：通配符 cron / 特殊字符 / 多行值')
 let data = panel().getConfigData()
-check('面板读到参考默认值（config.yaml 还没生成）', data['api.type'] === 0 && data['signin.schedule'] === '0 0 5 * * ? *' && data['signin.refreshMode'] === 'onDemand')
+check('面板读到参考默认值（config.yaml 还没生成）', data['api.type'] === 0 && data['signin.schedule'] === '0 0 5 * * ?' && data['signin.bbs.enable'] === true && data['signin.games.gs'] === true)
 data['signin.schedule'] = '*/30 * * * * ?'
-data['signin.refreshMode'] = 'scheduled'
-data['signin.refreshSchedule'] = '0 30 4 * * ? *'
+data['signin.bbs.read'] = true
+data['signin.bbs.likeNum'] = 4
 data['api.query'] = 'itemid=34&referer=https://webstatic.mihoyo.com/#tab'
 data['api.key'] = 'appkey=abc: def'
 /* 面板控件本身是单行输入，但手改请求可能带换行：值必须能安全写成一行字面量 */
@@ -93,7 +92,7 @@ let res = await save(data)
 check('保存成功', res.status === 'ok', res.msg)
 check('文件能被解析回来', (() => { try { readCfg(); return true } catch { return false } })())
 check('通配符 cron 原样落盘', readCfg().signin?.schedule === '*/30 * * * * ?')
-check('刷新策略原样落盘', readCfg().signin?.refreshMode === 'scheduled')
+check('社区看帖开关原样落盘', readCfg().signin?.bbs?.read === true)
 check('含 # 与 : 的值原样落盘', readCfg().api?.query === 'itemid=34&referer=https://webstatic.mihoyo.com/#tab' && readCfg().api?.key === 'appkey=abc: def')
 check('带换行的值解析回来仍是两行', readCfg().api?.resquery === 'action=1\nline2')
 check('插件侧读到的是新值', getPluginConfig().signin.schedule === '*/30 * * * * ?')

@@ -35,9 +35,7 @@ node test/srGacha-merge.test.mjs  # 单跑（任意 cwd 均可）
 | 套件 | 覆盖 | 前置 |
 |------|------|------|
 | `srGacha-merge.test.mjs` | 星铁抽卡合并 `appendNewRecordsToGenuinePool`：首次出五星的窗口扣除、十连同秒尾段、远端更旧五星的重叠窗口、重复同步幂等、文件新旧方向、UTC+8 占位时间、同秒同名五星按条数去重（不整类压掉）、新五星按时间归并（不整段前置，数组保持时间单调） | 无（纯函数 + 合成数据） |
-| `signin-refresh-report.test.mjs` | 批量刷新 Cookie 的汇总口径 `summarizeCookieRefresh` 与报告 `buildRefreshReport`：部分成功用户的失败明细不被丢弃、三档统计、`ok:false` 且无失败明细也算失败（第四轮 #6）、报告渲染、边界 | 无（纯函数 + 合成数据） |
 | `rank-order.test.mjs` | 终局挑战排行（原神 + 星铁）：名次键编码与各级不越级（含星铁虚构「分数借位」回归）、并列密集名次（1,1,2）与首查只破并列、首查缺失排末尾、首查冻结、名次键只升不降、展示字段取最后一次、重排幂等、定向重置与上报交错、重置与上报共用重置锁的终态一致性（不存在「ZSET 有成员但元信息无槽位」）与串行化时序、**重排（`rebuildAll`）也在重置锁内**（上报未写完前重排不完成，放行后重排确实处理了该 uid）、排行榜总开关关闭时不上报（配置目录经 `AXIU_CONFIG_DIR` 重定向） | 无（内存 Redis） |
-| `signin-runner-marks.test.mjs` | 签到 runner 的失败判定（假 module-dir 端到端跑 `run()`）：429 / 脚本失败 / 云游戏 -100 判失败、正常成功与「已签到过」不误报 | `python`（可用 `AXIU_TEST_PYTHON` 指定），缺则跳过 |
 | `sr-device-timeout.test.mjs` | 星铁设备指纹/设备注册请求都带可取消信号（按 signal 判定，**不等**真实 10 秒超时）、指纹缓存命中时请求数减少、响应体阶段失败也走兜底指纹 | genshin 插件（缺失则跳过） |
 | `device-fp-ltuid.test.mjs` | 通用过码设备指纹：缓存键取 cookie 里的 ltuid（不再落到 `undefined` 键）、`getFp` 网络失败与响应体失败都返回 `{deviceFp:null}` 而不抛穿、三处辅助请求都带超时信号 | 无（stub 替换 `globalThis.fetch`，不联网） |
 | `guoba-write.test.mjs` | 锅巴配置读写（真跑生产 `getConfigData` / `setConfigData`）：危险值（以 `*` 开头 cron / `#` / `:` / 引号 / 换行）序列化与回读、写前验证拦坏值、表单没提交的键不丢值、群规则映射与数组双形态往返、非法输入被拒且文件零改动、坏配置救回且文案不泄露口令、临时文件不留残渣 | 无（配置目录经 `AXIU_CONFIG_DIR` 重定向到 `test/.test-tmp/`，不碰仓库 `config/`） |
@@ -73,6 +71,10 @@ node test/srGacha-merge.test.mjs  # 单跑（任意 cwd 均可）
 | `mysapi-contract.test.mjs` | `MysApi` 契约（对齐 genshin 形状）：第三参是选项对象（`game`/`device`/`log`，不是游戏名）、`getHeaders(query, body)` 两参签名与 DS 由完整 query 算出、`generateSeed` 存在、gs/sr/zzz 区服判定、apiTool 全表关键端点（含过码与设备指纹）、CK 刷新钩子只拦 `10001 + login` | 无（stub 全局变量，不联网） |
 | `user-model.test.mjs` | 用户模型（`model/db` + `model/mys`）与 genshin 共用框架库的契约：三张表列一致、`import` 阶段不建库（无 import 期 IO）、CK 绑定链路（`setCkData` → `reqMysUid` → `addMysUser` → 查询池）、归属校验拦下第二个 QQ、`getUidMapList` / `getUidData` 形状、当日缓存键与计数表 | 无（`AXIU_DB_STORAGE` 指向临时库 + 内存 Redis） |d` 影响主子账户绑定判定）；`user_id` / `sender` 换目标、`@机器人` 首段、`original_msg` 与 dealEvent 重算字段仍被清除、原事件不被改坏；静态约束源码在 `{ ...e }` 之后必须显式 delete 这两个字段；sender 昵称优先群名片、缓存未命中时走 OneBot 的 `getInfo()`（或 icqq 的 `renew()`）、两者都没有才回落 QQ 号 |
 
+| `signin-luna.test.mjs` | 游戏签到（`model/signin/gameSign.js`）：请求头（Cookie / DS / `x-rpc-signgame` 按游戏）、act_id 按游戏取值、今日已签不再 POST、签到成功取 `total_sign_day` 下标奖励、retcode 语义（`-5003` 已签、`10001` / `-100` 失效、`1034` / `10035` 验证码、其它失败） | 无（fetch 打桩） |
+| `signin-bbs.test.mjs` | 社区签到（`model/signin/bbsSign.js`）：默认开关（版块签到开、看帖/点赞/取消点赞/分享关）、版块表、gids 循环、retcode 语义（`0` + 已签文案 → already、`1034` 验证码、`-100` 失效、任务列表失败）、帖子任务开了才拉帖子列表 | 无（fetch 打桩） |
+| `signin-cloud.test.mjs` | 云原神（`model/signin/cloudGenshin.js`）：`combo_token` 组装（`si` 与抓包 fixture 一致）、先校验会话再换票、钱包接口带 combo 头、`-100` 重换一次、换票失败 → ckExpired、未获得时长 → none | 无（fetch 打桩） |
+| `signin-report.test.mjs` | 签到报告（`modules/signin/report.js`）：汇总口径（用户/完成/失败、各游戏与社区云游戏统计、失败明细）、报告文本（日期头、分类统计、失败明细、成功明细只在 withSuccess 时补）、`#签到状态` 文本 | 无（纯函数） |
 | `interop-broadcast.test.mjs` | 扫码广播互通（`components/broadcast.js` + `apps/bindInterop.js` + `model/mys/qrInterop.js` + `model/stokenStore.js`）：广播事件形状（伪造 `message.private.friend`、**只发 stoken 串**、带 `axiuBroadcast` 标记、沿用原事件身份、cookie 串不出广播）、空数据不发事件、`Bot.em` 缺失时零事件不抛错；回环防护（自己的广播返回 false 放行、群聊不接凭据）与静默（绑定期间 `e.reply` 被吞、绑后还原、抛错不冒泡）；凭据解析的 `*_v2` 优先（TRSS 的 v2-only cookie 没有 `ltuid=` 仍能取到账号）、旧式 cookie 兼容、无关文本不认；stoken 读取优先级（自有目录命中即返回不混入外部、缺失才回退、都没有给 `{}`、测试重定向下不回退）；入口优先级静态断言（`qrLogin` / `account` 都是 -10000、压过 xhh(-666)/TRSS(10)/xiaoyao(50)，监听端 400 留在 xiaoyao 之后） | 无（内存 Bot / logger，stoken 目录经 `AXIU_STOKEN_DIR` + `AXIU_STOKEN_FALLBACK` 重定向到 `test/.test-tmp/`） |
 套件均为数据无关：不依赖真实账号、真实 Redis 与网络，也不触发 `#扫码登录` / 真实 Python 签到链路（`signin-runner-marks` 只在子进程里跑假 module-dir）。
 

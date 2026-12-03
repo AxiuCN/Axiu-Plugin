@@ -1,0 +1,105 @@
+/**
+ * 签到公共件 —— DS 签名、请求封装、游戏常量
+ *
+ * 一份实现覆盖三条链路：游戏签到（luna）、社区签到（bbs-api）、云原神（combo）。
+ * 盐值与版本号来自 MihoyoBBSTools setting.py（DS v1 用 web/app 两个盐，社区 POST 用 x6 盐做 DS2）。
+ */
+import crypto from 'node:crypto'
+
+export const BBS_API = 'https://bbs-api.miyoushe.com'
+export const TAKUMI_API = 'https://api-takumi.mihoyo.com'
+export const APP_VERSION = '2.117.0'
+export const USER_AGENT = `Mozilla/5.0 (Linux; Android 12; Unspecified Device) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/${APP_VERSION}`
+
+/** DS v1 盐（网页端）：游戏签到与社区任务头 */
+const SALT_WEB = '4751cb5557bfad5e249e58462c39fb0a'
+/** DS v1 盐（App 端）：社区 App 头 */
+const SALT_APP = '9c7b896d7483e9070b27c55f1959c4d5'
+/** DS v2 盐（x6）：社区点赞等 POST */
+const SALT_X6 = 't0qEgfub6cvueAPgR5m9aQWWVciEer7v'
+
+const ALNUM = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+/**
+ * md5 十六进制
+ * @param {string} text
+ * @returns {string}
+ */
+export function md5 (text) {
+  return crypto.createHash('md5').update(String(text)).digest('hex')
+}
+
+/**
+ * 随机字母数字串
+ * @param {number} [len]
+ * @returns {string}
+ */
+export function randomStr (len = 6) {
+  let out = ''
+  for (let i = 0; i < len; i++) out += ALNUM[Math.floor(Math.random() * ALNUM.length)]
+  return out
+}
+
+/**
+ * DS 签名 v1：salt=t=r
+ * @param {string} salt
+ * @returns {string} `t,r,sign`
+ */
+export function dsV1 (salt) {
+  const t = Math.floor(Date.now() / 1000)
+  const r = randomStr(6)
+  return `${t},${r},${md5(`salt=${salt}&t=${t}&r=${r}`)}`
+}
+
+/**
+ * DS 签名 v2：salt=t=r=b=q
+ * @param {string} salt
+ * @param {string} [query]
+ * @param {string} [body]
+ * @returns {string}
+ */
+export function dsV2 (salt, query = '', body = '') {
+  const t = Math.floor(Date.now() / 1000)
+  const r = randomStr(6)
+  return `${t},${r},${md5(`salt=${salt}&t=${t}&r=${r}&b=${body}&q=${query}`)}`
+}
+
+/** 网页端 DS（游戏签到 / 社区任务） */
+export const dsWeb = () => dsV1(SALT_WEB)
+/** App 端 DS（社区 App 头） */
+export const dsApp = () => dsV1(SALT_APP)
+/** 社区 POST 的 DS2 */
+export const dsPost = (body = '') => dsV2(SALT_X6, '', body)
+
+/**
+ * GET/POST JSON，超时后放弃
+ * @param {string} url
+ * @param {{method?: string, headers?: object, body?: string, timeout?: number}} [options]
+ * @returns {Promise<{ok: boolean, status: number, json: object|null, text: string}>}
+ */
+export async function requestJson (url, options = {}) {
+  const { method = 'GET', headers = {}, body, timeout = 15000 } = options
+  try {
+    const res = await fetch(url, {
+      method,
+      headers,
+      body,
+      signal: AbortSignal.timeout(timeout)
+    })
+    const text = await res.text()
+    let json = null
+    try {
+      json = JSON.parse(text)
+    } catch { /* 非 JSON 响应：交给调用方按失败处理 */ }
+    return { ok: res.ok, status: res.status, json, text }
+  } catch (err) {
+    return { ok: false, status: 0, json: null, text: `${err.name}: ${err.message}` }
+  }
+}
+
+/** 三个游戏：签到 act_id、x-rpc-signgame、中文名 */
+export const GAME_INFO = {
+  gs: { actId: 'e202311201442471', signGame: 'hk4e', name: '原神', mark: '原神' },
+  sr: { actId: 'e202304121516551', signGame: 'hkrpg', name: '星铁', mark: '星铁' },
+  zzz: { actId: 'e202406242138391', signGame: 'zzz', name: '绝区零', mark: '绝区零' }
+}

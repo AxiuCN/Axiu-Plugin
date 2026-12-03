@@ -6,7 +6,6 @@
  *   （框架在组装事件时注入）与 `Bot.makeForwardMsg`；**没有** `e.runtime.makeForwardMsg`
  * - 群聊走群转发、私聊走好友转发；两者都没有时用 `Bot.makeForwardMsg`；三者都不可用或调用抛错
  *   时回落成一条普通文本（命令不能因为转发能力缺失而报错）
- * - 静态约束：插件源码里不允许再出现 `runtime.makeForwardMsg`，`#签到名单列表` 走 `replyForward`
  *
  * 不联网、不起适配器：Bot 与 logger 用内存实现。
  */
@@ -17,6 +16,17 @@ import { checker, importMod, installFrameworkStubs, pluginRoot } from './_helper
 installFrameworkStubs()
 
 const { replyForward } = await importMod('components/forward.js')
+/** 递归列出目录下所有 .js 文件（源码扫描用） */
+function walk (dir) {
+  const out = []
+  for (const name of fs.readdirSync(dir)) {
+    const p = path.join(dir, name)
+    if (fs.statSync(p).isDirectory()) out.push(...walk(p))
+    else if (name.endsWith('.js')) out.push(p)
+  }
+  return out
+}
+
 const { check, finish } = checker()
 
 /** 记录 logger.error 的输出，用于断言「转发失败有日志」 */
@@ -104,12 +114,6 @@ check('可显式指定节点昵称', customNick.replies[0]?.data?.[0]?.nickname 
 
 /* ==================== 【5】静态约束 ==================== */
 
-console.log('\n【5】静态约束：插件里不允许再用不存在的 e.runtime.makeForwardMsg')
-const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
-  const p = path.join(dir, d.name)
-  if (d.isDirectory()) return d.name === 'node_modules' ? [] : walk(p)
-  return d.name.endsWith('.js') ? [p] : []
-})
 const srcFiles = ['apps', 'components', 'model', 'modules', 'guoba']
   .map(d => path.join(pluginRoot, d))
   .filter(d => fs.existsSync(d))
@@ -120,8 +124,5 @@ const offenders = srcFiles.filter(f => /\.runtime\s*\.\s*makeForwardMsg/.test(st
 check('全插件源码不再出现 runtime.makeForwardMsg', offenders.length === 0, offenders.join(','))
 check('扫描确实覆盖到了源码文件（否则断言等于没跑）', srcFiles.length > 20, `扫描 ${srcFiles.length} 个文件`)
 
-const signinSrc = fs.readFileSync(path.join(pluginRoot, 'apps', 'mysSignin.js'), 'utf8')
-check('#签到名单列表 走 replyForward', /await replyForward\(e, msg\)/.test(signinSrc))
-check('签到入口已 import replyForward', /import \{ replyForward \} from '\.\.\/components\/forward\.js'/.test(signinSrc))
 
 finish()

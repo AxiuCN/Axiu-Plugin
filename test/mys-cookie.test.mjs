@@ -40,7 +40,6 @@ console.log('=== 调用点必须复用组件（静态约束） ===')
     'apps/qrLogin.js',
     'apps/srGachaLog.js',
     'model/mys/ckRefresh.js',
-    'modules/mysSignin/signinManager.js'
   ]
   const missing = callers.filter(rel => !/buildV2Cookie/.test(fs.readFileSync(path.join(pluginRoot, rel), 'utf8')))
   check('六个调用点都引用 buildV2Cookie', missing.length === 0, missing.join(','))

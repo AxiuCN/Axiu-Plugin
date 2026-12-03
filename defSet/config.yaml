@@ -33,28 +33,33 @@ api:
 
 # 米游社签到
 signin:
-  # 是否启用自动签到
+  # 是否启用定时自动签到
   enable: ${signin_enable}
-  # 是否启用手动签到（#签到 / #全部签到）
-  manualSignin: ${signin_manualSignin}
-  # 签到时间 cron 表达式（Quartz格式），默认每天5:00
+  # 签到时间 cron（Quartz），默认每天 5:00
   schedule: ${signin_schedule}
-  # cookie 刷新策略：onDemand=签到失败才刷新（推荐） / scheduled=定时全量刷新
-  refreshMode: ${signin_refreshMode}
-  # 定时全量刷新 cookie 的 cron 表达式（仅 refreshMode=scheduled 生效），默认每天4:30
-  refreshSchedule: ${signin_refreshSchedule}
-  # 随机延迟上限（分钟），0=不延迟
-  randomDelayMin: ${signin_randomDelayMin}
-  # Python 命令
-  pythonCommand: ${signin_pythonCommand}
-  # 自动签到完成后在群内通知
-  notifyGroup: ${signin_notifyGroup}
-  # 签到报告发送的目标群号，逗号分隔，为空则仅通知 master
+  # 要签的游戏（用户在该游戏有 CK 才会签）
+  games:
+    gs: ${signin_game_gs}
+    sr: ${signin_game_sr}
+    zzz: ${signin_game_zzz}
+  # 社区签到：版块签到默认开启，帖子任务默认关闭
+  bbs:
+    enable: ${signin_bbs_enable}
+    # 版块 id，逗号分隔（1 崩坏3 / 2 原神 / 5 大别野 / 6 星铁 / 8 绝区零）
+    gids: ${signin_bbs_gids}
+    read: ${signin_bbs_read}
+    like: ${signin_bbs_like}
+    cancelLike: ${signin_bbs_cancelLike}
+    share: ${signin_bbs_share}
+    readNum: ${signin_bbs_readNum}
+    likeNum: ${signin_bbs_likeNum}
+  # 云游戏（当前只支持云原神）
+  cloud:
+    genshin: ${signin_cloud_genshin}
+  # 签到报告发送的目标群号，逗号分隔，为空则只发 master
   reportGroups: ${signin_reportGroups}
   # 过码最大重试次数
   captchaRetries: ${signin_captchaRetries}
-  # 过码超时（秒）
-  captchaTimeout: ${signin_captchaTimeout}
 
 # 原神深渊查询
 gsAbyss:
@@ -93,4 +98,3 @@ rankRefresh:
   schedule: ${rankRefresh_schedule}
   # 刷新完成后私聊 Bot 主人发送汇总
   notifyMaster: ${rankRefresh_notifyMaster}
-

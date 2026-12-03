@@ -23,7 +23,6 @@ globalThis.logger.warn = () => {}
 const { cstParts, cstYmdCompact, cstDateTime } = await importMod('components/cst.js')
 const { default: Gs } = await importMod('model/gsChallengeRank.js')
 const { default: Sr } = await importMod('model/srChallengeRank.js')
-const { writeSigninLog } = await importMod('components/signinLogger.js')
 
 const { check, finish } = checker()
 
@@ -63,27 +62,6 @@ console.log('\n=== #12 星铁期数：时间按东八区构造（跨 42 天边�
   check('42 天之后是第 2 期', p2 === 2, String(p2))
   check('起点之前仍是第 1 期',
     Sr.getPeriodNumber({ begin_time: { year: 2024, month: 5, day: 1, hour: 4, minute: 0 } }, 0) === 1)
-}
-
-console.log('\n=== #13 签到日志按东八区日期分文件 ===')
-{
-  const logDir = path.join(pluginRoot, 'log')
-  const before = new Set(fs.existsSync(logDir) ? fs.readdirSync(logDir) : [])
-  writeSigninLog('[review-d] tz check')
-  // 写入是异步串行队列，等一拍
-  await new Promise(resolve => setTimeout(resolve, 200))
-  const added = (fs.existsSync(logDir) ? fs.readdirSync(logDir) : []).filter(f => !before.has(f) && f.startsWith('signin-'))
-  const name = added[0] || ''
-  const p = cstParts()
-  const expect = `signin-${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}.log`
-  check('日志文件按东八区日期命名', name === expect, `${name} vs ${expect}`)
-  check('行内时间戳也是东八区（与 cstDateTime 同格式）', (() => {
-    if (!name) return false
-    const text = fs.readFileSync(path.join(logDir, name), 'utf8')
-    return /^\[\d{4}\.\d{2}\.\d{2} \d{2}:\d{2}:\d{2}\] \[review-d\] tz check/m.test(text)
-  })())
-  // 清理本次写入，避免污染 log/（gitignore 里但保持干净）
-  if (name) fs.rmSync(path.join(logDir, name), { force: true })
 }
 
 console.log('\n=== 时区无关性：以 TZ=UTC 子进程复跑本套件 ===')
