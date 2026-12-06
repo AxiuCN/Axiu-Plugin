@@ -11,13 +11,15 @@
 - **CK 刷新只换 cookie_token**：refreshCkByLtuid() 改成解析现有 cookie → 替换 cookie_token(_v2) → 旧名与 v2 同值 → 拼回（同 update_cookie_token），login_ticket / ltoken 等字段原样保留；此前的整体覆盖会丢字段，所以当时只能不落库。
 - **节流新增 signin.pace（默认开）**：每个 UID / 游戏 / 版块之间等 2–8 秒，过码重放前等 6–15 秒，帖子任务每个动作之间等 2–8 秒，对齐 wait() 与 time.sleep(random.randint(2, 8))。
 - **过码求解恢复有限重试**：同一挑战最多试 3 次（间隔 1.5 秒），通道偶发 500 / 超时返回 `false` 时不再一次打空就整条社区失败；外层 `captcha.js` 仍只调一次，总请求数 ≤3，不会重演 3×3=9 连。失败日志会写明是「请求失败」还是 retcode/message。
+- **云原神弹窗文案认「每日登陆奖励」**：线上真实文案是「每日登陆」（登陆），此前只匹配「每日登录」，于是弹窗明明在（未读 1 条）却被判「未获得」。2026-12-07 用真实账号取证：`wallet` 的 `free_time` 已发到 74、`send_freetime` 为 0，正读通知已空、**已读**列表第一条就是 `{"num":15,"over_num":0,"msg":"每日登陆奖励","func_type":9}`；`gamer/api/login` 返回 0（data 只有 `new_user`）且再读钱包不变，说明发放凭据只有这条弹窗。现在 `每日登[录陆]` 都认。
+- **云原神存档 cookie 清洗**：服务端会下发同名覆盖与空值清 cookie（`ltoken=;`），此前存档里会出现两份同名项；`cookieFromSetCookie` 与存档读写现在都按名去重（后者覆盖）并丢空值。
 - **云原神判定补钱包二次读**：弹窗没有、`send_freetime` 为 0、但 `free_time < 600` 时，15 分钟可能已并进 `free_time`——同 MHYY / MiyoQian 等 3–6 秒再读一次，按 `free_time` 增量报成功，两次都没涨才判「未获得」；同时每次打一条 `free_time / send_freetime / 通知条数` 的 info 日志。
 - **过码适配收缩为「只解不建挑战」**：model/signin/captcha.js 只保留 gt + challenge → validate（loveMys 新增 solveGeetest，通道仍是 test_nine / 2captcha），挑战由 luna 响应或 bbs 域各自创建；**一个挑战只解一次**，重试放在换新挑战那一层（重复提交同一个 gt/challenge 会被通道判无效）。
 - **云原神签到判定用「每日登录奖励」弹窗**：云原神没有独立签到接口——每日 15 分钟是登录即发，wallet/get 既是读取也是触发。真正能证明发放的是弹窗通知（口径取自 MHYY 与我们自己的抓包；MihoyoBBSTools 走的是 send_freetime + 二次读，两者不同）。over_num > 0 仍算成功并点明超出 600 分钟上限的部分未到账；列表为空判「今天已领」；通知接口异常才退回钱包的 send_freetime。
 - **云原神改为扫码授权（新增 `#云原神扫码登陆`）**：`webVerifyForGame` 认的是**网页登录会话**——2026-12-07 真机实测，`exchange` / `verifyCookieToken` / `verifyLtoken` / `genAuthKeyByCookieToken` 全部 OK，但 stoken / cookie_token 派生的 cookie 打 `webVerifyForGame` 一律 `-100`（试遍账号 ck、stoken ck、两者拼接、仅 v1、仅 v2、app_id 两种、client_type 24/22/2、device_fp、x-rpc-token、换 origin），直接打 `webLogin` 是 `-114`。现在改用云原神自己的 app_id（`c76ync6mutq8` / client_type 24）扫一次码：Confirmed 时用 `tokens[]` 与 `Set-Cookie` 组候选 cookie 逐个过 `webVerifyForGame`，通过的会话存 `data/cloud/<QQ>.yaml`（按 stuid），签到直接复用；会话失效报「请重发 #云原神扫码登陆」且不删存档。`webVerifyForGame` 下发的 set-cookie 继续合并带进 `webLogin`（否则 -114）。三家参考实现（MihoyoBBSTools / MHYY / MiyoQian）在这一步都是让用户手填 combo_token，本条是自研。
 - **设备号统一为 UUID v3 且按账号固定**：社区 / 游戏 / 云原神都用 uuid3(NAMESPACE_URL, 'axiu-<模块>-<ltuid>')，与 MihoyoBBSTools get_device_id() 同算法；此前社区用 md5、云原神每个请求随机 uuid4。
 - **失败信息带步骤**：社区失败会写明是「任务列表」还是「某版块」，并带上 retcode。
-- 测试：signin-luna 19 → 32 条（success 语义、绝区零域名、三头重放、first_bind），signin-bbs 22 → 53 条（两套头分工、bbs 域挑战、-100 两种含义、点赞重试、runner 接线、求解重试接线），signin-cloud 11 → 41 条（弹窗解析、set-cookie 传递、凭据候选、设备号稳定、钱包二次读、辅助函数自洽），signin-report 19 条，新增 cloud-auth 41 条（候选 cookie 组装、逐份校验、落盘往返、指令与 runner 接线）；全量 42 套全绿。
+- 测试：signin-luna 19 → 32 条（success 语义、绝区零域名、三头重放、first_bind），signin-bbs 22 → 53 条（两套头分工、bbs 域挑战、-100 两种含义、点赞重试、runner 接线、求解重试接线），signin-cloud 11 → 42 条（弹窗解析含线上「每日登陆」文案、set-cookie 传递、凭据候选、设备号稳定、钱包二次读、辅助函数自洽），cloud-auth 41 → 48 条（另含候选 cookie 去重与存档清洗），signin-report 19 条，新增 cloud-auth 41 条（候选 cookie 组装、逐份校验、落盘往返、指令与 runner 接线）；全量 42 套全绿。
 
 ## 2.10.1
 

@@ -24,6 +24,24 @@ function fileOf (qq) {
 }
 
 /**
+ * 清洗 cookie：按名去重（后者覆盖）、丢掉空值
+ * @param {string} cookie
+ * @returns {string}
+ */
+export function sanitizeCookie (cookie) {
+  const map = new Map()
+  for (const segment of String(cookie || '').split(';')) {
+    const text = segment.trim()
+    if (!text || !text.includes('=')) continue
+    const cut = text.indexOf('=')
+    const key = text.slice(0, cut).trim()
+    const value = text.slice(cut + 1).trim()
+    if (key && value) map.set(key, value)
+  }
+  return [...map.entries()].map(([key, value]) => key + '=' + value).join('; ')
+}
+
+/**
  * 读某用户的全部云原神授权
  * @param {string|number} qq
  * @returns {{[stuid: string]: {cookie: string, updatedAt: string}}}
@@ -48,7 +66,7 @@ export function getAllCloudAuth (qq) {
  */
 export function getCloudCookie (qq, stuid) {
   const all = getAllCloudAuth(qq)
-  return String(all[String(stuid)]?.cookie || '')
+  return sanitizeCookie(all[String(stuid)]?.cookie || '')
 }
 
 /**
@@ -62,7 +80,7 @@ export function saveCloudCookie (qq, stuid, cookie) {
   if (!stuid || !cookie) return false
   try {
     const all = getAllCloudAuth(qq)
-    all[String(stuid)] = { cookie, updatedAt: new Date().toISOString() }
+    all[String(stuid)] = { cookie: sanitizeCookie(cookie), updatedAt: new Date().toISOString() }
     fs.writeFileSync(fileOf(qq), YAML.stringify(all), 'utf8')
     return true
   } catch (err) {

@@ -41,6 +41,10 @@ console.log('=== combo_token 组装（对齐抓包 fixture） ===')
 console.log('=== 每日奖励解析（纯函数） ===')
 {
   check('数字字段的弹窗', parseDailyReward([{ msg: '{"num":15,"over_num":0,"msg":"每日登录奖励"}' }]).num === 15)
+  // 线上真实文案是「每日登陆奖励」（登陆），2026-12-07 抓包
+  const real = '{"num":15,"over_num":0,"over_gifted":0,"type":2,"is_converted":false,"msg":"每日登陆奖励","func_type":9}'
+  const parsedReal = parseDailyReward([{ msg: real }])
+  check('线上「每日登陆奖励」也认', parsedReal.kind === 'granted' && parsedReal.num === 15, JSON.stringify(parsedReal))
   check('对象字段的弹窗', parseDailyReward([{ msg: { num: 15, over_num: 2, msg: '每日登录奖励' } }]).kind === 'capped')
   check('无关弹窗忽略', parseDailyReward([{ msg: '{"msg":"版本更新"}' }]).kind === 'none')
   check('坏 JSON 不抛', parseDailyReward([{ msg: '{oops' }]).kind === 'none')

@@ -202,7 +202,8 @@ export function parseDailyReward (list = []) {
       }
     }
     if (!msg || typeof msg !== 'object') continue
-    if (!/每日登录|登录奖励/.test(String(msg.msg || ''))) continue
+    // 线上文案是「每日登陆奖励」（登陆），历史抓包是「每日登录奖励」，两种都要认
+    if (!/每日登[录陆]|登[录陆]奖励/.test(String(msg.msg || ''))) continue
     const num = Number(msg.num || 0)
     const over = Number(msg.over_num || 0)
     return {

@@ -55,12 +55,17 @@ function baseHeaders (deviceId) {
  * @returns {string}
  */
 export function cookieFromSetCookie (list = []) {
-  const parts = []
+  // 服务端会下发同名覆盖和空值清 cookie（如 `ltoken=;`），这里按名去重、丢空值，避免存档里出现两份
+  const map = new Map()
   for (const item of list) {
     const pair = String(item || '').split(';')[0].trim()
-    if (pair && pair.includes('=')) parts.push(pair)
+    if (!pair || !pair.includes('=')) continue
+    const cut = pair.indexOf('=')
+    const key = pair.slice(0, cut).trim()
+    const value = pair.slice(cut + 1).trim()
+    if (key && value) map.set(key, value)
   }
-  return parts.join('; ')
+  return [...map.entries()].map(([key, value]) => key + '=' + value).join('; ')
 }
 
 /**

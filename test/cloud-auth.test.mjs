@@ -49,6 +49,9 @@ console.log('=== Set-Cookie 组装 ===')
   const ck = cookieFromSetCookie(['ltoken_v2=v2_a; Path=/; Domain=.mihoyo.com', 'account_id_v2=123; Path=/', ''])
   check('只取 name=value', ck === 'ltoken_v2=v2_a; account_id_v2=123', ck)
   check('空输入返回空串', cookieFromSetCookie([]) === '')
+  const dedup = cookieFromSetCookie(['ltoken_v2=old; Path=/', 'ltoken_v2=new; Path=/', 'ltoken=; Path=/', 'aliyungf_tc=x'])
+  check('同名去重（后者覆盖）', dedup.includes('ltoken_v2=new') && !dedup.includes('old'), dedup)
+  check('空值被丢掉', !dedup.includes('ltoken='), dedup)
 }
 
 console.log('=== tokens 组装 ===')
@@ -146,6 +149,9 @@ console.log('=== 落盘 ===')
   check('带 updatedAt', !!getAllCloudAuth('10001')['335986593'].updatedAt)
   check('删除后为空', removeCloudCookie('10001', '335986593') === true && getCloudCookie('10001', '335986593') === '')
   check('缺参数不写', saveCloudCookie('10001', '', 'x') === false)
+  saveCloudCookie('10003', '1', 'a=1; b=2; a=3; c=; d=')
+  const cleaned = getCloudCookie('10003', '1')
+  check('落盘前清洗：同名取后者、丢空值', cleaned === 'a=3; b=2', cleaned)
 }
 
 console.log('=== 设备号稳定 ===')
