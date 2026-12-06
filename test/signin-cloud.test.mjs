@@ -137,6 +137,16 @@ console.log('=== 弹窗为空且钱包无发放量 → none ===')
   check('无发放凭据 → none', (await signCloudGenshin({ ck: 'ck', pace: false })).status === 'none')
 }
 
+console.log('=== 模块自洽：引用的辅助函数必须有定义 ===')
+{
+  const fs = await import('node:fs')
+  const { mod } = await import('./_helper.mjs')
+  const src = fs.readFileSync(mod('model/signin/cloudGenshin.js'), 'utf8')
+  const used = ['randomInt', 'sleep'].filter(name => new RegExp(name + '\\(').test(src))
+  const missing = used.filter(name => !new RegExp('const ' + name + ' =').test(src))
+  check('辅助函数都有定义（randomInt / sleep）', missing.length === 0, 'missing: ' + missing.join(','))
+}
+
 console.log('=== 钱包二次读：15 分钟可能已并进 free_time ===')
 {
   calls.length = 0

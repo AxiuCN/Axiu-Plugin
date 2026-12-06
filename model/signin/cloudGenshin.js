@@ -217,6 +217,8 @@ export function parseDailyReward (list = []) {
 
 /** 等待若干毫秒 */
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+/** 随机整数（含两端） */
+const randomInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1))
 
 /**
  * 通行证 cookie 的候选顺序
@@ -301,6 +303,12 @@ export async function signCloudGenshin ({ ck, stoken = null, deviceId = '', pace
   const base = { freeMinutes: freeTime, playCard, coin, credential }
   logger?.info('[Axiu-Plugin][签到] 云原神钱包 free_time=' + freeTime + ' send_freetime=' + sendFree +
     ' 通知=' + (notify.retcode === 0 ? notify.list.length : '失败(' + notify.retcode + ')'))
+  // 有通知但没认出「每日登录奖励」时，把内容前 80 字打出来，便于判断是不是口径变了
+  if (reward.kind === 'none' && notify.retcode === 0 && notify.list.length) {
+    const raw = notify.list[0]?.msg
+    const text = typeof raw === 'string' ? raw : JSON.stringify(raw || {})
+    logger?.info('[Axiu-Plugin][签到] 云原神未识别通知: ' + text.slice(0, 80))
+  }
 
   if (reward.kind === 'granted' || reward.kind === 'capped') {
     const parts = [`获得 ${reward.num} 分钟免费时长`]
