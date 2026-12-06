@@ -41,11 +41,12 @@ export class CloudQrApp extends plugin {
     })
   }
 
-  /** 取扫码确认后归属的米游社账号 */
-  _stuidOf (status, cookie) {
-    const fromStatus = status?.aid || status?.uid || status?.account_id
-    if (fromStatus) return String(fromStatus)
-    const matched = String(cookie || '').match(/(?:^|[;&]s*)(?:account_id_v2|ltuid_v2|account_id|ltuid)=(d+)/i)
+  /** 取扫码确认后归属的米游社账号：先看 user_info，再看会话 cookie */
+  _stuidOf (userInfo, cookie) {
+    const info = userInfo || {}
+    const fromInfo = info.aid || info.uid || info.account_id || info.stuid
+    if (fromInfo) return String(fromInfo)
+    const matched = String(cookie || '').match(/(?:^|[;&]\s*)(?:account_id_v2|ltuid_v2|account_id|ltuid)=(\d+)/i)
     return matched ? matched[1] : ''
   }
 
@@ -119,7 +120,10 @@ export class CloudQrApp extends plugin {
       }
 
       const probed = await probeCloudCandidates({ candidates, deviceId })
-      const stuid = this._stuidOf(confirmed.status, probed.cookie || candidates[candidates.length - 1])
+      const stuid = this._stuidOf(
+        confirmed.userInfo || probed.userInfo,
+        probed.cookie || candidates[candidates.length - 1]
+      )
       if (!probed.ok) {
         await e.reply('授权已确认，但会话校验未通过(' + probed.retcode + ')：' + (probed.message || '接口无响应'))
         await e.reply('可能是该账号没开通过云原神：请先在浏览器打开一次 mhyy.mihoyo.com 再试')

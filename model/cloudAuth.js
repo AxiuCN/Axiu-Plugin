@@ -133,6 +133,8 @@ export async function queryCloudQr ({ ticket, deviceId }) {
   const data = res.json?.data || {}
   return {
     status: String(data.status || data.stat || ''),
+    // 账号归属只在这里有（user_info.aid）；返回时别丢，否则存不进对应 stuid
+    userInfo: data.user_info || data.userInfo || null,
     tokens: Array.isArray(data.tokens) ? data.tokens : [],
     setCookie: res.setCookie || [],
     retcode: Number(res.json?.retcode ?? -1),
@@ -156,6 +158,8 @@ export async function verifyCloudCookie ({ cookie, deviceId }) {
     ok: Number(res.json?.retcode) === 0,
     retcode: Number(res.json?.retcode ?? -1),
     message: String(res.json?.message || ''),
+    // 校验通过时这里也会带 user_info，作为账号归属的第二个来源
+    userInfo: res.json?.data?.user_info || null,
     cookie: [cookie, extra].filter(Boolean).join('; ')
   }
 }

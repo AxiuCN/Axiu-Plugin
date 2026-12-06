@@ -92,9 +92,10 @@ console.log('=== 建码请求 ===')
 console.log('=== 轮询请求 ===')
 {
   calls.length = 0
-  routes = { queryQRLoginStatus: { retcode: 0, data: { status: 'Confirmed', tokens: [{ name: 'ltoken_v2', token: 'v2_l' }] }, __setCookie: ['ltoken_v2=v2_l; Path=/'] } }
+  routes = { queryQRLoginStatus: { retcode: 0, data: { status: 'Confirmed', user_info: { aid: '335986593', mid: 'M' }, tokens: [{ name: 'ltoken_v2', token: 'v2_l' }] }, __setCookie: ['ltoken_v2=v2_l; Path=/'] } }
   const r = await queryCloudQr({ ticket: 'TK-1', deviceId: 'DEV-1' })
   check('返回 status 与 tokens', r.status === 'Confirmed' && r.tokens.length === 1, JSON.stringify(r))
+  check('透出 user_info（账号归属）', r.userInfo?.aid === '335986593', JSON.stringify(r.userInfo))
   check('body 带 ticket', String(calls[0]?.options?.body).includes('TK-1'), String(calls[0]?.options?.body))
   check('带上 Set-Cookie', r.setCookie.length === 1, JSON.stringify(r.setCookie))
 }
@@ -102,9 +103,10 @@ console.log('=== 轮询请求 ===')
 console.log('=== 会话校验 ===')
 {
   calls.length = 0
-  routes = { webVerifyForGame: { retcode: 0, data: {}, __setCookie: ['ltoken_v2=fresh; Path=/'] } }
+  routes = { webVerifyForGame: { retcode: 0, data: { user_info: { aid: '335986593' } }, __setCookie: ['ltoken_v2=fresh; Path=/'] } }
   const okRes = await verifyCloudCookie({ cookie: 'ltoken_v2=old', deviceId: 'DEV-1' })
   check('retcode 0 判通过', okRes.ok, JSON.stringify(okRes))
+  check('透出校验响应里的 user_info', okRes.userInfo?.aid === '335986593', JSON.stringify(okRes.userInfo))
   check('合并下发的 set-cookie', okRes.cookie.includes('ltoken_v2=fresh'), okRes.cookie)
   check('请求头带 cookie 与 game_biz', calls[0]?.options?.headers?.cookie === 'ltoken_v2=old' && calls[0]?.options?.headers?.['x-rpc-game_biz'] === 'hk4e_cn', JSON.stringify(calls[0]?.options?.headers || {}))
 
@@ -159,6 +161,8 @@ console.log('=== 接线 ===')
   check('指令正则含登录/登陆', app.includes('^#云原神扫码(登录|登陆)$'), '')
   check('优先级 -10000', /priority: -10000/.test(app), '')
   check('扫码后保存会话', app.includes('saveCloudCookie') && app.includes('probeCloudCandidates'), '')
+  check('账号 ID 取自 user_info', app.includes('confirmed.userInfo || probed.userInfo'), '')
+  check('cookie 正则可用于回退解析', app.includes('(?:account_id_v2|ltuid_v2|account_id|ltuid)'), '')
   check('未开启云原神时给出提示', app.includes('云原神签到还没开启'), '')
 
   const runner = fs.readFileSync(mod('modules/signin/runner.js'), 'utf8')
