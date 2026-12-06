@@ -26,6 +26,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 扫码登录 | `apps/qrLogin.js` | `message` | `rule[]`（`#扫码` / `#刷新ck`），priority **-10000**（stoken 体系最前） | all |
 | 扫码互通 | `apps/bindInterop.js` | `message` | `rule[]`（`stoken=…` 串 / cookie 串，静默绑定、仅私聊，priority 400） | all |
 | 云原神授权 | `apps/cloudQr.js` | `message` | `rule[]`（`#云原神扫码(登录\|登陆)`），priority **-10000** | all |
+| 云绝区零凭据 | `apps/cloudZzz.js` | `message` | `rule[]`（`#云绝区零(令牌\|token) <token>`），priority **-10000** | all |
 | 账号管理 | `apps/account.js` | `message` | `rule[]`（`#我的ck` / `#我的sk` / `#uid` / `#删除uidN` / `#删除ck\|sk [N]`（不带序号删当前生效账号） / `#检查ck状态`），priority **-10000** | all |
 | 体力查询 | `apps/dailyNote.js` | `message` | `rule[]`（`#体力` / `#树脂` / `#星铁体力`） | all |
 | 数据总览 | `apps/roleIndex.js` | `message` | `rule[]`（`#探索` / `#宝箱` / `#成就` / `#尘歌壶` / `#家园` / `#声望`，6 条 rule 共用 1 个 fnc） | all |

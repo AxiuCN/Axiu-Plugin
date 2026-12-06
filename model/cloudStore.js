@@ -95,6 +95,42 @@ export function saveCloudCookie (qq, stuid, cookie) {
  * @param {string} stuid
  * @returns {boolean}
  */
+/**
+ * 取某游戏的 combo_token（云绝区零这类无法从会话派生的，用手填）
+ * @param {string|number} qq
+ * @param {string} stuid
+ * @param {string} game 'zzz'
+ * @returns {string}
+ */
+export function getCloudCombo (qq, stuid, game) {
+  const all = getAllCloudAuth(qq)
+  return String(all[String(stuid)]?.games?.[game]?.comboToken || '')
+}
+
+/**
+ * 保存某游戏的 combo_token
+ * @param {string|number} qq
+ * @param {string} stuid
+ * @param {string} game
+ * @param {string} comboToken
+ * @returns {boolean}
+ */
+export function saveCloudCombo (qq, stuid, game, comboToken) {
+  if (!stuid || !game || !comboToken) return false
+  try {
+    const all = getAllCloudAuth(qq)
+    const entry = all[String(stuid)] || {}
+    entry.games = entry.games || {}
+    entry.games[game] = { comboToken: String(comboToken).trim(), updatedAt: new Date().toISOString() }
+    all[String(stuid)] = entry
+    fs.writeFileSync(fileOf(qq), YAML.stringify(all), 'utf8')
+    return true
+  } catch (err) {
+    logger?.error('[Axiu-Plugin][云原神] 保存 combo 失败: ' + err.message)
+    return false
+  }
+}
+
 export function removeCloudCookie (qq, stuid) {
   try {
     const all = getAllCloudAuth(qq)
