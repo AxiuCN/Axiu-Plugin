@@ -12,10 +12,10 @@
 - **节流新增 signin.pace（默认开）**：每个 UID / 游戏 / 版块之间等 2–8 秒，过码重放前等 6–15 秒，帖子任务每个动作之间等 2–8 秒，对齐 wait() 与 time.sleep(random.randint(2, 8))。
 - **过码适配收缩为「只解不建挑战」**：model/signin/captcha.js 只保留 gt + challenge → validate（loveMys 新增 solveGeetest，通道仍是 test_nine / 2captcha），挑战由 luna 响应或 bbs 域各自创建；**一个挑战只解一次**，重试放在换新挑战那一层（重复提交同一个 gt/challenge 会被通道判无效）。
 - **云原神签到判定用「每日登录奖励」弹窗**：云原神没有独立签到接口——每日 15 分钟是登录即发，wallet/get 既是读取也是触发。真正能证明发放的是弹窗通知（口径取自 MHYY 与我们自己的抓包；MihoyoBBSTools 走的是 send_freetime + 二次读，两者不同）。over_num > 0 仍算成功并点明超出 600 分钟上限的部分未到账；列表为空判「今天已领」；通知接口异常才退回钱包的 send_freetime。
-- **云原神换票补 set-cookie**：webVerifyForGame 下发的通行证 cookie 必须带到 webLogin，否则 -114 登录状态失效；requestJson 现在返回 setCookie，signCloudGenshin 用合并后的 cookie 换票。
+- **云原神改为扫码授权（新增 `#云原神扫码登陆`）**：`webVerifyForGame` 认的是**网页登录会话**——2026-12-07 真机实测，`exchange` / `verifyCookieToken` / `verifyLtoken` / `genAuthKeyByCookieToken` 全部 OK，但 stoken / cookie_token 派生的 cookie 打 `webVerifyForGame` 一律 `-100`（试遍账号 ck、stoken ck、两者拼接、仅 v1、仅 v2、app_id 两种、client_type 24/22/2、device_fp、x-rpc-token、换 origin），直接打 `webLogin` 是 `-114`。现在改用云原神自己的 app_id（`c76ync6mutq8` / client_type 24）扫一次码：Confirmed 时用 `tokens[]` 与 `Set-Cookie` 组候选 cookie 逐个过 `webVerifyForGame`，通过的会话存 `data/cloud/<QQ>.yaml`（按 stuid），签到直接复用；会话失效报「请重发 #云原神扫码登陆」且不删存档。`webVerifyForGame` 下发的 set-cookie 继续合并带进 `webLogin`（否则 -114）。三家参考实现（MihoyoBBSTools / MHYY / MiyoQian）在这一步都是让用户手填 combo_token，本条是自研。
 - **设备号统一为 UUID v3 且按账号固定**：社区 / 游戏 / 云原神都用 uuid3(NAMESPACE_URL, 'axiu-<模块>-<ltuid>')，与 MihoyoBBSTools get_device_id() 同算法；此前社区用 md5、云原神每个请求随机 uuid4。
 - **失败信息带步骤**：社区失败会写明是「任务列表」还是「某版块」，并带上 retcode。
-- 测试：signin-luna 19 → 32 条（success 语义、绝区零域名、三头重放、first_bind），signin-bbs 22 → 51 条（两套头分工、bbs 域挑战、-100 两种含义、点赞重试、runner 接线），signin-cloud 11 → 35 条（弹窗解析、set-cookie 传递、凭据候选、设备号稳定），signin-report 19 条；全量 41 套全绿。
+- 测试：signin-luna 19 → 32 条（success 语义、绝区零域名、三头重放、first_bind），signin-bbs 22 → 51 条（两套头分工、bbs 域挑战、-100 两种含义、点赞重试、runner 接线），signin-cloud 11 → 35 条（弹窗解析、set-cookie 传递、凭据候选、设备号稳定），signin-report 19 条，新增 cloud-auth 41 条（候选 cookie 组装、逐份校验、落盘往返、指令与 runner 接线）；全量 42 套全绿。
 
 ## 2.10.1
 

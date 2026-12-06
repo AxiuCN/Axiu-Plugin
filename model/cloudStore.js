@@ -1,0 +1,91 @@
+/**
+ * 云原神授权落盘
+ *
+ * 云原神的 combo_token 要由「网页登录会话」换出来（见 docs/模块-签到.md 8.4），
+ * 一次扫码拿到的会话 cookie 存在 data/cloud/<QQ>.yaml，按米游社账号（stuid）分别记录。
+ * 只在本插件内使用，不外发、不写别人的目录。
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import YAML from 'yaml'
+
+const DEFAULT_DIR = './plugins/Axiu-Plugin/data/cloud/'
+
+/** 数据目录（测试用 AXIU_CLOUD_DIR 重定向） */
+export function cloudDir () {
+  const dir = process.env.AXIU_CLOUD_DIR || DEFAULT_DIR
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+/** 某用户的存档路径 */
+function fileOf (qq) {
+  return path.join(cloudDir(), String(qq) + '.yaml')
+}
+
+/**
+ * 读某用户的全部云原神授权
+ * @param {string|number} qq
+ * @returns {{[stuid: string]: {cookie: string, updatedAt: string}}}
+ */
+export function getAllCloudAuth (qq) {
+  try {
+    const file = fileOf(qq)
+    if (!fs.existsSync(file)) return {}
+    const data = YAML.parse(fs.readFileSync(file, 'utf8'))
+    return data && typeof data === 'object' ? data : {}
+  } catch (err) {
+    logger?.warn('[Axiu-Plugin][云原神] 读取授权失败: ' + err.message)
+    return {}
+  }
+}
+
+/**
+ * 取某账号的会话 cookie
+ * @param {string|number} qq
+ * @param {string} stuid 米游社账号 ID
+ * @returns {string} 没授权返回空串
+ */
+export function getCloudCookie (qq, stuid) {
+  const all = getAllCloudAuth(qq)
+  return String(all[String(stuid)]?.cookie || '')
+}
+
+/**
+ * 保存授权
+ * @param {string|number} qq
+ * @param {string} stuid
+ * @param {string} cookie 会话 cookie（只在本插件内使用）
+ * @returns {boolean}
+ */
+export function saveCloudCookie (qq, stuid, cookie) {
+  if (!stuid || !cookie) return false
+  try {
+    const all = getAllCloudAuth(qq)
+    all[String(stuid)] = { cookie, updatedAt: new Date().toISOString() }
+    fs.writeFileSync(fileOf(qq), YAML.stringify(all), 'utf8')
+    return true
+  } catch (err) {
+    logger?.error('[Axiu-Plugin][云原神] 保存授权失败: ' + err.message)
+    return false
+  }
+}
+
+/**
+ * 删除某账号的授权
+ * @param {string|number} qq
+ * @param {string} stuid
+ * @returns {boolean}
+ */
+export function removeCloudCookie (qq, stuid) {
+  try {
+    const all = getAllCloudAuth(qq)
+    if (!all[String(stuid)]) return false
+    delete all[String(stuid)]
+    fs.writeFileSync(fileOf(qq), YAML.stringify(all), 'utf8')
+    return true
+  } catch (err) {
+    logger?.error('[Axiu-Plugin][云原神] 删除授权失败: ' + err.message)
+    return false
+  }
+}

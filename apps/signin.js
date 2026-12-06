@@ -5,6 +5,7 @@ import plugin from '../../../lib/plugins/plugin.js'
 import NoteUser from '../model/mys/NoteUser.js'
 import { getPluginConfig } from '../components/config.js'
 import { signUser, signAllUsers, hasAnyCk } from '../modules/signin/runner.js'
+import { getCloudCookie } from '../model/cloudStore.js'
 import { buildReport, buildStatus } from '../modules/signin/report.js'
 import {
   tryAcquireBatch,
@@ -75,7 +76,9 @@ export class SigninApp extends plugin {
   /** `#签到状态` */
   async status (e) {
     const user = await NoteUser.create(e)
-    await e.reply(buildStatus({ user, config: this._cfg() }))
+    const ltuid = user.getMysUser?.('gs')?.ltuid
+    const cloudAuthorized = ltuid ? !!getCloudCookie(e.user_id, ltuid) : false
+    await e.reply(buildStatus({ user, config: this._cfg(), cloudAuthorized }))
     return true
   }
 

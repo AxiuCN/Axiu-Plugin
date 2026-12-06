@@ -15,6 +15,7 @@ import { runBbs } from '../../model/signin/bbsSign.js'
 import { signCloudGenshin } from '../../model/signin/cloudGenshin.js'
 import { refreshCkByLtuid, findStokenByLtuid } from '../../model/mys/ckRefresh.js'
 import { solveGeetest } from '../../model/signin/captcha.js'
+import { getCloudCookie } from '../../model/cloudStore.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
 const GAMES = ['gs', 'sr', 'zzz']
@@ -128,20 +129,19 @@ export async function signUser ({ qq, user = null, config = {} }) {
     }
   }
 
-  // 云游戏（本次只有云原神）
+  // 云游戏（本次只有云原神）：用 #云原神扫码登陆 存下的会话，stoken 换不出 combo_token
   if (config.cloud?.genshin === true) {
     const mys = owner.getMysUser('gs')
     if (mys?.ck) {
-      const stoken = (await findStokenByLtuid(mys.ltuid))?.stoken || null
-      let ret = await signCloudGenshin({ ck: mys.ck, stoken })
-      if (ret.status === 'ckExpired') {
-        const fresh = await refreshCkByLtuid(mys.ltuid, { ck: mys.ck })
-        if (fresh) {
-          mys.ck = fresh
-          ret = await signCloudGenshin({ ck: fresh, stoken })
-        }
+      const cloudCk = getCloudCookie(result.qq, mys.ltuid)
+      if (!cloudCk) {
+        result.cloud = { status: 'failed', message: '云原神未授权，请发 #云原神扫码登陆' }
+      } else {
+        const ret = await signCloudGenshin({ ck: cloudCk })
+        result.cloud = ret.status === 'ckExpired'
+          ? { status: 'failed', message: '云原神授权已过期，请重发 #云原神扫码登陆' }
+          : ret
       }
-      result.cloud = ret
     }
   }
 

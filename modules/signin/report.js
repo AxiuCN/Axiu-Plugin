@@ -117,10 +117,10 @@ export function buildReport ({ results = [], date = '', withSuccess = false }) {
 
 /**
  * `#签到状态` 文本
- * @param {{user: object, config: object}} p
+ * @param {{user: object, config: object, cloudAuthorized?: boolean}} p
  * @returns {string}
  */
-export function buildStatus ({ user, config = {} }) {
+export function buildStatus ({ user, config = {}, cloudAuthorized = false }) {
   const lines = ['[签到状态]']
   for (const game of GAMES) {
     const mys = user.getMysUser(game)
@@ -135,7 +135,10 @@ export function buildStatus ({ user, config = {} }) {
   const bbs = config.bbs || {}
   const tasks = [bbs.read && '看帖', bbs.like && '点赞', bbs.cancelLike && '取消点赞', bbs.share && '分享'].filter(Boolean)
   lines.push(`社区签到：${bbs.enable === false ? '关闭' : `开启（${tasks.length ? tasks.join('/') : '仅版块签到'}）`}`)
-  lines.push(`云游戏：${config.cloud?.genshin === true ? '云原神 开启' : '关闭'}`)
+  const cloudOn = config.cloud?.genshin === true
+  lines.push(cloudOn
+    ? `云游戏：云原神 开启（${cloudAuthorized ? '已授权' : '未授权，发 #云原神扫码登陆'}）`
+    : '云游戏：关闭')
   lines.push(`定时：${config.schedule || '0 0 5 * * ?'}`)
   return lines.join('\n')
 }
