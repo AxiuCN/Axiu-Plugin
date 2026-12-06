@@ -246,7 +246,7 @@ export function cookieVariants ({ ck, stoken = null }) {
  * @returns {Promise<{status: 'signed'|'none'|'failed'|'ckExpired', message: string, freeMinutes?: number,
  *   playCard?: string, coin?: number, credential?: string}>}
  */
-export async function signCloudGenshin ({ ck, stoken = null, deviceId = '' }) {
+export async function signCloudGenshin ({ ck, stoken = null, deviceId = '', pace = true }) {
   // 设备号按账号固定：服务端按设备维度风控，每次换新设备会被当成陌生设备
   const device = deviceId || uuidV3(`axiu-cloud-${stoken?.stuid || ltuidFromCookie(ck) || 'anonymous'}`)
   const variants = cookieVariants({ ck, stoken })
@@ -295,10 +295,12 @@ export async function signCloudGenshin ({ ck, stoken = null, deviceId = '' }) {
   const coin = Number(wallet.data?.coin?.coin_num || 0)
   const sendFree = Number(wallet.data?.free_time?.send_freetime || 0)
 
-  // 弹窗通知是发放凭据；拿不到时退回钱包的 send_freetime
+  // 弹窗通知是发放凭据；拿不到时按 send_freetime / free_time 的增量判
   const notify = await getNotifications({ comboToken, deviceId: device })
   const reward = notify.retcode === 0 ? parseDailyReward(notify.list) : { kind: 'none', num: 0, over: 0, message: '' }
   const base = { freeMinutes: freeTime, playCard, coin, credential }
+  logger?.info('[Axiu-Plugin][签到] 云原神钱包 free_time=' + freeTime + ' send_freetime=' + sendFree +
+    ' 通知=' + (notify.retcode === 0 ? notify.list.length : '失败(' + notify.retcode + ')'))
 
   if (reward.kind === 'granted' || reward.kind === 'capped') {
     const parts = [`获得 ${reward.num} 分钟免费时长`]
@@ -310,6 +312,19 @@ export async function signCloudGenshin ({ ck, stoken = null, deviceId = '' }) {
     return { status: 'signed', message: `签到成功：获得 ${sendFree} 分钟免费时长`, ...base }
   }
 
-  // 通知为空 + 钱包没有发放量：多半是今天已领且通知已读
+  // 弹窗没有、send_freetime 也是 0，但不足 600 分钟：15 分钟可能已经并进 free_time 了。
+  // 同 MHYY / MiyoQian：等 3-6 秒再读一次钱包，比 free_time 的差值。
+  if (freeTime < 600 && pace) await sleep(randomInt(3000, 6000))
+  if (freeTime < 600) {
+    const again = await getWallet({ comboToken, deviceId: device })
+    const latest = Number(again.data?.free_time?.free_time || 0)
+    const gained = Math.max(latest - freeTime, 0)
+    logger?.info('[Axiu-Plugin][签到] 云原神二次读 free_time=' + latest + ' 增量=' + gained)
+    if (again.retcode === 0 && gained > 0) {
+      return { status: 'signed', message: '签到成功：获得 ' + gained + ' 分钟免费时长', freeMinutes: latest, playCard, coin, credential }
+    }
+  }
+
+  // 两次都没有增量：今天已领或已到上限
   return { status: 'none', message: '未获得免费时长（今天已签或已达上限）', ...base }
 }

@@ -137,7 +137,7 @@ export async function signUser ({ qq, user = null, config = {} }) {
       if (!cloudCk) {
         result.cloud = { status: 'failed', message: '云原神未授权，请发 #云原神扫码登陆' }
       } else {
-        const ret = await signCloudGenshin({ ck: cloudCk })
+        const ret = await signCloudGenshin({ ck: cloudCk, pace })
         result.cloud = ret.status === 'ckExpired'
           ? { status: 'failed', message: '云原神授权已过期，请重发 #云原神扫码登陆' }
           : ret

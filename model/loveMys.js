@@ -184,11 +184,18 @@ export default class LoveMys {
     let retry = 0
     try {
       if (type == 0) {
-        // 一个 gt/challenge 只解一次：重复提交同一个挑战会被通道判为无效（MihoyoBBSTools 的 captcha 回调同样是一次）
-        solveRes = await vali.getData('test_nine', data)
-        const validate = solveRes?.data?.validate
-        if (validate) return String(validate)
-        logger?.warn('[loveMys] 过码求解未拿到 validate: ' + (solveRes?.retcode ?? '?') + ' ' + (solveRes?.message || ''))
+        // 同一挑战最多试 3 次：通道偶发 500 / 超时会返回 false（不是字段名不对）。
+        // 外层（captcha.js）只调一次，所以总请求数 ≤3，不会再出现「嵌套 3×3=9 连」那种打爆。
+        for (let tnAttempt = 0; tnAttempt < 3; tnAttempt++) {
+          if (tnAttempt > 0) await common.sleep(1500)
+          solveRes = await vali.getData('test_nine', data)
+          const validate = solveRes?.data?.validate
+          if (validate) return String(validate)
+          const kind = solveRes === false
+            ? '请求失败'
+            : 'retcode=' + (solveRes?.retcode ?? '?') + ' ' + (solveRes?.message || '')
+          logger?.warn('[loveMys] 过码求解未拿到 validate（第 ' + (tnAttempt + 1) + '/3 次）: ' + kind)
+        }
         return ''
       }
       if (type == 1) {

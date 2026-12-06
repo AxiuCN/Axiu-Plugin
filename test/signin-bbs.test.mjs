@@ -218,6 +218,10 @@ console.log('=== 接线：runner 传 stoken / solve / pace ===')
   check('任务列表 -100 才换票重试', /phase === 'task'/.test(src), '')
   check('游戏签到传入 solve 与 pace', /signOne\(\{ uid, game, region, ck: mys\.ck, solve, retries, pace \}\)/.test(src), '')
   check('区服按游戏取（zzz 要 prod_*）', /game === 'gs' \? getServer\(uid\) : getSrServer\(uid\)/.test(src), '')
+
+  const loveMys = fs.readFileSync(mod('model/loveMys.js'), 'utf8')
+  check('求解同一挑战最多 3 次', /tnAttempt < 3/.test(loveMys) && /common\.sleep\(1500\)/.test(loveMys), '')
+  check('失败类型写进日志', loveMys.includes('请求失败'), '')
 }
 
 console.log('=== signForum 单独可用（探测脚本依赖）===')
