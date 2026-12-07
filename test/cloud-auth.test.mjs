@@ -36,6 +36,7 @@ const {
   cookieFromSetCookie,
   cookieFromTokens,
   cookieCandidates,
+  mergeCookies,
   createCloudQr,
   queryCloudQr,
   verifyCloudCookie,
@@ -67,6 +68,14 @@ console.log('=== tokens 组装 ===')
   check('空数组返回空串', cookieFromTokens([]) === '')
 }
 
+console.log('=== mergeCookies：同名去重、后者覆盖、丢空值 ===')
+{
+  const merged = mergeCookies('a=1; b=2', 'b=3; c=', 'a=4')
+  check('同名只留一份', merged === 'a=4; b=3', merged)
+  check('空值被丢掉', !merged.includes('c='), merged)
+  check('空输入返回空串', mergeCookies('', null, undefined) === '')
+}
+
 console.log('=== 候选顺序与去重 ===')
 {
   const list = cookieCandidates({
@@ -75,6 +84,8 @@ console.log('=== 候选顺序与去重 ===')
   })
   check('三份候选（set / tokens / 拼接）', list.length === 3, JSON.stringify(list))
   check('拼接份包含两边的字段', list[2].includes('ltoken_v2=v2_a') && list[2].includes('account_id_v2=99'), list[2])
+  const names = list[2].split(';').map(p => p.split('=')[0].trim())
+  check('拼接份没有同名重复', new Set(names).size === names.length, list[2])
   const dup = cookieCandidates({ setCookies: ['a=1'], tokens: [{ name: 'a', token: '1' }] })
   check('相同内容去重', dup.length === 1, JSON.stringify(dup))
   check('都没有时为空', cookieCandidates({}).length === 0)
@@ -106,12 +117,15 @@ console.log('=== 轮询请求 ===')
 console.log('=== 会话校验 ===')
 {
   calls.length = 0
-  routes = { webVerifyForGame: { retcode: 0, data: { user_info: { aid: '335986593' } }, __setCookie: ['ltoken_v2=fresh; Path=/'] } }
-  const okRes = await verifyCloudCookie({ cookie: 'ltoken_v2=old', deviceId: 'DEV-1' })
+  routes = { webVerifyForGame: { retcode: 0, data: { user_info: { aid: '335986593' } }, __setCookie: ['ltoken_v2=fresh; Path=/', 'ltoken_v2=fresh; Path=/', 'aliyungf_tc=t2; Path=/'] } }
+  const okRes = await verifyCloudCookie({ cookie: 'ltoken_v2=old; aliyungf_tc=t1', deviceId: 'DEV-1' })
   check('retcode 0 判通过', okRes.ok, JSON.stringify(okRes))
   check('透出校验响应里的 user_info', okRes.userInfo?.aid === '335986593', JSON.stringify(okRes.userInfo))
   check('合并下发的 set-cookie', okRes.cookie.includes('ltoken_v2=fresh'), okRes.cookie)
-  check('请求头带 cookie 与 game_biz', calls[0]?.options?.headers?.cookie === 'ltoken_v2=old' && calls[0]?.options?.headers?.['x-rpc-game_biz'] === 'hk4e_cn', JSON.stringify(calls[0]?.options?.headers || {}))
+  const mergedNames = okRes.cookie.split(';').map(p => p.split('=')[0].trim())
+  check('合并后没有同名重复（服务端重复下发）', new Set(mergedNames).size === mergedNames.length, okRes.cookie)
+  check('同名取最后的值', okRes.cookie.includes('aliyungf_tc=t2') && !okRes.cookie.includes('aliyungf_tc=t1'), okRes.cookie)
+  check('请求头带 cookie 与 game_biz', String(calls[0]?.options?.headers?.cookie).includes('ltoken_v2=old') && calls[0]?.options?.headers?.['x-rpc-game_biz'] === 'hk4e_cn', JSON.stringify(calls[0]?.options?.headers || {}))
 
   routes = { webVerifyForGame: { retcode: -100, message: '登录状态失效' } }
   const bad = await verifyCloudCookie({ cookie: 'ltoken_v2=old', deviceId: 'DEV-1' })

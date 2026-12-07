@@ -69,6 +69,30 @@ export function cookieFromSetCookie (list = []) {
 }
 
 /**
+ * 合并多个 cookie 串：按名去重（后面的覆盖前面的）、丢掉空值
+ *
+ * 服务端会在不同响应里重复下发同名 cookie（WAF 的 aliyungf_tc 一次一个值），
+ * 直接 join 会让存档里出现两份同名项。
+ *
+ * @param {...string} parts
+ * @returns {string}
+ */
+export function mergeCookies (...parts) {
+  const map = new Map()
+  for (const part of parts) {
+    for (const segment of String(part || '').split(';')) {
+      const text = segment.trim()
+      if (!text || !text.includes('=')) continue
+      const cut = text.indexOf('=')
+      const key = text.slice(0, cut).trim()
+      const value = text.slice(cut + 1).trim()
+      if (key && value) map.set(key, value)
+    }
+  }
+  return [...map.entries()].map(([key, value]) => key + '=' + value).join('; ')
+}
+
+/**
  * 扫码响应里的 tokens[] -> cookie 串
  *
  * 具名字段优先（*_v2 在前），不认识的 token 不拼——把 stoken 当 ltoken 用会直接导致鉴权失败。
@@ -97,7 +121,7 @@ export function cookieFromTokens (tokens = []) {
 export function cookieCandidates ({ setCookies = [], tokens = [] } = {}) {
   const fromSet = cookieFromSetCookie(setCookies)
   const fromTokens = cookieFromTokens(tokens)
-  const merged = [fromSet, fromTokens].filter(Boolean).join('; ')
+  const merged = mergeCookies(fromSet, fromTokens)
   const list = [fromSet, fromTokens, merged].map(s => s.trim()).filter(Boolean)
   return [...new Set(list)]
 }
@@ -165,7 +189,7 @@ export async function verifyCloudCookie ({ cookie, deviceId }) {
     message: String(res.json?.message || ''),
     // 校验通过时这里也会带 user_info，作为账号归属的第二个来源
     userInfo: res.json?.data?.user_info || null,
-    cookie: [cookie, extra].filter(Boolean).join('; ')
+    cookie: mergeCookies(cookie, extra)
   }
 }
 
