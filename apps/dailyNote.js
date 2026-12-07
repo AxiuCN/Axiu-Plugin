@@ -45,7 +45,7 @@ export class dailyNote extends plugin {
         continue
       }
 
-      const result = await fetchNote(uid, auth.ck, game)
+      const result = await fetchNote(e, uid, auth.ck, game)
       if (!result.ok) {
         failures.push(result)
         continue

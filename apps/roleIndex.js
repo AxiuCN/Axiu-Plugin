@@ -44,7 +44,7 @@ export class roleIndex extends plugin {
       const auth = await checkUidBing(uid, 'gs')
       if (!auth?.ck) continue
 
-      const data = await fetchExplore(uid, auth.ck)
+      const data = await fetchExplore(e, uid, auth.ck)
       if (!data) continue
 
       const img = await render('role-index', 'explore', data)

@@ -10,6 +10,7 @@
 - **角色别名扩展：Atlas 优先、miao 兜底**：`compat/gsCfg._getRole` 先问 Atlas 别名 API（契约 v2 `resolveCanonical(txt,'gi',{type:'character'})`，聚合 miao / ZZZ / 预设 / 用户自定义四层），规范名再经 miao 的表验证（miao 只认自己的名字）；Atlas 未装/未收录则退回 miao 的 `data`/`alias`，都查不到返回**空对象**（miao 的回调直接读 `.name`，返回 `false` 会 TypeError）。Atlas 加载失败会在启动时 warn 并退回 miao，不静默。
 - **补记递归的真实触发条件**：`#阿罗夏面板` 这类**带后缀的整串**在 miao 表里查不到 → `MetaData.getId` 走 aliasFn（`阿罗夏` 本身是查得到的，单独输入不触发）→ 旧实现在 `getRole` 里又调 `Character.get`，成环爆栈。星铁侧无此问题：miao 只给 `gs.char` 注册 aliasFn。
 - **修 CI 两个已知失败**：① `export_time` 固定东八区（`formatTime` 改用 `cstParts`，v4 头里本来就写着 `timezone: 8`；此前用宿主本地时区，UTC runner 上整体差 8 小时），`gacha-transfer` 末尾加「TZ=UTC 子进程复跑」的判别断言（本机 UTC+8 也能抓到回归）；② e2e 私聊场景改发 `#我的sk` / `#我的cookie`——`#我的ck` 与前一场景群消息同文本，会被 TRSS 的 1 秒同文本节流丢弃（`checkLimit` 跑在 `dealEvent` 之前，`e.isPrivate` 尚未赋值，私聊也进该分支；框架自带 `#状态` 同样被丢，与插件无关）。该行为记入 `docs/测试.md`。
+- **修 `#体力` / `#探索` 遇验证码直接失败**：这两条命令直连 `MysApi.getData`，绕开了 genshin `MysInfo.get` 里的 `checkCode`，于是 `1034`（Geetest 验证码）被当成普通失败。新增 `model/mys/captcha.js`（`queryWithCaptcha` / `isCaptchaRetcode`）：命中 1034/10035 交给 `mys.req.err` 过码并采用重放结果，过码不可用则回退原响应；回执把验证码单列一类（不再显示「接口无响应」）。同时 `MysApi` 不再向米游社发 `x-rpc-device_fp: undefined`（取不到指纹就不带该头）。新增 `test/captcha-query.test.mjs` 15 条，`note.test` 30 → 32 条。
 - 验证：`pnpm test` 43 套全绿（含依赖 genshin 的 `sr-device-timeout`）；9 个转发桩逐个 import 冒烟通过。**未验证**：真实 bot 启动与命令回归（开发机无 Redis）。
 - **版本停在 2.11.0，不进 3.0.0**：B 层是结构变更（minor），但产品侧还有一批待修 bug（含 CI 当前两个已知失败：私聊消息不进分发、导出时间按宿主时区），未到能用的程度；3.0.0 等这批修完再评估。
 

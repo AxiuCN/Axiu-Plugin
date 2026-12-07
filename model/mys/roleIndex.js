@@ -10,6 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import YAML from 'yaml'
 import MysApi from './mysApi.js'
+import { queryWithCaptcha } from './captcha.js'
 import { cstDateTime } from '../../components/cst.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -235,15 +236,16 @@ export function shapeExplore (uid, indexData = {}, basicInfoData = null, limits 
 
 /**
  * 取并整形某 UID 的数据总览
+ * @param {object} e 事件对象（过码回执用）
  * @param {string} uid 游戏 UID
  * @param {string} ck 对应 cookie
  * @returns {Promise<object|false>}
  */
-export async function fetchExplore (uid, ck) {
+export async function fetchExplore (e, uid, ck) {
   const api = new MysApi(uid, ck, { game: 'gs', log: false })
   const [indexRes, cardRes] = await Promise.all([
-    api.getData('index'),
-    api.getData('basicInfo')
+    queryWithCaptcha(e, api, 'index'),
+    queryWithCaptcha(e, api, 'basicInfo')
   ])
   if (indexRes?.retcode !== 0 || !indexRes?.data) return false
   return shapeExplore(uid, indexRes.data, cardRes?.retcode === 0 ? cardRes.data : null)

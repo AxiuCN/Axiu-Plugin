@@ -5,6 +5,7 @@
  * CK 由调用方按 UID 取（`checkUidBing`），过期由 `MysApi` 的 ckRefresh 自动续。
  */
 import MysApi from './mysApi.js'
+import { queryWithCaptcha, isCaptchaRetcode } from './captcha.js'
 import { cstDateTime } from '../../components/cst.js'
 
 const GAME_NAME = { gs: '原神', sr: '星穹铁道' }
@@ -169,23 +170,25 @@ export function noteFailureText ({ game = 'gs', uid = '', retcode = null, messag
   const who = gameName + (uid ? ' uid ' + uid : '')
   const code = retcode === null || retcode === undefined ? '' : '（retcode ' + retcode + '）'
   if (AUTH_CODES.includes(Number(retcode))) return who + code + '登录已失效，请「#扫码登录」'
+  // 1034 / 10035 是米游社的 Geetest 验证码：过码之后仍失败才走到这里，别报成「接口无响应」
+  if (isCaptchaRetcode(retcode)) return who + code + '触发米游社验证码（1034/10035），过码未成功；请检查过码配置或稍后重试'
   const reason = message ? String(message).slice(0, 60) : '接口无响应'
   return who + code + '查询失败：' + reason
 }
 
 /**
- * 取并整形某 UID 的便笺
+ * 取并整形某 UID 的便笺（带过码）
+ * @param {object} e 事件对象（过码回执用）
  * @param {string} uid 游戏 UID
  * @param {string} ck 该 UID 对应的 cookie
  * @param {'gs'|'sr'} game 游戏
  * @returns {Promise<{ok: boolean, uid: string, game: string, data?: object, retcode?: number|null, message?: string}>}
- *   失败时带上 retcode 与 message——调用方必须把它们打进日志/回执，否则「查不到」无法定位
  */
-export async function fetchNote (uid, ck, game = 'gs') {
+export async function fetchNote (e, uid, ck, game = 'gs') {
   const api = new MysApi(uid, ck, { game, log: false })
   let res
   try {
-    res = await api.getData('dailyNote')
+    res = await queryWithCaptcha(e, api, 'dailyNote')
   } catch (err) {
     return { ok: false, uid: String(uid), game, retcode: null, message: err?.message || '请求异常' }
   }

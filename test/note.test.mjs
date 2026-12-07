@@ -84,13 +84,16 @@ console.log('=== 取数失败要能带回原因 ===')
   const plain = note.noteFailureText({ game: 'gs', uid: '100000001', retcode: null, message: '' })
   check('没有 retcode 时不出现括号', !plain.includes('retcode') && plain.includes('接口无响应'), plain)
   check('文案带游戏名与 uid', auth.includes('原神') && auth.includes('210057692'), auth)
+  const captcha = note.noteFailureText({ game: 'gs', uid: '210057692', retcode: 1034, message: '' })
+  check('1034 报验证码而不是「接口无响应」', captcha.includes('验证码') && !captcha.includes('接口无响应'), captcha)
+  check('1034 文案带 retcode', captcha.includes('1034'), captcha)
 }
 
 console.log('=== fetchNote 失败时返回 {ok:false, retcode, message} ===')
 {
   const realFetch = globalThis.fetch
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ retcode: -100, message: '登录失效' }) })
-  const r = await note.fetchNote('100000001', 'stuid=1;stoken=x;', 'gs')
+  const r = await note.fetchNote(null, '100000001', 'stuid=1;stoken=x;', 'gs')
   globalThis.fetch = realFetch
   check('失败不返回 false（调用方据此拿原因）', r && r.ok === false, JSON.stringify(r))
   check('带上 retcode 或 message', r?.retcode !== undefined || r?.message !== '', JSON.stringify(r))

@@ -199,8 +199,10 @@ export default class MysApi {
         headers = { ...headers, ...data.headers }
         delete data.headers
       }
-      if (type !== 'getFp' && !headers['x-rpc-device_fp']) {
-        headers['x-rpc-device_fp'] = this._device_fp?.data?.device_fp
+      // 取不到就不发：给米游社发 `x-rpc-device_fp: undefined` 会被判风控（1034）
+      const fallbackFp = this._device_fp?.data?.device_fp
+      if (type !== 'getFp' && !headers['x-rpc-device_fp'] && fallbackFp) {
+        headers['x-rpc-device_fp'] = fallbackFp
       }
     }
 
