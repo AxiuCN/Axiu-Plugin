@@ -12,7 +12,8 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { checker, importMod, installFrameworkStubs, tmpDir } from './_helper.mjs'
+import { pathToFileURL } from 'node:url'
+import { appRoot, checker, importMod, installFrameworkStubs, tmpDir } from './_helper.mjs'
 
 const { check, finish } = checker()
 installFrameworkStubs()
@@ -419,6 +420,35 @@ const gsCfg = (await importMod('compat/gsCfg.js')).default
   const missDep = deprecated.filter(m => typeof gsCfg[m] !== 'function')
   check('废弃方法仍在（返回空值而不是 TypeError）', missDep.length === 0, missDep.join(','))
   check('getBingCkSingle 返回空对象', JSON.stringify(gsCfg.getBingCkSingle()) === '{}')
+}
+
+
+/* ==================== 【7】miao 别名回调不得递归 ==================== */
+
+{
+  // miao 的 AvatarCard 在 accept 时注册别名回调：Meta.getId 未命中 → 回调 → 期望拿到规范角色名。
+  // 复刻这段回调（优先 _getRole，缺失才回落 getRole）来钉住「回调不得递归」这条。
+  const { Meta } = await import(pathToFileURL(path.join(appRoot, 'plugins/miao-plugin/components/index.js')).href)
+  Meta.addAliasFn('gs', 'char', txt => {
+    const ret = gsCfg._getRole ? gsCfg._getRole(txt) : gsCfg.getRole(txt)
+    return ret && ret.name ? ret.name : undefined
+  })
+
+  let err = null
+  const started = Date.now()
+  try {
+    // 不在 miao 表里的写法 → 必然走到别名回调（旧实现会在这条链上无限递归）
+    gsCfg.getRole('#不存在的角色ZZZ')
+  } catch (e) { err = e }
+  const cost = Date.now() - started
+  check('别名回调未命中时不递归（无栈溢出）', !err && cost < 2000, (err ? err.message : '') + ' / ' + cost + 'ms')
+
+  const known = gsCfg._getRole('雷电将军')
+  check('_getRole 按规范名反查得到角色', known && known.name === '雷电将军', JSON.stringify(known))
+  const aliasHit = gsCfg._getRole('雷神')
+  check('_getRole 认别名（雷神 → 雷电将军）', aliasHit && aliasHit.name === '雷电将军', JSON.stringify(aliasHit))
+  check('_getRole 对未知写法返回 false', gsCfg._getRole('不存在的角色ZZZ') === false)
+  check('getRole 仍能正常解析真实角色', (gsCfg.getRole('#胡桃') || {}).name === '胡桃', JSON.stringify(gsCfg.getRole('#胡桃')))
 }
 
 finish()

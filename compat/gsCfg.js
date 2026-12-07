@@ -39,6 +39,8 @@ function readYaml (file) {
  */
 let Character = null
 let Weapon = null
+/** miao 的实体别名表（只用来做纯表查询，见 _getRole） */
+let Meta = null
 try {
   const models = await import('../../miao-plugin/models/index.js')
   Character = models.Character || null
@@ -46,6 +48,13 @@ try {
 } catch (err) {
   logger?.warn(`[Axiu-Plugin][compat] 加载 miao 角色表失败，角色名解析降级：${err?.message ?? err}`)
 }
+try {
+  const components = await import('../../miao-plugin/components/index.js')
+  Meta = components.Meta || null
+} catch { /* 缺 miao 时 _getRole 恒返回 false */ }
+
+/** 解析中的重入标记：miao 的别名回调会回头调 getRole，不挡就是无限递归 */
+let resolving = false
 
 class GsCfg {
   constructor () {
@@ -195,18 +204,44 @@ class GsCfg {
    */
   getRole (msg, filterMsg = '', isSr = false) {
     if (!Character) return false
+    // 重入保护：miao 的别名回调（AvatarCard 注册的 aliasFn）会回头调本方法，
+    // 再往下就是 Character.get → Meta.getId → aliasFn → 本方法 的无限递归（栈溢出）。
+    if (resolving) return false
     let alias = String(msg ?? '').replace(/#|老婆|老公|(18|[1-9])[0-9]{8}/g, '').trim()
     if (filterMsg) alias = alias.replace(new RegExp(filterMsg, 'g'), '').trim()
 
-    const char = Character.get(alias, isSr ? 'sr' : 'gs')
-    if (!char) return false
-    return {
-      roleId: char.id,
-      uid: this.getMsgUid(msg) || '',
-      alias,
-      game: char.game,
-      name: char.name
+    resolving = true
+    try {
+      const char = Character.get(alias, isSr ? 'sr' : 'gs')
+      if (!char) return false
+      return {
+        roleId: char.id,
+        uid: this.getMsgUid(msg) || '',
+        alias,
+        game: char.game,
+        name: char.name
+      }
+    } finally {
+      resolving = false
     }
+  }
+
+  /**
+   * 供 miao 别名回调使用的轻量解析：**纯表查询**，不经过 `Meta.getId`。
+   *
+   * miao 在 `Meta.getId` 未命中时会回调 aliasFn（AvatarCard 注册），期望拿到「规范角色名」；
+   * 这里只查 miao 的 `data` / `alias` 两张表，绝不触发回调链——否则回调自己就爆栈。
+   * @param {string} txt 原始输入
+   * @returns {{roleId: string, name: string, game: string}|false}
+   */
+  _getRole (txt) {
+    if (!Meta) return false
+    const key = String(txt ?? '').trim().toLowerCase()
+    if (!key) return false
+    const meta = Meta.create('gs', 'char')
+    const id = meta.data[key] ? key : (meta.alias[key] || meta.alias2[key] || '')
+    const name = id ? meta.data[id]?.name : ''
+    return name ? { roleId: id, name, game: 'gs' } : false
   }
 
   /** 角色 ID → 名称 */

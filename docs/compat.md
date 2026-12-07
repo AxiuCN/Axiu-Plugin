@@ -90,6 +90,13 @@
 - `cpCfg()` 是空操作（compat 不复制配置文件）
 - genshin 里已废弃的 9 个方法（`getBingCkSingle` / `saveBingCk` / `getAllAbbr` / `getWeaponDataByWeaponHash` / `getElementByRoleName` / `getSkillDataByskillId` / `fightPropIdToName` / `getRoleTalentByTalentId` / `getAbbr`）保留同名，返回空值并 `console.warn`，与 genshin 现状一致
 
+
+**别名回调必须走 `_getRole`（2026-12-08 修）**：miao 的 `AvatarCard` 会把「`Meta.getId` 未命中」的回调注册成
+`txt => gsCfg._getRole ? gsCfg._getRole(txt) : gsCfg.getRole(txt)`。若 compat 只实现 `getRole`，而它内部又调
+`Character.get → CharId.get → Meta.matchGame → MetaData.getId`，就会回到同一个回调里——`RangeError: Maximum call stack size exceeded`。
+现在 `_getRole(txt)` 只查 `MetaData` 的 `data` / `alias` 两张表（纯数据，不触发回调链），`getRole` 另加重入保护；
+`compat-contract` 里有一段复刻该回调的断言，未命中写法必须秒回且不抛错。
+
 ### 4.3 `GachaLog`
 
 - `checkUrl()` 返回 **boolean**（genshin 语义）；自有 store 返回的 `{ ok, reason }` 只在本层内部消化，失败原因记日志
