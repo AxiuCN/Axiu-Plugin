@@ -93,9 +93,20 @@
 
 **别名回调必须走 `_getRole`（2026-12-08 修）**：miao 的 `AvatarCard` 会把「`Meta.getId` 未命中」的回调注册成
 `txt => gsCfg._getRole ? gsCfg._getRole(txt) : gsCfg.getRole(txt)`。若 compat 只实现 `getRole`，而它内部又调
-`Character.get → CharId.get → Meta.matchGame → MetaData.getId`，就会回到同一个回调里——`RangeError: Maximum call stack size exceeded`。
-现在 `_getRole(txt)` 只查 `MetaData` 的 `data` / `alias` 两张表（纯数据，不触发回调链），`getRole` 另加重入保护；
-`compat-contract` 里有一段复刻该回调的断言，未命中写法必须秒回且不抛错。
+`Character.get → CharId.get → Meta.matchGame → MetaData.getId`，就会回到同一个回调里——`RangeError: Maximum call stack size exceeded`，
+`getRole` 另加重入保护。
+
+**`_getRole` 的取值顺序（Atlas 可选扩展）**：
+
+1. **Atlas 优先**：`resolveCanonical(txt, 'gi', { type: 'character' })`（Atlas 别名契约 v2，聚合 miao / ZZZ / 预设 / 用户自定义四层别名），
+   拿到规范名后再用 **miao 的表验证**——miao 只认自己 `alias` 表里的名字，Atlas 给出 miao 不认识的名字等于没查到。
+2. **miao 兜底**：Atlas 未装、未收录或规范名不被 miao 认可时，查 `MetaData` 的 `data` / `alias` / `alias2`。
+3. **都没有 → 返回空对象 `{}`**（不是 `false`：miao 的回调直接读 `roleRet.name`，返回 `false` 会 `TypeError`），miao 据此放行给后续 app 处理。
+
+> 两级都只做**纯表查询**，绝不调用 `Meta.getId` / `Character.get`。Atlas 是**可选**扩展源：没装时行为与「只查 miao」完全一致；
+> 装了但加载失败（版本不兼容、package.json 坏）会在启动时 `logger.warn` 标明「别名退回 miao 的表」，不静默。
+
+> 星铁侧没有对应扩展点：miao 只给 `gs.char` 注册了 aliasFn，`sr.char` 的别名全部来自 `resources/meta-sr` 静态表，没有人能注入。
 
 ### 4.3 `GachaLog`
 

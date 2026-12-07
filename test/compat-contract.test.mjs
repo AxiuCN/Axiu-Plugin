@@ -423,32 +423,71 @@ const gsCfg = (await importMod('compat/gsCfg.js')).default
 }
 
 
-/* ==================== 【7】miao 别名回调不得递归 ==================== */
+/* ==================== 【7】miao 别名回调：优先级与不递归 ==================== */
 
 {
-  // miao 的 AvatarCard 在 accept 时注册别名回调：Meta.getId 未命中 → 回调 → 期望拿到规范角色名。
-  // 复刻这段回调（优先 _getRole，缺失才回落 getRole）来钉住「回调不得递归」这条。
   const { Meta } = await import(pathToFileURL(path.join(appRoot, 'plugins/miao-plugin/components/index.js')).href)
-  Meta.addAliasFn('gs', 'char', txt => {
-    const ret = gsCfg._getRole ? gsCfg._getRole(txt) : gsCfg.getRole(txt)
-    return ret && ret.name ? ret.name : undefined
+  let atlasAlias = null
+  try {
+    atlasAlias = await import(pathToFileURL(path.join(appRoot, 'plugins/Atlas-Plugin/modules/aliasApi.js')).href)
+  } catch (err) {
+    console.log('⏭ 跳过 Atlas 相关断言：Atlas 不可加载（' + (err?.message || err) + '）')
+  }
+  if (atlasAlias) {
+    check('Atlas 别名契约是 v2（resolveCanonical 存在）', atlasAlias.ALIAS_API_VERSION >= 2 && typeof atlasAlias.resolveCanonical === 'function', String(atlasAlias.ALIAS_API_VERSION))
+  }
+
+  // **逐字复刻** miao AvatarCard 注册的回调（含 roleRet.name 不判空）——回调返回 false 就会 TypeError
+  const fired = []
+  Meta.addAliasFn('gs', 'char', (txt) => {
+    fired.push(txt)
+    const roleRet = gsCfg._getRole ? gsCfg._getRole(txt) : gsCfg.getRole(txt)
+    if (roleRet.name) return roleRet.name
   })
 
-  let err = null
-  const started = Date.now()
-  try {
-    // 不在 miao 表里的写法 → 必然走到别名回调（旧实现会在这条链上无限递归）
-    gsCfg.getRole('#不存在的角色ZZZ')
-  } catch (e) { err = e }
-  const cost = Date.now() - started
-  check('别名回调未命中时不递归（无栈溢出）', !err && cost < 2000, (err ? err.message : '') + ' / ' + cost + 'ms')
+  // ① 未命中的整串（带命令后缀）不得递归、不得抛错，且要放行给 miao 后续处理
+  for (const input of ['#胡桃面板', '#阿罗夏面板']) {
+    let err = null
+    const started = Date.now()
+    let ret
+    try { ret = gsCfg.getRole(input) } catch (e) { err = e }
+    const cost = Date.now() - started
+    check(`${input} 不递归、不抛错（${cost}ms）`, !err && cost < 2000, err ? err.message : '')
+    check(`${input} 放行（getRole 返回 false）`, ret === false, JSON.stringify(ret))
+  }
 
-  const known = gsCfg._getRole('雷电将军')
-  check('_getRole 按规范名反查得到角色', known && known.name === '雷电将军', JSON.stringify(known))
-  const aliasHit = gsCfg._getRole('雷神')
-  check('_getRole 认别名（雷神 → 雷电将军）', aliasHit && aliasHit.name === '雷电将军', JSON.stringify(aliasHit))
-  check('_getRole 对未知写法返回 false', gsCfg._getRole('不存在的角色ZZZ') === false)
-  check('getRole 仍能正常解析真实角色', (gsCfg.getRole('#胡桃') || {}).name === '胡桃', JSON.stringify(gsCfg.getRole('#胡桃')))
+  // ② 回调拿到的必须是对象：miao 直接读 .name
+  const miss = gsCfg._getRole('不存在的角色ZZZ')
+  check('未命中返回空对象而不是 false', miss && typeof miss === 'object' && miss.name === undefined, JSON.stringify(miss))
+  check('miao 回调读 .name 不抛错', (() => { try { return gsCfg._getRole('不存在的角色ZZZ').name === undefined } catch { return false } })())
+
+  // ③ Atlas 优先：已知别名走 Atlas 也能拿到规范名（Atlas 的 gi 表里 雷神 → 雷电将军）
+  if (atlasAlias) {
+    const byAtlas = gsCfg._charFromAtlas('雷神')
+    check('Atlas 解析别名（雷神 → 雷电将军）', byAtlas && byAtlas.name === '雷电将军', JSON.stringify(byAtlas))
+  }
+
+  // ④ Atlas 缺失时的退化路径：只查 miao 自己的表
+  const byMiao = gsCfg._charFromMiao('雷神')
+  check('miao 纯表兜底（雷神 → 雷电将军）', byMiao && byMiao.name === '雷电将军', JSON.stringify(byMiao))
+
+  // ⑤ Atlas 独有别名：找一条 miao 的表里没有、Atlas 能给出规范名的，证明「扩展」真的生效
+  const miaoMeta = Meta.create('gs', 'char')
+  const miaoKeys = new Set([...Object.keys(miaoMeta.data), ...Object.keys(miaoMeta.alias), ...Object.keys(miaoMeta.alias2 || {})])
+  let atlasOnly = null
+  for (const key of (atlasAlias ? atlasAlias.getAliasMap('gi').keys() : [])) {
+    if (miaoKeys.has(key)) continue
+    const hit = atlasAlias.resolveCanonical(key, 'gi', { type: 'character' })
+    if (hit?.canonical && miaoKeys.has(String(hit.canonical).toLowerCase())) { atlasOnly = [key, hit.canonical]; break }
+  }
+  if (atlasOnly) {
+    const got = gsCfg._getRole(atlasOnly[0])
+    check(`Atlas 独有别名可用（${atlasOnly[0]} → ${atlasOnly[1]}）`, got && got.name === atlasOnly[1], JSON.stringify(got))
+  } else if (atlasAlias) {
+    console.log('⏭ 跳过：Atlas 的 gi 别名表里没有「miao 不认识、但规范名 miao 认识」的样例')
+  }
+
+  // ⑥ 正常路径不受影响
+  check('getRole 仍能解析真实角色', (gsCfg.getRole('#胡桃') || {}).name === '胡桃', JSON.stringify(gsCfg.getRole('#胡桃')))
 }
-
 finish()

@@ -51,7 +51,20 @@ try {
 try {
   const components = await import('../../miao-plugin/components/index.js')
   Meta = components.Meta || null
-} catch { /* 缺 miao 时 _getRole 恒返回 false */ }
+} catch { /* 缺 miao 时 _getRole 退化为「查不到」 */ }
+
+/**
+ * Atlas 的别名 API（可选扩展源）：Atlas 聚合 miao / ZZZ / 自身预设 / 用户自定义四层别名，
+ * 覆盖 miao 自己的表没有收录的写法。契约 v2（`ALIAS_API_VERSION`）提供方向明确的 `resolveCanonical`。
+ * 未装 Atlas 时为 null，行为回到「只查 miao 的表」。
+ */
+let AtlasAlias = null
+try {
+  AtlasAlias = await import('../../Atlas-Plugin/modules/aliasApi.js')
+} catch (err) {
+  // 不静默：Atlas 装了但加载不动（版本不兼容、package.json 坏、目录被改）时，别让人以为「扩展没生效」是正常的
+  logger?.warn(`[Axiu-Plugin][compat] Atlas 别名 API 不可用，角色别名退回 miao 自己的表：${err?.message ?? err}`)
+}
 
 /** 解析中的重入标记：miao 的别名回调会回头调 getRole，不挡就是无限递归 */
 let resolving = false
@@ -227,21 +240,52 @@ class GsCfg {
   }
 
   /**
-   * 供 miao 别名回调使用的轻量解析：**纯表查询**，不经过 `Meta.getId`。
+   * miao 别名回调的入口：把「miao 不认识的写法」翻成 miao 认识的规范角色名。
    *
-   * miao 在 `Meta.getId` 未命中时会回调 aliasFn（AvatarCard 注册），期望拿到「规范角色名」；
-   * 这里只查 miao 的 `data` / `alias` 两张表，绝不触发回调链——否则回调自己就爆栈。
+   * 顺序：**Atlas 优先**（它聚合了四层别名），Atlas 没有或没收录时退回 miao 自己的表。
+   * 两条路径都只做**纯表查询**，绝不调用 `Meta.getId` / `Character.get`——
+   * 那会回到注册本回调的 `MetaData.getId`，形成无限递归（2026-12-08 现场：栈溢出）。
+   *
+   * 查不到时返回 **空对象**（不是 false）：miao 的回调直接读 `roleRet.name`，不给对象就抛 TypeError。
    * @param {string} txt 原始输入
-   * @returns {{roleId: string, name: string, game: string}|false}
+   * @returns {{roleId: string, name: string, game: string}|{}}
    */
   _getRole (txt) {
-    if (!Meta) return false
+    const key = String(txt ?? '').trim()
+    if (!key) return {}
+    return this._charFromAtlas(key) || this._charFromMiao(key) || {}
+  }
+
+  /**
+   * Atlas 侧解析（契约 v2）：只取 `character` 类型、`gi` 游戏，拿方向明确的规范名。
+   * 规范化名还要再过一遍 miao 的表——miao 只认自己表里的名字。
+   * @param {string} txt 原始输入
+   * @returns {{roleId: string, name: string, game: string}|null}
+   */
+  _charFromAtlas (txt) {
+    if (!AtlasAlias?.resolveCanonical) return null
+    let hit
+    try {
+      hit = AtlasAlias.resolveCanonical(txt, 'gi', { type: 'character' })
+    } catch {
+      return null
+    }
+    return hit?.canonical ? this._charFromMiao(hit.canonical) : null
+  }
+
+  /**
+   * miao 侧的纯表查询：`data`（id→数据）与 `alias` / `alias2`（名字→id）两张表。
+   * @param {string} txt 原始输入
+   * @returns {{roleId: string, name: string, game: string}|null}
+   */
+  _charFromMiao (txt) {
+    if (!Meta) return null
     const key = String(txt ?? '').trim().toLowerCase()
-    if (!key) return false
+    if (!key) return null
     const meta = Meta.create('gs', 'char')
-    const id = meta.data[key] ? key : (meta.alias[key] || meta.alias2[key] || '')
+    const id = meta.data[key] ? key : (meta.alias[key] || meta.alias2?.[key] || '')
     const name = id ? meta.data[id]?.name : ''
-    return name ? { roleId: id, name, game: 'gs' } : false
+    return name ? { roleId: String(id), name, game: 'gs' } : null
   }
 
   /** 角色 ID → 名称 */

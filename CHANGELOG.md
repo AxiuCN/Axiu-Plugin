@@ -7,6 +7,8 @@
 - **新增版本门（告警式）**：加载时若检测到 `plugins/genshin/apps/` 仍存在（旧版 genshin），记一条 `warn` 提示两边命令会重复，不阻断加载。
 - **修 `#体力` 失败吞原因**：`fetchNote()` 从「返回 false」改为返回 `{ ok, uid, game, retcode, message }`，命令层把每个 UID 的 `retcode` / `message` 写进日志并按类型回执——登录态失效（`-100` / `-1001` / `-111` / `-114` / `10001`）提示重新扫码，其它错误直接显示 retcode 与接口 message；渲染失败也不再算「没数据」。此前无论 CK 失效还是接口报错都回同一句「未获取到体力数据，请扫码」，无法定位。`test/note.test.mjs` 20 → 30 条（失败文案分类、`fetchNote` 失败形状、命令层不再吞错；变异验证：把失败分支退回 `return false` 会让 2 条转红）。
 - **修 miao 别名回调递归爆栈**：`compat/gsCfg.getRole` 走 miao 的 `Character.get`，而 miao 的 `MetaData.getId` 未命中时会回调 `AvatarCard` 注册的 aliasFn，又回头调 `gsCfg.getRole`——形成 `RangeError: Maximum call stack size exceeded`（现场两次 unhandled）。现在新增 `_getRole(txt)`（只查 `MetaData.data` / `alias` 两张表，不触发回调链；miao 优先用它），并给 `getRole` 加重入保护；`compat-contract` 101 → 106 条（复刻 miao 的 aliasFn，未命中写法必须立即返回且不抛错）。
+- **角色别名扩展：Atlas 优先、miao 兜底**：`compat/gsCfg._getRole` 先问 Atlas 别名 API（契约 v2 `resolveCanonical(txt,'gi',{type:'character'})`，聚合 miao / ZZZ / 预设 / 用户自定义四层），规范名再经 miao 的表验证（miao 只认自己的名字）；Atlas 未装/未收录则退回 miao 的 `data`/`alias`，都查不到返回**空对象**（miao 的回调直接读 `.name`，返回 `false` 会 TypeError）。Atlas 加载失败会在启动时 warn 并退回 miao，不静默。
+- **补记递归的真实触发条件**：`#阿罗夏面板` 这类**带后缀的整串**在 miao 表里查不到 → `MetaData.getId` 走 aliasFn（`阿罗夏` 本身是查得到的，单独输入不触发）→ 旧实现在 `getRole` 里又调 `Character.get`，成环爆栈。星铁侧无此问题：miao 只给 `gs.char` 注册 aliasFn。
 - 验证：`pnpm test` 43 套全绿（含依赖 genshin 的 `sr-device-timeout`）；9 个转发桩逐个 import 冒烟通过。**未验证**：真实 bot 启动与命令回归（开发机无 Redis）。
 - **版本停在 2.11.0，不进 3.0.0**：B 层是结构变更（minor），但产品侧还有一批待修 bug（含 CI 当前两个已知失败：私聊消息不进分发、导出时间按宿主时区），未到能用的程度；3.0.0 等这批修完再评估。
 
