@@ -10,8 +10,10 @@
  *
  * 数据目录走 AXIU_GACHA_DIR 指向临时目录，不碰仓库里的 data/；网络全部打桩。
  */
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { importMod, installFrameworkStubs, checker, tmpDir } from './_helper.mjs'
 
 const dataRoot = path.join(tmpDir, 'gacha-transfer')
@@ -401,6 +403,27 @@ const { gachaTransfer: TransferApp } = await importMod('apps/gachaTransfer.js')
   check('发送失败时不报导出成功', !replies.some(m => /导出成功/.test(m)), replies.join('|'))
   check('发送失败给出原因与下一步', /导出失败/.test(replies[0] || '') && /稍后重试/.test(replies[0] || ''), replies[0])
   check('发送失败也删除临时文件', sent.length === 1 && !fs.existsSync(sent[0]), JSON.stringify(sent))
+}
+
+console.log('\n=== 导出时间与宿主时区无关（TZ=UTC 子进程判别） ===')
+if (!process.env.AXIU_TZ_CHILD) {
+  // 本机是 UTC+8，旧写法（getFullYear/getHours）在这里也过；真正的判别是 UTC 主机。
+  // 用子进程把 TZ 改掉再跑一遍本套件：那一遍红了，说明 export_time 又回到「按宿主时区」。
+  let out = ''
+  let ok = false
+  try {
+    out = execFileSync(process.execPath, [fileURLToPath(import.meta.url)], {
+      env: { ...process.env, TZ: 'UTC', AXIU_TZ_CHILD: '1' },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
+    ok = true
+  } catch (e) {
+    out = String(e.stdout || '') + String(e.stderr || '')
+  }
+  const m = out.match(/结果：通过 (\d+) \/ 失败 (\d+)/)
+  check('TZ=UTC 下同样全部通过（export_time 固定东八区）', ok && m && Number(m[2]) === 0,
+    m ? `子进程 通过 ${m[1]} / 失败 ${m[2]}` : '子进程没有输出结果行：' + out.slice(-200))
 }
 
 finish()

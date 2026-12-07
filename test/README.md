@@ -92,7 +92,7 @@ node test/srGacha-merge.test.mjs  # 单跑（任意 cwd 均可）
 | `00-load` | （不发命令） | 日志出现 `Axiu-Plugin载入成功`，且 `apps/` 下每个 app 都**没有** `载入插件错误：<name>` |
 | `01-signin-status` | `#签到状态` | `云游戏：关闭`（默认 `signin.cloud.genshin=false`）、`社区签到：`、`定时：` |
 | `02-account-group` | 群 `#我的ck` | `请私聊查看`（凭据不进群） |
-| `03-account-private` | 私聊 `#我的ck` → `#我的sk` | `当前未绑定 CK`、`当前未绑定 sk` |
+| `03-account-private` | 私聊 `#我的sk` → `#我的cookie` | `当前未绑定 sk`、`当前未绑定 CK`（**不用 `#我的ck`**：与 02 场景同文本会被框架的 1 秒节流丢弃，见场景注释） |
 | `04-uid-empty` | `#uid` | `当前没有绑定账号或 UID`（空库出文本，不出空图） |
 | `05-delete-guard` | `#删除uid` → `#删除uid1` | `请带上序号`、`序号不存在` |
 | `06-proxy-master` | 主人 `#代` | `用法：#代`（真实框架下 master 放行） |

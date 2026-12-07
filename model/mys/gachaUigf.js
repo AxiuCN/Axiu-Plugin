@@ -8,6 +8,7 @@
  * 口径依据 https://uigf.org/zh/standards/uigf.html 与 genshin model/exportLog.js。
  */
 import { GS_POOLS, SR_POOLS } from './gachaStore.js'
+import { cstParts } from '../../components/cst.js'
 
 /** 记录时间统一按 UTC+8 解释（米游社返回的 `time` 就是服务器当地时间） */
 const TIMEZONE = 8
@@ -198,11 +199,16 @@ function timeToMs (time) {
   return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) - TIMEZONE * 3600 * 1000
 }
 
-/** Date → `YYYY-MM-DD HH:mm:ss`（本机时区） */
+/**
+ * Date → `YYYY-MM-DD HH:mm:ss`
+ *
+ * **固定东八区**，不用宿主本地时区：v4 头里声明的是 `timezone: 8`，两边必须一致；
+ * 用 `getFullYear/getHours` 这类本地读法会让 UTC 主机导出的时间整体差 8 小时。
+ * @param {Date} date
+ * @returns {string}
+ */
 function formatTime (date) {
+  const { y, m, d, h, mi, s } = cstParts(date)
   const pad = n => String(n).padStart(2, '0')
-  return [
-    date.getFullYear(), '-', pad(date.getMonth() + 1), '-', pad(date.getDate()), ' ',
-    pad(date.getHours()), ':', pad(date.getMinutes()), ':', pad(date.getSeconds())
-  ].join('')
+  return [y, '-', pad(m), '-', pad(d), ' ', pad(h), ':', pad(mi), ':', pad(s)].join('')
 }
