@@ -68,7 +68,9 @@ const TEMPLATE_VARS = {
   'signin.bbs.readNum': 'signin_bbs_readNum',
   'signin.bbs.likeNum': 'signin_bbs_likeNum',
   'signin.cloud.genshin': 'signin_cloud_genshin',
+  'signin.notifyGroup': 'signin_notifyGroup',
   'signin.reportGroups': 'signin_reportGroups',
+  'signin.randomDelayMin': 'signin_randomDelayMin',
   'signin.captchaRetries': 'signin_captchaRetries',
   'signin.pace': 'signin_pace',
   'srChallenge.enabled': 'srChallenge_enabled',
@@ -149,7 +151,9 @@ export function supportGuoba () {
         /* 读**文件当前内容**（只有读不出来时才退回参考默认值），不读模块加载那一刻的快照 */
         const read = readConfigWithStatus()
         const cfg = read.config
-        const signinReportGroups = readField(cfg, 'signin.reportGroups')
+        const signinNotifyGroup = readField(cfg, 'signin.notifyGroup')
+  const signinRandomDelayMin = readField(cfg, 'signin.randomDelayMin')
+  const signinReportGroups = readField(cfg, 'signin.reportGroups')
         const groupRaw = readGroupConfigRaw()
 
         return {
@@ -208,7 +212,9 @@ export function supportGuoba () {
           'signin.bbs.readNum': readField(cfg, 'signin.bbs.readNum') ?? 3,
           'signin.bbs.likeNum': readField(cfg, 'signin.bbs.likeNum') ?? 5,
           'signin.cloud.genshin': readField(cfg, 'signin.cloud.genshin') ?? false,
-          'signin.reportGroups': signinReportGroups ? String(signinReportGroups).split(/[,，\s]+/).filter(Boolean) : [],
+          'signin.notifyGroup': signinNotifyGroup === undefined ? true : !!signinNotifyGroup,
+    'signin.randomDelayMin': Number(signinRandomDelayMin) || 0,
+    'signin.reportGroups': signinReportGroups ? String(signinReportGroups).split(/[,，\s]+/).filter(Boolean) : [],
           'signin.captchaRetries': readField(cfg, 'signin.captchaRetries') ?? 3,
           'signin.pace': readField(cfg, 'signin.pace') ?? true,
 

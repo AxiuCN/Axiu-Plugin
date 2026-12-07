@@ -57,7 +57,9 @@ signin:
   cloud:
     genshin: false
   # 签到报告发送的目标群号，逗号分隔，为空则只发 master
+  notifyGroup: true
   reportGroups: ""
+  randomDelayMin: 0
   # 过码最大重试次数
   captchaRetries: 3
   # 是否按 MihoyoBBSTools 的节奏（每个 UID / 版块之间等 2-8 秒，过码重放前等 6-15 秒）

@@ -273,7 +273,8 @@ async function likeWithCaptcha ({ ck, postId, deviceId, solve }) {
  *   ck - 账号 cookie（任务列表用）；stoken - stoken 条目，App 头用 stuid;stoken;mid
  *   solve - async ({gt, challenge}) => validate
  * @returns {Promise<{status: 'signed'|'already'|'partial'|'failed'|'ckExpired'|'captcha',
- *   message: string, detail: string[], phase?: 'task'|'sign'}>}
+ *   message: string, detail: string[], points?: {canGet: number, already: number, total: number},
+ *   phase?: 'task'|'sign'}>}
  */
 export async function runBbs ({ ck, stoken = null, options = {}, solve = null, deviceId = '', pace = true }) {
   const {
@@ -367,5 +368,7 @@ export async function runBbs ({ ck, stoken = null, options = {}, solve = null, d
 
   const status = failed > 0 && signed === 0 ? 'failed' : (signed === 0 ? 'already' : (failed > 0 ? 'partial' : 'signed'))
   const message = '成功 ' + signed + '、已签 ' + already + '、失败 ' + failed
-  return { status, message, detail }
+  // 米游币口径一并带出（报告里要显示「可领 N 米游币」）
+  const points = { canGet: state.canGet, already: state.already, total: state.total }
+  return { status, message, detail, points }
 }

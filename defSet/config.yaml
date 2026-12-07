@@ -56,8 +56,12 @@ signin:
   # 云游戏（当前只支持云原神）
   cloud:
     genshin: ${signin_cloud_genshin}
+  # 自动签到完成后是否在群内通知（关闭后只发 master 私聊）
+  notifyGroup: ${signin_notifyGroup}
   # 签到报告发送的目标群号，逗号分隔，为空则只发 master
   reportGroups: ${signin_reportGroups}
+  # 随机延迟上限（分钟），0 = 不延迟；用来把签到摊开，避免整点同时打米游社
+  randomDelayMin: ${signin_randomDelayMin}
   # 过码最大重试次数
   captchaRetries: ${signin_captchaRetries}
   # 是否按 MihoyoBBSTools 的节奏（每个 UID / 版块之间等 2-8 秒，过码重放前等 6-15 秒）

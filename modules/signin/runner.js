@@ -155,7 +155,7 @@ export async function signAllUsers ({ config = {}, delayMs = 1500, onUser = null
   const list = []
   let rows = []
   try {
-    const { default: UserDB } = await import('../../model/db/index.js')
+    const { UserDB } = await import('../../model/db/index.js')
     rows = await UserDB.findAll({ where: { type: 'qq' } })
   } catch (err) {
     logger?.error('[Axiu-Plugin][签到] 读取用户表失败: ' + err.message)

@@ -103,6 +103,19 @@ export function getSchema () {
 
     { label: '通知', component: 'Divider' },
     {
+      field: 'signin.notifyGroup',
+      label: '群通知',
+      bottomHelpMessage: '自动签到完成后在 reportGroups 的群里发报告（失败用户能 @ 就 @）；关掉只发 master 私聊',
+      component: 'Switch'
+    },
+    {
+      field: 'signin.randomDelayMin',
+      label: '随机延迟上限 (分钟)',
+      bottomHelpMessage: '每次定时签到先在 0~N 分钟内随机等待，0 = 不延迟',
+      component: 'InputNumber',
+      componentProps: { min: 0, max: 720, placeholder: '0' }
+    },
+    {
       field: 'signin.reportGroups',
       label: '报告群号',
       bottomHelpMessage: '逗号分隔，为空则只发 master 私聊',

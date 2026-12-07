@@ -11,6 +11,7 @@
 import { getPluginConfig } from '../components/config.js'
 import { buildCopyrightText } from '../components/pluginVersion.js'
 import { LOG_PREFIX } from '../components/constants.js'
+import { numericIds } from '../components/targets.js'
 import { listRankGroups, miaoAvailable, MESSAGES } from '../model/artisRank.js'
 
 const REFRESH_LOG_PREFIX = `${LOG_PREFIX}[排行刷新] `
@@ -174,17 +175,25 @@ export class RankRefreshApp extends plugin {
     return lines.join('\n')
   }
 
-  /** 私聊 master 汇总（取主人口径与签到报告一致） */
+  /** 私聊 master 汇总（取主人口径与签到报告一致：只要数字账号） */
   async _notifyMaster (text) {
+    let targets = []
     try {
-      const masterQQ = (await import('../../../lib/config/config.js')).default?.masterQQ
-      if (!masterQQ?.length) {
-        logger?.warn(`${REFRESH_LOG_PREFIX}未取到 masterQQ，汇总未发送`)
-        return
-      }
-      await Bot.pickFriend(masterQQ[0]).sendMsg(text)
+      targets = numericIds((await import('../../../lib/config/config.js')).default?.masterQQ)
     } catch (err) {
-      logger?.warn(`${REFRESH_LOG_PREFIX}私聊 master 汇总失败：${err?.message ?? err}`)
+      logger?.warn(`${REFRESH_LOG_PREFIX}读取 masterQQ 失败：${err?.message ?? err}`)
+      return
+    }
+    if (!targets.length) {
+      logger?.warn(`${REFRESH_LOG_PREFIX}masterQQ 里没有数字账号（控制台模式），汇总未发送`)
+      return
+    }
+    for (const qq of targets) {
+      try {
+        await Bot.pickFriend(Number(qq)).sendMsg(text)
+      } catch (err) {
+        logger?.warn(`${REFRESH_LOG_PREFIX}私聊 master 汇总失败 ${qq}：${err?.message ?? err}`)
+      }
     }
   }
 }

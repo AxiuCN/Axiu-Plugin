@@ -119,13 +119,13 @@ JS 自实现（2.10.0 起不再依赖 Python / MihoyoBBSTools），判定门是*
 | `#签到状态` | 查看各游戏 CK/UID 覆盖、社区与云游戏开关、定时 |
 | `#全部签到` | 扫库全量签（仅 master） |
 
-- 每天 5:00 自动签到（cron 可配），完成后向 master 私聊与 `reportGroups` 里的群发文本报告
+- 每天 5:00 自动签到（cron 可配，可加 `randomDelayMin` 随机延迟），完成后向 master 私聊发「统计 + 按用户分组的失败明细 + 成功明细」，向 `reportGroups` 里的群发「统计 + 失败用户（能 @ 就 @）」，两者都带版权行
 - **社区签到默认开启**（米游社讨论区版块签到）；看帖 / 点赞 / 取消点赞 / 分享任务默认关闭，可在锅巴里单独打开
 - **云游戏签到**（当前只支持云原神）可选（默认关闭）：需先发 `#云游戏扫码登陆` 授权一次——`combo_token` 要由网页登录会话换出，stoken / cookie_token 换不出来；一次授权两个游戏共用
 - CK 失效时自动用 stoken 换票重试一次；换不到只记失败，不会删你的 CK 或 stoken
 - 不再需要 `#注册自动签到` / `#刷新自动签到` / `#删除签到` 这类命令，也没有 `{qq}_n.yaml` 配置文件
 
-**手动配置**：`config/config.yaml` → `signin:` 段（schedule、games、bbs、cloud、reportGroups）；
+**手动配置**：`config/config.yaml` → `signin:` 段（schedule、games、bbs、cloud、notifyGroup、reportGroups、randomDelayMin）；
 旧版 `config/MihoyoBBSTools_config.yaml` 已废弃，升级时自动删除（不做备份）。
 ### 米游社验证码过码
 

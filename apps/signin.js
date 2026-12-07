@@ -6,16 +6,19 @@ import NoteUser from '../model/mys/NoteUser.js'
 import { getPluginConfig } from '../components/config.js'
 import { signUser, signAllUsers, hasAnyCk } from '../modules/signin/runner.js'
 import { getCloudCookie } from '../model/cloudStore.js'
-import { buildReport, buildStatus } from '../modules/signin/report.js'
+import { buildReport, buildStatus, buildSummary } from '../modules/signin/report.js'
+import { numericIds, chunkText } from '../components/targets.js'
+import { buildCopyrightText } from '../components/pluginVersion.js'
 import {
   tryAcquireBatch,
   releaseBatch,
   acquireBatchWaiting,
-  batchBusy,
   tryAcquireUser,
   releaseUser
 } from '../modules/signin/lock.js'
 import { LOG_PREFIX } from '../components/constants.js'
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 export class SigninApp extends plugin {
   constructor () {
@@ -92,7 +95,7 @@ export class SigninApp extends plugin {
     try {
       await e.reply('开始全部签到，请稍候…')
       const results = await signAllUsers({ config: cfg })
-      await this._sendReport(buildReport({ results }), cfg)
+      await this._sendReport(buildSummary({ results }), cfg)
       return true
     } finally {
       releaseBatch()
@@ -111,9 +114,16 @@ export class SigninApp extends plugin {
       return
     }
     try {
-      if (batchBusy()) logger?.info(`${LOG_PREFIX}[签到] 自动签到开始`)
+      // 随机延迟（分钟）：把签到摊开，避免整点同时打米游社
+      const delayMin = Number(cfg.randomDelayMin) || 0
+      if (delayMin > 0) {
+        const delay = Math.floor(Math.random() * delayMin * 60000)
+        logger?.info(`${LOG_PREFIX}[签到] 随机延迟 ${Math.round(delay / 1000)}s 后开始`)
+        await sleep(delay)
+      }
+      logger?.info(`${LOG_PREFIX}[签到] 自动签到开始`)
       const results = await signAllUsers({ config: cfg })
-      await this._sendReport(buildReport({ results }), cfg)
+      await this._sendReport(buildSummary({ results }), cfg)
     } catch (err) {
       logger?.error(`${LOG_PREFIX}[签到] 自动签到异常: ${err.message}`)
     } finally {
@@ -122,33 +132,115 @@ export class SigninApp extends plugin {
   }
 
   /**
-   * 报告发送：master 私聊 + reportGroups
-   * @param {string} text
+   * 报告发送 —— master 私聊（统计 + 失败明细 + 成功明细 + 版权行）
+   * 与 reportGroups 各群（统计 + 失败明细，失败用户能 @ 就 @，不带成功明细免得刷屏）
+   * @param {{agg: object, header: string, failedUsers: object[], successUsers: object[]}} summary
    * @param {object} cfg signin 配置
    */
-  async _sendReport (text, cfg = {}) {
+  async _sendReport (summary, cfg = {}) {
+    const footer = `\n\n${buildCopyrightText()}`
+
+    // master 私聊：全量明细
+    let masterQQ = []
     try {
-      const masterQQ = (await import('../../../lib/config/config.js')).default?.masterQQ
-      if (masterQQ?.length) {
-        for (const qq of masterQQ) {
-          try {
-            await Bot.pickFriend(Number(qq)).sendMsg(text)
-          } catch (err) {
-            logger?.warn(`${LOG_PREFIX}[签到] 私聊报告失败 ${qq}: ${err.message}`)
-          }
-        }
-      }
+      masterQQ = numericIds((await import('../../../lib/config/config.js')).default?.masterQQ)
     } catch (err) {
       logger?.warn(`${LOG_PREFIX}[签到] 读取 master 失败: ${err.message}`)
     }
+    if (!masterQQ.length) {
+      logger?.info(`${LOG_PREFIX}[签到] masterQQ 里没有数字账号（当前为控制台模式），跳过私聊报告`)
+    }
 
-    const groups = String(cfg.reportGroups || '').split(/[,，\s]+/).filter(Boolean)
+    const masterLines = [summary.header]
+    if (summary.failedUsers.length) {
+      masterLines.push('', '失败：')
+      for (const user of summary.failedUsers) {
+        masterLines.push(`用户 ${user.qq}`)
+        for (const line of user.lines.slice(0, 20)) masterLines.push(`  ${line}`)
+        if (user.lines.length > 20) masterLines.push(`  …另有 ${user.lines.length - 20} 条`)
+      }
+    }
+    if (summary.successUsers.length) {
+      masterLines.push('', '--- 成功明细 ---')
+      for (const user of summary.successUsers) {
+        masterLines.push(`用户 ${user.qq}`)
+        for (const line of user.lines) masterLines.push(`  ${line}`)
+      }
+    }
+    masterLines.push('', buildCopyrightText())
+
+    for (const qq of masterQQ) {
+      try {
+        for (const chunk of chunkText(masterLines.join('\n'))) {
+          await Bot.pickFriend(Number(qq)).sendMsg(chunk)
+        }
+      } catch (err) {
+        logger?.warn(`${LOG_PREFIX}[签到] 私聊报告失败 ${qq}: ${err.message}`)
+      }
+    }
+
+    // 群聊：统计 + 失败明细（@ 失败用户，非数字 ID / 非群成员用文本）
+    if (cfg.notifyGroup === false) {
+      logger?.info(`${LOG_PREFIX}[签到] 群通知已关闭（signin.notifyGroup=false）`)
+      return
+    }
+    const groups = numericIds(String(cfg.reportGroups || '').split(/[,，\s]+/))
     for (const gid of groups) {
       try {
-        await Bot.pickGroup(Number(gid)).sendMsg(text)
+        const group = Bot.pickGroup(Number(gid))
+        if (!group) continue
+        for (const segments of await this._groupSegments(summary, group)) await group.sendMsg(segments)
       } catch (err) {
         logger?.warn(`${LOG_PREFIX}[签到] 群报告失败 ${gid}: ${err.message}`)
       }
     }
+  }
+
+  /**
+   * 群报告消息段（按长度切条）：失败用户能 @ 就 @，否则写「用户 qq」
+   *
+   * @ 判据取旧实现：数字 QQ 且在群成员表里。成员表拿不到时退回文本——宁可少 @，不要 @ 错人。
+   * @param {object} summary buildSummary 的返回值
+   * @param {object} group 群对象
+   * @returns {Promise<Array<Array>>} 每条消息一组消息段
+   */
+  async _groupSegments (summary, group) {
+    let memberSet = null
+    try {
+      const members = await group.getMemberMap()
+      memberSet = new Set([...members.keys()].map(String))
+    } catch { /* 拿不到成员表：一律用文本 */ }
+    const canAt = qq => /^\d+$/.test(qq) && !!memberSet && memberSet.has(qq)
+
+    const bodies = [[{ type: 'text', text: summary.header }]]
+    for (const user of summary.failedUsers) {
+      const segments = bodies[bodies.length - 1]
+      if (canAt(user.qq)) {
+        segments.push({ type: 'text', text: '\n' })
+        segments.push({ type: 'at', qq: Number(user.qq) })
+        segments.push({ type: 'text', text: '\n' + user.lines.slice(0, 20).join('\n') })
+      } else {
+        segments.push({ type: 'text', text: `\n用户 ${user.qq}\n${user.lines.slice(0, 20).join('\n')}` })
+      }
+      if (user.lines.length > 20) segments.push({ type: 'text', text: `\n  …另有 ${user.lines.length - 20} 条` })
+    }
+    bodies[bodies.length - 1].push({ type: 'text', text: `\n\n${buildCopyrightText()}` })
+
+    // 超长拆条：按消息段累计长度切
+    const chunks = []
+    let buf = []
+    let size = 0
+    for (const segment of bodies.flat()) {
+      const text = segment.type === 'at' ? `@${segment.qq}` : segment.text
+      if (buf.length && size + text.length > 1500) {
+        chunks.push(buf)
+        buf = []
+        size = 0
+      }
+      buf.push(segment)
+      size += text.length
+    }
+    if (buf.length) chunks.push(buf)
+    return chunks
   }
 }
