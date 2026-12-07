@@ -3,6 +3,7 @@
 > 目的：Axiu 接管 Genshin-Plugin 的模型层后，向生态承诺的 API 形状。
 > 用法：**Axiu 提供 `compat/`**，B 层（私有 Genshin-Plugin）把 `model/*.js` 转发到这里，`test/compat-contract.test.mjs` 按本表断言。
 > 基准：2026-12-02 按 **import 绑定**统计（不是整文件正则）。
+> 命令层怎么分档、删 `apps/` 的影响面见 [`命令归属与B层删除范围.md`](命令归属与B层删除范围.md)。
 
 ---
 

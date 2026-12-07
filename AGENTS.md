@@ -58,6 +58,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 入群审核、代发言、插件帮助 | [`docs/模块-审核与杂项.md`](docs/模块-审核与杂项.md) |
 | 兑换码（act_id 发现、过期时间规则、国际服兑换） | [`docs/模块-兑换码.md`](docs/模块-兑换码.md) |
 | compat 层（Genshin 模型兼容契约、真实消费面、逐模块差异） | [`docs/compat.md`](docs/compat.md) |
+| 命令归属、B 层删 genshin `apps/` 的影响范围与处置结论 | [`docs/命令归属与B层删除范围.md`](docs/命令归属与B层删除范围.md) |
 | 回归套件的运行、前置与编写规范 | [`docs/测试.md`](docs/测试.md) |
 | 待办与审核跟踪（第四轮 12 项、修复分批、未定口径） | [`docs/待办-审核跟踪.md`](docs/待办-审核跟踪.md) |
 | 部署环境、盘符映射、本机工作区（**不入库**） | `docs/private/`（新克隆上不存在） |
