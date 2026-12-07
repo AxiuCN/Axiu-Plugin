@@ -1,0 +1,18 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    # 公共 CI：真实 TRSS-Yunzai + 真实 OneBot v11 + 三平台 × Node 24/26
+    # 契约：https://github.com/AxiuCN/Yunzai-Plugin-CI/blob/main/docs/契约.md
+    uses: AxiuCN/Yunzai-Plugin-CI/.github/workflows/plugin-ci.yml@main

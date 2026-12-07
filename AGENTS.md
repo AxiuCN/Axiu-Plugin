@@ -102,6 +102,10 @@ node test/run.mjs --filter=signin  # 只跑文件名含 signin 的
 
 套件清单与逐套覆盖见 [`test/README.md`](test/README.md)；运行细节、前置与跳过、编写规范见 [`docs/测试.md`](docs/测试.md)。
 
+e2e 只跑在云端：`.github/workflows/ci.yml` 引用公共 CI [Yunzai-Plugin-CI](https://github.com/AxiuCN/Yunzai-Plugin-CI)，三平台 × Node 24/26 共六个 job，
+`ci/profile.mjs` 声明身份与 companion（`genshin` / `miao-plugin`），`test/e2e/*.e2e.mjs` 在真实框架 + 真实 OneBot 下验加载、消息与出图。
+`pnpm test` **不会**跑 e2e。断言口径、失败排查与新增步骤见 [`docs/测试.md`](docs/测试.md) 的「e2e 与公共 CI」，场景清单见 [`test/README.md`](test/README.md)。
+
 ## 待办：审核跟踪（摘要）
 
 - 第四轮审核（2026-10-04，基准 `e86fca9`）共 11 项 P2 + 1 项 P3，**已逐条回源码核实**；批 A（锅巴 #10/#11）、批 B（扫码 #1）、批 C（星铁抽卡 #2/#3）、批 D（排行 #5 上报总开关 + #4 并发收口）、批 E（刷新汇总 #6；#7 按「不支持外服」不做）、批 F（设备指纹 #8/#9/#12 + 日志级别）**已全部落地**（四轮 12 项闭环） → 明细见 [`docs/待办-审核跟踪.md`](docs/待办-审核跟踪.md)

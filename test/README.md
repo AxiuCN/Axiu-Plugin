@@ -82,6 +82,31 @@ node test/srGacha-merge.test.mjs  # 单跑（任意 cwd 均可）
 
 > 触及子进程的套件注意：连续覆写同一 `main.py` 时必须禁写 Python 字节码（`PYTHONDONTWRITEBYTECODE=1`），否则两次内容等长且同秒写入时 Python 会复用过期 `.pyc`，套件会拿上一个用例的模块跑出**假通过**。
 
+## e2e（公共 CI）
+
+`test/e2e/*.e2e.mjs` 只在云端跑：由 [Yunzai-Plugin-CI](https://github.com/AxiuCN/Yunzai-Plugin-CI) 起真实 TRSS-Yunzai + 真实 OneBot v11，
+三平台（ubuntu / windows / macos）× Node 24/26 共六个 job。`pnpm test` **不会**跑它们（`run.mjs` 只收 `test/*.test.mjs`）。
+
+| 场景 | 命令 | 断言 |
+|------|------|------|
+| `00-load` | （不发命令） | 日志出现 `Axiu-Plugin载入成功`，且 `apps/` 下每个 app 都**没有** `载入插件错误：<name>` |
+| `01-signin-status` | `#签到状态` | `云游戏：关闭`（默认 `signin.cloud.genshin=false`）、`社区签到：`、`定时：` |
+| `02-account-group` | 群 `#我的ck` | `请私聊查看`（凭据不进群） |
+| `03-account-private` | 私聊 `#我的ck` → `#我的sk` | `当前未绑定 CK`、`当前未绑定 sk` |
+| `04-uid-empty` | `#uid` | `当前没有绑定账号或 UID`（空库出文本，不出空图） |
+| `05-delete-guard` | `#删除uid` → `#删除uid1` | `请带上序号`、`序号不存在` |
+| `06-proxy-master` | 主人 `#代` | `用法：#代`（真实框架下 master 放行） |
+| `07-help-image` | `#Axiu帮助` | 有 image 段 |
+| `08-record-help-image` | `#记录帮助` | 有 image 段（第二套模板 `help/record`） |
+
+口径与边界：
+
+- **全部离线**：不联网、不用任何真实凭据，只走本地库与渲染；签到 / 扫码 / 抽卡这些要打米游社接口的命令**不在**基础矩阵里。
+- **只断言有没有图**，不断言像素、字体、颜色——ubuntu runner 缺中文字体照样出图，那是环境差异不是缺陷。
+- **文件名排序即执行顺序**（`00` → `08`），场景之间共用同一个 bot 进程；这 9 条都不改状态，新增场景若要改状态请往后排并自己收尾。
+- `08` 不能证明是本插件答的：genshin 的 `gcLog` 也注册 `#记录帮助`，两边都出图。优先级归属由 `command-conflict.test.mjs` 在单测里钉死。
+- 失败先看 job 的 artifact：`runner.log`（编排）、`bot.log`（框架与插件日志）、`peer-frames.jsonl`（OneBot 帧）、`unit.log`（单测全量输出）。
+
 ## 新增套件的步骤
 
 1. 在 `test/` 下建 `<主题>.test.mjs`；

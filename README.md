@@ -2,6 +2,8 @@
 
 TRSS-Yunzai v3 Stoken 体系综合功能插件，提供扫码登录、米游社签到、米游社过码、抽卡记录、终局挑战、自动入群审核、代发言等功能。
 
+[![CI](https://github.com/AxiuCN/Axiu-Plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/AxiuCN/Axiu-Plugin/actions/workflows/ci.yml)
+
 > MCSM 面板管理已迁移至独立插件 [MCSM-Plugin](https://github.com/AxiuCN/MCSM-Plugin)。
 
 ## 安装
@@ -11,21 +13,21 @@ TRSS-Yunzai v3 Stoken 体系综合功能插件，提供扫码登录、米游社�
 > Github
 ```bash
 git clone --depth=1 https://github.com/AxiuCN/Axiu-Plugin.git ./plugins/Axiu-Plugin/
-git -C ./plugins/Axiu-Plugin submodule update --init -- tool/MihoyoBBSTools
+git -C ./plugins/Axiu-Plugin submodule update --init -- tool/test_nine/test_nine
 pnpm install --filter=Axiu-Plugin
 ```
 
 > Gitee
 ```bash
 git clone --depth=1 https://gitee.com/AxiuCN/Axiu-Plugin.git ./plugins/Axiu-Plugin/
-git -C ./plugins/Axiu-Plugin submodule update --init -- tool/MihoyoBBSTools
+git -C ./plugins/Axiu-Plugin submodule update --init -- tool/test_nine/test_nine
 pnpm install --filter=Axiu-Plugin
 ```
 
 > Gitcode
 ```bash
 git clone --depth=1 https://gitcode.com/AxiuCN/Axiu-Plugin.git ./plugins/Axiu-Plugin/
-git -C ./plugins/Axiu-Plugin submodule update --init -- tool/MihoyoBBSTools
+git -C ./plugins/Axiu-Plugin submodule update --init -- tool/test_nine/test_nine
 pnpm install --filter=Axiu-Plugin
 ```
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.10.4
+
+- **接入云端 CI（六组合矩阵）**：新增 `.github/workflows/ci.yml`（引用公共 CI `AxiuCN/Yunzai-Plugin-CI`，三平台 × Node 24/26）、`ci/profile.mjs`（合成身份 + `genshin` / `miao-plugin` 两个 companion，`master`）、`test/e2e/` 九个场景。e2e 验的是真实框架下的加载、真实 OneBot 消息与真实渲染出图，全部离线、不用任何凭据；`pnpm test` 不受影响。
+- **新增 9 个 e2e 场景**：插件加载（`apps/` 下每个 app 都必须无 `载入插件错误`，清单从源码现读）、`#签到状态` 默认口径（含「云游戏：关闭」）、群聊 `#我的ck` 不外泄、私聊空态、`#uid` 空库文本引导、`#删除uid` 入参守卫、主人 `#代` 用法提示、`#Axiu帮助` 与 `#记录帮助` 出图。
+- 文档：`test/README.md` 增加 e2e 场景表与口径，`docs/测试.md` 增加「e2e 与公共 CI」（三层划分、为什么不本地一键跑、失败看哪四个 artifact、新增场景步骤、红了先归因不许改断言），`AGENTS.md` 测试段补 e2e 与 CI，`README.md` 加 CI 徽章。
+- 顺带修正 `README.md` 安装说明里的子模块路径：`tool/MihoyoBBSTools` 已退役，现为 `tool/test_nine/test_nine`（旧命令在新克隆上会报「did not match any file(s)」）。
+
 ## 2.10.3
 
 - **云绝区零下线，只支持云原神**：`CLOUD_GAMES` 只注册 `genshin`；`signin.cloud.zzz` 配置、锅巴项、报告与 `#签到状态` 的云绝区零行、runner 分支全部移除。云绝区零的客户端取证已完成（`app_id 12` / `channel_id 1` / `appKey 8844b676…` / si 算法），但换票要的是 mdk 账号登录 token，通行证会话换不出来（`webLogin` 12 种组合全 `-114`，`v2/login` 三种 token 全 `-114`），判定不可自动化，等未来 PR；结论与接入步骤写在 `docs/模块-签到.md` 8.4.2。
