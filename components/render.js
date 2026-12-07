@@ -46,6 +46,9 @@ export async function render (app, tpl, data = {}, imgType = 'jpeg') {
   // 注入布局文件路径
   data.elemLayout = path.join(pluginRoot, 'resources', 'common', 'layout', 'elem.html')
   data.defaultLayout = path.join(pluginRoot, 'resources', 'common', 'layout', 'default.html')
+  // genshin 原版 layout：搬迁过来的页面（体力/探索/札记）用它，版式与原生 genshin 一致
+  data.layoutDefaultGenshin = path.join(pluginRoot, 'resources', 'html', 'layout', 'default.html')
+  data.layoutGenshin = path.join(pluginRoot, 'resources', 'html', 'layout', 'genshin.html')
 
   // include 模板搜索路径（avatar-card 等），必须用绝对路径
   data._tpl_path = path.join(pluginRoot, 'resources', 'challenge', 'GS').replace(/\\/g, '/')

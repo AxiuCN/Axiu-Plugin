@@ -6,6 +6,7 @@
  */
 import MysApi from './mysApi.js'
 import { queryWithCaptcha, isCaptchaRetcode } from './captcha.js'
+import { noteViewGs, noteViewSr } from './noteView.js'
 import { cstDateTime } from '../../components/cst.js'
 
 const GAME_NAME = { gs: '原神', sr: '星穹铁道' }
@@ -53,110 +54,12 @@ function recoverText (seconds, label = '回满') {
  * @param {object} data dailyNote 的 data
  * @returns {object}
  */
-export function shapeGs (uid, data = {}) {
-  const resin = Number(data.current_resin) || 0
-  const maxResin = Number(data.max_resin) || 0
-
-  const stats = [
-    {
-      label: '每日委托',
-      value: `${data.finished_task_num ?? 0}/${data.total_task_num ?? 0}`,
-      note: data.is_extra_task_reward_received ? '额外奖励已领取' : '额外奖励未领取'
-    },
-    {
-      label: '周本减免',
-      value: `${data.remain_resin_discount_num ?? 0}/${data.resin_discount_num_limit ?? 0}`
-    },
-    {
-      label: '洞天宝钱',
-      value: `${data.current_home_coin ?? 0}/${data.max_home_coin ?? 0}`,
-      note: recoverText(data.home_coin_recovery_time, '存满')
-    },
-    {
-      label: '参量质变仪',
-      value: data?.transformer?.obtained ? (data.transformer.recovery_time?.reached ? '已就绪' : '冷却中') : '未获得',
-      note: data?.transformer?.obtained && !data.transformer.recovery_time?.reached ? '冷却中' : ''
-    },
-    {
-      label: '探索派遣',
-      value: `${data.current_expedition_num ?? 0}/${data.max_expedition_num ?? 0}`
-    }
-  ]
-
-  const expeditions = (data.expeditions || []).map((item, index) => ({
-    title: `派遣 ${index + 1}`,
-    remainText: durationText(item.remained_time) ? `剩余 ${durationText(item.remained_time)}` : '已完成'
-  }))
-
-  return {
-    game: 'gs',
-    gameName: GAME_NAME.gs,
-    uid: String(uid),
-    nowText: cstDateTime(),
-    main: {
-      label: '原粹树脂',
-      current: resin,
-      max: maxResin,
-      percent: percentText(resin, maxResin),
-      recoverText: recoverText(data.resin_recovery_time)
-    },
-    stats,
-    expeditions
-  }
-}
-
 /**
  * 星铁便笺整形
  * @param {string} uid 游戏 UID
  * @param {object} data dailyNote 的 data
  * @returns {object}
  */
-export function shapeSr (uid, data = {}) {
-  const stamina = Number(data.current_stamina) || 0
-  const maxStamina = Number(data.max_stamina) || 0
-
-  const stats = [
-    {
-      label: '每日实训',
-      value: `${data.current_train_score ?? 0}/${data.max_train_score ?? 0}`,
-      note: Number(data.current_train_score) >= Number(data.max_train_score) ? '已完成' : ''
-    },
-    {
-      label: '模拟宇宙',
-      value: `${data.current_rogue_score ?? 0}/${data.max_rogue_score ?? 0}`
-    },
-    {
-      label: '历战余响',
-      value: `${data.weekly_cocoon_cnt ?? 0}/${data.weekly_cocoon_limit ?? 0}`
-    },
-    {
-      label: '委托派遣',
-      value: `${data.accepted_epedition_num ?? 0}/${data.total_expedition_num ?? 0}`
-    }
-  ]
-
-  const expeditions = (data.expeditions || []).map((item, index) => ({
-    title: `派遣 ${index + 1}`,
-    remainText: durationText(item.remaining_time) ? `剩余 ${durationText(item.remaining_time)}` : '已完成'
-  }))
-
-  return {
-    game: 'sr',
-    gameName: GAME_NAME.sr,
-    uid: String(uid),
-    nowText: cstDateTime(),
-    main: {
-      label: '开拓力',
-      current: stamina,
-      max: maxStamina,
-      percent: percentText(stamina, maxStamina),
-      recoverText: recoverText(data.stamina_recover_time)
-    },
-    stats,
-    expeditions
-  }
-}
-
 /** 登录态失效类 retcode（要用户重新扫码，而不是重试） */
 const AUTH_CODES = [-100, -1001, -111, -114, 10001]
 
@@ -186,6 +89,15 @@ export function noteFailureText ({ game = 'gs', uid = '', retcode = null, messag
  */
 export async function fetchNote (e, uid, ck, game = 'gs') {
   const api = new MysApi(uid, ck, { game, log: false })
+  // 星铁页要昵称/等级/头像（原版从 UserGame 取），取不到就留空，页面照常渲染
+  let extra = {}
+  if (game === 'sr') {
+    try {
+      const userGame = await queryWithCaptcha(e, api, 'UserGame')
+      const first = userGame?.data?.list?.[0]
+      if (first) extra = { nickname: first.nickname || '', level: first.level || '' }
+    } catch { /* 取不到就用空值 */ }
+  }
   let res
   try {
     res = await queryWithCaptcha(e, api, 'dailyNote')
@@ -195,5 +107,5 @@ export async function fetchNote (e, uid, ck, game = 'gs') {
   if (res?.retcode !== 0 || !res?.data) {
     return { ok: false, uid: String(uid), game, retcode: res?.retcode ?? null, message: res?.message || '' }
   }
-  return { ok: true, uid: String(uid), game, data: game === 'sr' ? shapeSr(uid, res.data) : shapeGs(uid, res.data) }
+  return { ok: true, uid: String(uid), game, view: game === 'sr' ? noteViewSr(uid, res.data, extra) : noteViewGs(uid, res.data) }
 }

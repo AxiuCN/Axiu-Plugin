@@ -51,7 +51,9 @@ export class dailyNote extends plugin {
         continue
       }
 
-      const img = await render('note', 'note', result.data)
+      // 模板是 genshin 原版搬过来的（resources/html/player/daily-note-*）
+      const tpl = result.game === 'sr' ? 'daily-note-sr' : 'daily-note-gs'
+      const img = await render('html/player', tpl, { ...result.view, _miao_path: MIAO_RESOURCE })
       if (!img) {
         failures.push({ uid, game, retcode: null, message: '图片渲染失败' })
         continue

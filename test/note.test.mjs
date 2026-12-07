@@ -9,6 +9,7 @@ import { importMod, installFrameworkStubs, checker } from './_helper.mjs'
 installFrameworkStubs()
 const { check, finish } = checker()
 const note = await importMod('model/mys/note.js')
+const { noteViewGs, noteViewSr } = await importMod('model/mys/noteView.js')
 
 console.log('=== 工具函数 ===')
 {
@@ -20,59 +21,45 @@ console.log('=== 工具函数 ===')
   check('上限为 0 时返回 0', note.percentText(10, 0) === 0)
 }
 
-console.log('=== 原神 ===')
+console.log('=== 原神页（genshin 原版模板字段） ===')
 {
-  const gs = note.shapeGs('100000001', {
-    current_resin: 80,
-    max_resin: 160,
-    resin_recovery_time: 12000,
-    finished_task_num: 4,
-    total_task_num: 4,
-    is_extra_task_reward_received: true,
-    remain_resin_discount_num: 1,
-    resin_discount_num_limit: 3,
-    current_home_coin: 100,
-    max_home_coin: 2000,
-    home_coin_recovery_time: 3600,
-    transformer: { obtained: true, recovery_time: { reached: true } },
-    current_expedition_num: 2,
-    max_expedition_num: 5,
-    expeditions: [{ remained_time: 0 }, { remained_time: 7200 }]
+  const v = noteViewGs('100000001', {
+    current_resin: 132, max_resin: 200, resin_recovery_time: 6000,
+    current_home_coin: 1880, max_home_coin: 2400, home_coin_recovery_time: 3600,
+    finished_task_num: 4, total_task_num: 4, is_extra_task_reward_received: true,
+    remain_resin_discount_num: 1, resin_discount_num_limit: 3,
+    current_expedition_num: 3, max_expedition_num: 5,
+    expeditions: [{ remained_time: 3600 }, { remained_time: 7200 }],
+    transformer: { obtained: true, recovery_time: { Day: 1, Hour: 2, Minute: 3, reached: false } }
   })
-  check('主资源为树脂且百分比正确', gs.main.label === '原粹树脂' && gs.main.current === 80 && gs.main.percent === 50, JSON.stringify(gs.main))
-  check('恢复时间文案', gs.main.recoverText === '3小时20分钟后回满', gs.main.recoverText)
-  check('每日委托与额外奖励', gs.stats[0].value === '4/4' && gs.stats[0].note === '额外奖励已领取')
-  check('周本减免', gs.stats[1].value === '1/3')
-  check('洞天宝钱存满文案', gs.stats[2].value === '100/2000' && gs.stats[2].note === '1小时后存满', JSON.stringify(gs.stats[2]))
-  check('参量质变仪已就绪', gs.stats[3].value === '已就绪')
-  check('派遣数量', gs.stats[4].value === '2/5')
-  check('派遣状态文案', gs.expeditions[0].remainText === '已完成' && gs.expeditions[1].remainText === '剩余 2小时', JSON.stringify(gs.expeditions))
-  check('头部时间非空', !!gs.nowText)
+  check('uid / saveId 固化', v.uid === '100000001' && v.saveId === '100000001', JSON.stringify([v.uid, v.saveId]))
+  check('树脂恢复时间给到时分（今天或明天）', /^(明天 )?\d{2}:\d{2}$/.test(String(v.resinMaxTime).trim()), String(v.resinMaxTime))
+  check('派遣取最早完成时间', /^(明天 )?\d{2}:\d{2}$/.test(String(v.remainedTime).trim()), String(v.remainedTime))
+  check('宝钱不足一天时给时分', /^(明天 )?\d{2}:\d{2}$/.test(String(v.coinTime).trim()), String(v.coinTime))
+  check('day 带日期与星期', /\d{2}-\d{2} \d{2}:\d{2} 星期/.test(v.day), v.day)
+  check('质变仪 reached 透出', v.transformer.reached === false, JSON.stringify(v.transformer))
+  check('质变仪恢复时间转文案', v.transformer.recovery_time === '1天2小时3分钟', String(v.transformer.recovery_time))
+  check('原始字段不被改写（模板直接用）', v.current_resin === 132 && v.max_resin === 200)
+  const longCoin = noteViewGs('1', { home_coin_recovery_time: 86400 * 2 })
+  check('宝钱超过一天用「天/小时/分钟」', /天/.test(String(longCoin.coinTime)), String(longCoin.coinTime))
 }
 
-console.log('=== 星铁 ===')
+console.log('=== 星铁页（genshin 原版模板字段） ===')
 {
-  const sr = note.shapeSr('200000001', {
-    current_stamina: 100,
-    max_stamina: 240,
-    stamina_recover_time: 7200,
-    current_train_score: 500,
-    max_train_score: 500,
-    current_rogue_score: 0,
-    max_rogue_score: 14000,
-    weekly_cocoon_cnt: 3,
-    weekly_cocoon_limit: 3,
-    accepted_epedition_num: 1,
-    total_expedition_num: 4,
-    expeditions: [{ remaining_time: 60 }]
-  })
-  check('主资源为开拓力', sr.main.label === '开拓力' && sr.main.percent === 41.7, JSON.stringify(sr.main))
-  check('恢复时间文案', sr.main.recoverText === '2小时后回满', sr.main.recoverText)
-  check('每日实训完成标记', sr.stats[0].note === '已完成')
-  check('模拟宇宙与历战余响', sr.stats[1].value === '0/14000' && sr.stats[2].value === '3/3')
-  check('派遣数量与状态', sr.stats[3].value === '1/4' && sr.expeditions[0].remainText === '剩余 1分钟', JSON.stringify(sr.expeditions))
+  const v = noteViewSr('200000001', {
+    current_stamina: 180, max_stamina: 240, stamina_recover_time: 7200,
+    accepted_epedition_num: 1, total_expedition_num: 4,
+    expeditions: [{ name: '派遣A', remaining_time: 3600, avatars: ['char_a.png'] }, { name: '派遣B', remaining_time: 0, avatars: [] }]
+  }, { nickname: '开拓者', level: 70 })
+  check('uid / 昵称 / 等级', v.uid === '200000001' && v.nickname === '开拓者' && v.level === 70, JSON.stringify([v.uid, v.nickname, v.level]))
+  check('开拓力百分比', v.bfStamina === (180 / 240) * 100 + '%', String(v.bfStamina))
+  check('恢复时间带今日/明日标记', /\| \[(今|明)日\]\d{2}:\d{2}/.test(v.resinMaxTime), v.resinMaxTime)
+  check('派遣逐条给出 dateTime 与进度', v.expeditions.length === 2 && /时|分/.test(v.expeditions[0].dateTime) && v.expeditions[0].bfTime.endsWith('%'), JSON.stringify(v.expeditions[0]))
+  check('单头像补「派遣头像」占位', v.expeditions[0].avatars.join(',') === 'char_a.png,派遣头像', JSON.stringify(v.expeditions[0].avatars))
+  check('无头像时不补占位', v.expeditions[1].avatars.length === 0, JSON.stringify(v.expeditions[1].avatars))
+  check('nowDay 中文日期', /年.*月.*日/.test(v.nowDay), v.nowDay)
+  check('day 是星期', /^星期/.test(v.day), v.day)
 }
-
 
 console.log('=== 取数失败要能带回原因 ===')
 {
