@@ -13,6 +13,7 @@ import DailyCache from './DailyCache.js'
 import BaseModel from './BaseModel.js'
 import NoteUser from './NoteUser.js'
 import MysUtil from './MysUtil.js'
+import { pickUid } from '../../components/mysFields.js'
 import { MysUserDB } from '../db/index.js'
 
 const tables = {
@@ -226,8 +227,18 @@ export default class MysUser extends BaseModel {
     )
     if (playerList.length <= 0) return err('该账号尚未绑定原神、星穹或绝区零 角色')
 
+    const missing = []
     for (const val of playerList) {
-      this.addUid(val.game_uid, this.getGameKey(val.game_biz))
+      // 接口的 uid 字段换过名、也会给空串：统一走 pickUid，取不到就记下来，别静默丢账号
+      const uid = pickUid(val)
+      if (!uid) {
+        missing.push(val.game_biz || 'unknown')
+        continue
+      }
+      this.addUid(uid, this.getGameKey(val.game_biz))
+    }
+    if (missing.length) {
+      logger?.warn(`[Axiu-Plugin][账号] 角色列表缺 uid，已跳过 game_biz=${missing.join(',')}`)
     }
     await this.save()
     return { status: 0, msg: '' }

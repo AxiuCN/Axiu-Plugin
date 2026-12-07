@@ -78,6 +78,11 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 11. **子代理须先批准** — 派发子代理（`subagent` / `workflow`）**必须先取得维护者明确同意**；未经同意一律自己做。维护者已多次要求克制使用（2026-10-05）。
 12. **文档必须同步** — 功能 / 命令 / 配置变更时**必须同批更新文档**：`docs/` 对应模块文档、`README.md`（面向使用者）、本文件（快速参考）、`test/README.md`（套件表）。**文档落后于代码视为未交付**（2026-10-05 起）。文档站 `guide/yunzai/plugins/Guide-Axiu.md` 由维护者自行维护，不在本插件的交付范围内（2026-12-03 起）。
 13. **缺素材自行补齐，不要试错** — 官方版式要用的图若 `resources/challenge/*/images/` 里没有，**先查离线缓存 `.dsh/h5/`**（官方 H5 全量：`images/` 目录里是文件，`bundle_*.js` / `ys-*.js` 里还有**内联 base64** 的 `data:image/png;base64,…`，对应 `n(模块号)` 调用，如危战模式行的 module `2513` / `2515`）。找得到就直接落地成文件、接进模板，**不要先拿占位图/大致尺寸反复试错**；命名沿用官方文件名前缀（`detail_best_bg.89877db7.png`）或语义名（`mode-orn-left.png`），并在 `docs/模块-挑战与排行.md` 的素材清单里登记来源（文件 or 模块号）。确实找不到再问维护者。
+14. **接口字段一律走兜底取值** — 米游社的 uid 在这几个版本里换过字段名、也给过空串（`game_uid: ''`）。
+    凡是从角色列表/接口响应里取 `uid`、昵称，一律用 `components/mysFields.js` 的 `pickUid()` / `pickNickname()`，
+    **禁止**直接 `v.game_uid`。视图层合并接口数据时，显式字段（`uid` / `saveId`）必须写在 `...data` **之后**，
+    否则接口给的空值会把我们的值顶掉（体力页踩过，见 `docs/模块-账号管理.md`）。
+
 
 ## 配置写入口径（改锅巴写入路径前先读）
 
@@ -103,7 +108,7 @@ node test/run.mjs --filter=signin  # 只跑文件名含 signin 的
 
 套件清单与逐套覆盖见 [`test/README.md`](test/README.md)；运行细节、前置与跳过、编写规范见 [`docs/测试.md`](docs/测试.md)。
 
-e2e 只跑在云端：`.github/workflows/ci.yml` 引用公共 CI [Yunzai-Plugin-CI](https://github.com/AxiuCN/Yunzai-Plugin-CI)，三平台 × Node 24/26 共六个 job，
+e2e 只跑在云端：`.github/workflows/ci.yml` 引用公共 CI [Yunzai-Plugin-CI](https://github.com/AxiuCN/Yunzai-Plugin-CI)，两平台（ubuntu / windows）× Node 24/26 共四个 job（macOS 已从公共 CI 移除），
 `ci/profile.mjs` 声明身份与 companion（`genshin` / `miao-plugin`），`test/e2e/*.e2e.mjs` 在真实框架 + 真实 OneBot 下验加载、消息与出图。
 `pnpm test` **不会**跑 e2e。断言口径、失败排查与新增步骤见 [`docs/测试.md`](docs/测试.md) 的「e2e 与公共 CI」，场景清单见 [`test/README.md`](test/README.md)。
 

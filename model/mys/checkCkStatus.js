@@ -5,6 +5,7 @@
  */
 import fetch from 'node-fetch'
 import MysApi from './mysApi.js'
+import { pickUid } from '../../components/mysFields.js'
 
 const USER_GAME_URL = 'https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie'
 const GAME_BIZ = {
@@ -42,7 +43,8 @@ export async function checkCkStatus (ck) {
     return { status: 3, uids: [], msg: roleRes?.message || 'CK 已失效，请重新扫码登录' }
   }
 
-  const uids = list.map(v => String(v.game_uid))
+  // 同上：game_uid 可能为空，兜底取 uid 并丢掉空值
+  const uids = list.map(v => pickUid(v)).filter(Boolean)
   const game = GAME_BIZ[list[0].game_biz]
   const api = new MysApi(uids[0], ck, { game, log: false })
 

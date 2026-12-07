@@ -12,12 +12,13 @@
 - **修 CI 两个已知失败**：① `export_time` 固定东八区（`formatTime` 改用 `cstParts`，v4 头里本来就写着 `timezone: 8`；此前用宿主本地时区，UTC runner 上整体差 8 小时），`gacha-transfer` 末尾加「TZ=UTC 子进程复跑」的判别断言（本机 UTC+8 也能抓到回归）；② e2e 私聊场景改发 `#我的sk` / `#我的cookie`——`#我的ck` 与前一场景群消息同文本，会被 TRSS 的 1 秒同文本节流丢弃（`checkLimit` 跑在 `dealEvent` 之前，`e.isPrivate` 尚未赋值，私聊也进该分支；框架自带 `#状态` 同样被丢，与插件无关）。该行为记入 `docs/测试.md`。
 - **修 `#体力` / `#探索` 遇验证码直接失败**：这两条命令直连 `MysApi.getData`，绕开了 genshin `MysInfo.get` 里的 `checkCode`，于是 `1034`（Geetest 验证码）被当成普通失败。新增 `model/mys/captcha.js`（`queryWithCaptcha` / `isCaptchaRetcode`）：命中 1034/10035 交给 `mys.req.err` 过码并采用重放结果，过码不可用则回退原响应；回执把验证码单列一类（不再显示「接口无响应」）。同时 `MysApi` 不再向米游社发 `x-rpc-device_fp: undefined`（取不到指纹就不带该头）。新增 `test/captcha-query.test.mjs` 15 条，`note.test` 30 → 32 条。
 - **修手动打码页打不开验证码（issue #3）**：页面原先所有 css/js 都指向第三方 `https://img-hut.top/gt/`，该站点已整体 404，于是页面空白、验证码不加载。现在 `style.css` / `script.js` 由本插件自托管（`model/GT-Manual/assets/`，经 `GET /GTest/assets/:file` 白名单下发），页面改为原生 DOM（去掉 jQuery），极验 `gt.js` 取官方 CDN。`gt-manual-guard` 30 → 42 条（资源白名单、目录穿越、页面不再引用 img-hut、不再引 jQuery）。
+- **修接口 uid 变空导致页面/签到丢账号**：米游社角色列表开始返回 `uid` 字段，而 `game_uid` 可能是空串；直接读 `game_uid` 的四处（`MysUser.reqMysUid`、`checkCkStatus`、`qrUser.seachUid`、`noteView`）会把 uid 丢成空，签到与 `#uid` 跟着空。新增 `components/mysFields.js`（`pickUid` / `pickNickname`，多字段名兜底 + 8~10 位形态校验）并接入上述读点；`reqMysUid` 取不到 uid 时改为**告警跳过**而不是静默丢弃。视图合并顺序统一为「接口数据在前、显式 `uid` 在后」。新增 `test/mys-uid-fallback.test.mjs` 17 条。
 - 验证：`pnpm test` 43 套全绿（含依赖 genshin 的 `sr-device-timeout`）；9 个转发桩逐个 import 冒烟通过。**未验证**：真实 bot 启动与命令回归（开发机无 Redis）。
 - **版本停在 2.11.0，不进 3.0.0**：B 层是结构变更（minor），但产品侧还有一批待修 bug（含 CI 当前两个已知失败：私聊消息不进分发、导出时间按宿主时区），未到能用的程度；3.0.0 等这批修完再评估。
 
 ## 2.10.4
 
-- **接入云端 CI（六组合矩阵）**：新增 `.github/workflows/ci.yml`（引用公共 CI `AxiuCN/Yunzai-Plugin-CI`，三平台 × Node 24/26）、`ci/profile.mjs`（合成身份 + `genshin` / `miao-plugin` 两个 companion，`master`）、`test/e2e/` 九个场景。e2e 验的是真实框架下的加载、真实 OneBot 消息与真实渲染出图，全部离线、不用任何凭据；`pnpm test` 不受影响。
+- **接入云端 CI（当时六组合矩阵；macOS 后由公共 CI 移除，现为四组合）**：新增 `.github/workflows/ci.yml`（引用公共 CI `AxiuCN/Yunzai-Plugin-CI`，三平台 × Node 24/26）、`ci/profile.mjs`（合成身份 + `genshin` / `miao-plugin` 两个 companion，`master`）、`test/e2e/` 九个场景。e2e 验的是真实框架下的加载、真实 OneBot 消息与真实渲染出图，全部离线、不用任何凭据；`pnpm test` 不受影响。
 - **新增 9 个 e2e 场景**：插件加载（`apps/` 下每个 app 都必须无 `载入插件错误`，清单从源码现读）、`#签到状态` 默认口径（含「云游戏：关闭」）、群聊 `#我的ck` 不外泄、私聊空态、`#uid` 空库文本引导、`#删除uid` 入参守卫、主人 `#代` 用法提示、`#Axiu帮助` 与 `#记录帮助` 出图。
 - 文档：`test/README.md` 增加 e2e 场景表与口径，`docs/模块-圣遗物总榜.md` 去掉盘符与「服务器」这类部署口径（入库文档只写行为），`docs/测试.md` 增加「e2e 与公共 CI」（三层划分、为什么不本地一键跑、失败看哪四个 artifact、新增场景步骤、红了先归因不许改断言），`AGENTS.md` 测试段补 e2e 与 CI，`README.md` 加 CI 徽章。
 - 顺带修正 `README.md` 安装说明里的子模块路径：`tool/MihoyoBBSTools` 已退役，现为 `tool/test_nine/test_nine`（旧命令在新克隆上会报「did not match any file(s)」）。

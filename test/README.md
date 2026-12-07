@@ -85,7 +85,7 @@ node test/srGacha-merge.test.mjs  # 单跑（任意 cwd 均可）
 ## e2e（公共 CI）
 
 `test/e2e/*.e2e.mjs` 只在云端跑：由 [Yunzai-Plugin-CI](https://github.com/AxiuCN/Yunzai-Plugin-CI) 起真实 TRSS-Yunzai + 真实 OneBot v11，
-三平台（ubuntu / windows / macos）× Node 24/26 共六个 job。`pnpm test` **不会**跑它们（`run.mjs` 只收 `test/*.test.mjs`）。
+两平台（ubuntu / windows）× Node 24/26 共四个 job（公共 CI 已移除 macOS）。`pnpm test` **不会**跑它们（`run.mjs` 只收 `test/*.test.mjs`）。
 
 | 场景 | 命令 | 断言 |
 |------|------|------|

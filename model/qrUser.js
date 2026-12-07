@@ -4,6 +4,7 @@
  */
 
 import fs from 'node:fs'
+import { pickUid } from '../components/mysFields.js'
 import YAML from 'yaml'
 import lodash from 'lodash'
 import PassportApi from './mys/passportApi.js'
