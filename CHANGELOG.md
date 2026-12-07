@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.11.0
+
+- **B 层落地：Genshin-Plugin 退化为模型转发门面**。它的 `model/` 只留 9 个转发桩（`gsCfg` / `user` / `gachaLog` / `base` + `mys/{NoteUser,MysUser,MysApi,MysInfo,DailyCache}`），实现全部在 Axiu `compat/`；`apps/`（19 个文件）与其余 27 个 `model/` 文件删除。命令不再由 genshin 提供，全部归 Axiu（分档见 `docs/命令归属与B层删除范围.md` 第 5 节：`#十连`/`#定轨` 放弃，`#充值记录`/`#公告` 暂不做，随之消失）。
+- **为什么是转发而不是直接删**：框架 `lib/plugins/runtime.js` 固定 import `model/{gsCfg,user,gachaLog,mys/*}`；`ZZZ-Plugin`、`TianRu-plugin` 直接 import，`abyss-queue` 按路径探测；`miao-plugin` 虽不 import，但读 `Yz:genshin:mys:qq-uid:` 与 `genshin:user-cfg:` 两个键。桩保留这些路径与形状，第三方不用改。
+- **新增版本门（告警式）**：加载时若检测到 `plugins/genshin/apps/` 仍存在（旧版 genshin），记一条 `warn` 提示两边命令会重复，不阻断加载。
+- 验证：`pnpm test` 43 套全绿（含依赖 genshin 的 `sr-device-timeout`）；9 个转发桩逐个 import 冒烟通过。**未验证**：真实 bot 启动与命令回归（开发机无 Redis）。
+- **版本停在 2.11.0，不进 3.0.0**：B 层是结构变更（minor），但产品侧还有一批待修 bug（含 CI 当前两个已知失败：私聊消息不进分发、导出时间按宿主时区），未到能用的程度；3.0.0 等这批修完再评估。
+
 ## 2.10.4
 
 - **接入云端 CI（六组合矩阵）**：新增 `.github/workflows/ci.yml`（引用公共 CI `AxiuCN/Yunzai-Plugin-CI`，三平台 × Node 24/26）、`ci/profile.mjs`（合成身份 + `genshin` / `miao-plugin` 两个 companion，`master`）、`test/e2e/` 九个场景。e2e 验的是真实框架下的加载、真实 OneBot 消息与真实渲染出图，全部离线、不用任何凭据；`pnpm test` 不受影响。
@@ -81,7 +89,7 @@
 - **P2 能力补齐**：`User` 账号维护（`resetCk` / `delCk` / `bingUid` / `delUid` / `toggleUid` / `showUid` / `myCk` / `checkCkStatus`，`showUid` 为文本版）、`GachaLog` 统计与更新（`getPool` / `analyse` / `getLogData` / `updateLog` / `setFetchFullLog` / `isFetchFullLog` / 静态 `getIcon`）、`MysInfo` 公共 CK（`initPubCk` / `initUserCk` / `getBingCkUid`）。渲染层（`renderImg` / `screenData`）与旧数据迁移（`loadOldData*` / `userAdmin` / `bindNoteUser`）仍不做：前者要搬 genshin 的 HTML/CSS 模板，后者已废弃。
 - **设备标识对齐**：`MysApi.getUrl` 不再统一把 `deviceId` 转大写（改由 apiTool 内部按需处理），恢复 genshin 语义——否则 ZZZ / 星铁子类直接使用 `data.deviceId` 拼请求时会拿到不同的设备标识。
 - 测试：新增 `compat-contract`（101 条，含 `checkCode` 的过码/错误码/来源记录与 `get()` 集成、P2 的账号维护与抽卡统计）并给 `mysapi-contract` 补设备标识断言，全量 38 套全绿；变异口径已验证（`checkUrl` 不转布尔 / 转发改子类 / `getRole` 改 async / `deviceId` 转大写 / 跳过过码 / CK 失效删 CK 都会转红）。
-- 待办：B 层（私有 Genshin-Plugin）的 `model/*.js` 转发、删 `apps/`、版本门禁尚未落地，计划随 3.0.0 一起做。
+- 待办：B 层（私有 Genshin-Plugin）的 `model/*.js` 转发、删 `apps/`、版本门禁尚未落地 —— 已于 2.11.0 落地。
 
 ## 2.7.0
 

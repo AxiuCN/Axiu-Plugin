@@ -4,6 +4,7 @@
 > 用法：**Axiu 提供 `compat/`**，B 层（私有 Genshin-Plugin）把 `model/*.js` 转发到这里，`test/compat-contract.test.mjs` 按本表断言。
 > 基准：2026-12-02 按 **import 绑定**统计（不是整文件正则）。
 > 命令层怎么分档、删 `apps/` 的影响面见 [`命令归属与B层删除范围.md`](命令归属与B层删除范围.md)。
+> **落地状态（2026-12-08）**：B 层已实施——Genshin-Plugin 的 `model/` 只剩 9 个转发桩，`apps/` 已删除。
 
 ---
 
@@ -161,7 +162,7 @@
 
 | 缺口 | 说明 | 计划 |
 |---|---|---|
-| B 层转发未落地 | genshin `main` 分支的 `model/*.js` 还要改成 3 行转发 + 删 `apps/` + 版本门禁 | 3.0.0 前 |
+| ~~B 层转发未落地~~ | 已落地：genshin `model/*.js` 改为 9 个转发桩、`apps/` 已删除、版本门（告警式）已加 | 2.11.0 完成 |
 | 渲染层 | `renderImg` / `screenData` 仍抛错（理由见 4.5「决策 #7」） | 不做 |
 | `User` 旧数据迁移 | `loadOldData*` / `loadOldUid` / `userAdmin` / `bindNoteUser` 显式未提供（返回 `false` + 告警） | 不做 |
 | `GachaLog` 渲染字段 | `randData` / `screenData` / `luckPercent` 依赖渲染层，不提供 | 不做 |
