@@ -1,0 +1,13 @@
+/* 手动打码页样式 —— 自托管（原实现引用的 img-hut.top/gt/style.css 已 404，见 issue #3） */
+html, body { margin: 0; padding: 0; background: #f5f6f7; color: #333; font-family: -apple-system, 'Microsoft YaHei', sans-serif; }
+body { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
+h1 { font-size: 18px; font-weight: 500; margin: 0 0 12px; }
+#captcha { background: #fff; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.08); padding: 24px; min-width: 300px; text-align: center; }
+#btn { display: inline-block; padding: 10px 32px; border: none; border-radius: 4px; background: #4a90d9; color: #fff; font-size: 15px; cursor: pointer; }
+#btn:hover { background: #3f7ec0; }
+#wait { display: none; margin-top: 16px; }
+#wait.show { display: block; }
+.progress { height: 4px; background: #e6e8eb; border-radius: 2px; overflow: hidden; }
+.progress::before { content: ''; display: block; width: 40%; height: 100%; background: #4a90d9; animation: slide 1.2s ease-in-out infinite; }
+@keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+#footer { margin-top: 24px; color: #999; font-size: 12px; }

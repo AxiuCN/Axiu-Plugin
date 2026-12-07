@@ -107,4 +107,55 @@ for (const bad of ['', 'ABC', 'ABCDEFG', 'ABC1EF', 'ABC-EF', '../etc']) {
   check(`index 拒绝 ${JSON.stringify(bad)}`, nx.calls.length === 1 && res.sent === undefined)
 }
 
+
+console.log('=== 页面资源自托管（issue #3：img-hut.top 已 404） ===')
+{
+  /** 带 type / sendFile 的 res 替身 */
+  const mkFileRes = () => {
+    const out = { sent: undefined, finished: false }
+    out.type = () => out
+    out.sendFile = (file, cb) => { out.sent = file; if (cb) cb(null); return out }
+    out.send = (v) => { out.sent = v; return out }
+    out.status = () => out
+    out.end = () => out
+    return out
+  }
+
+  const resCss = mkFileRes()
+  const nxCss = mkNext()
+  gt.asset({ params: { file: 'style.css' } }, resCss, nxCss.fn)
+  check('style.css 由本地文件提供',
+    typeof resCss.sent === 'string' && /assets[\\/]style\.css$/.test(resCss.sent) && nxCss.calls.length === 0,
+    String(resCss.sent))
+
+  const resJs = mkFileRes()
+  const nxJs = mkNext()
+  gt.asset({ params: { file: 'script.js' } }, resJs, nxJs.fn)
+  check('script.js 由本地文件提供',
+    typeof resJs.sent === 'string' && /assets[\\/]script\.js$/.test(resJs.sent),
+    String(resJs.sent))
+
+  for (const bad of ['GT-Manual.js', '../GT-Manual.js', 'jquery.min.js', '']) {
+    const resBad = mkFileRes()
+    const nxBad = mkNext()
+    gt.asset({ params: { file: bad } }, resBad, nxBad.fn)
+    check(`assets 白名单拒绝 ${JSON.stringify(bad)}`, nxBad.calls.length === 1 && resBad.sent === undefined, String(resBad.sent))
+  }
+
+  // 注册一个 key，再渲染页面，检查引用的资源地址
+  const resReg = mkFileRes()
+  gt.register({ body: { gt: 'gt-token', challenge: 'challenge-token' } }, resReg, () => {})
+  const key = String(resReg.sent?.data?.link || '').split('/').pop()
+  check('register 返回带 key 的链接', /^[A-Za-z]{6}$/.test(key), key)
+
+  const resPage = mkFileRes()
+  gt.index({ params: { key } }, resPage, () => {})
+  const html = String(resPage.sent || '')
+  check('页面不再引用 img-hut.top', !html.includes('img-hut.top'), html.slice(0, 120))
+  check('页面引用本地 style.css', html.includes('/GTest/assets/style.css'), '')
+  check('页面引用本地 script.js', html.includes('/GTest/assets/script.js'), '')
+  check('gt.js 走极验官方 SDK', html.includes('static.geetest.com'), '')
+  check('页面不再引入 jquery', !html.includes('jquery'), '')
+}
+
 finish()

@@ -1,4 +1,6 @@
 import express from 'express'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import gsCfg from '../gsCfg.js'
 import _ from 'lodash'
 
@@ -7,7 +9,16 @@ import _ from 'lodash'
 let tmp = Object.create(null)
 let isRegister = Object.create(null)
 let result = Object.create(null)
-const Path = 'https://img-hut.top/gt/'
+/**
+ * 页面静态资源改为**自托管**：原实现把所有 css/js 指向 `https://img-hut.top/gt/`，
+ * 该站点已失效（全部 404），手动打码页因此加载不出验证码（issue #3）。
+ * 极验的 `gt.js` 是官方 SDK，不自带副本，仍从极验官方 CDN 取；它加载失败时页面会明确提示。
+ */
+const ASSET_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'assets')
+/** 允许通过 `/GTest/assets/:file` 取的文件（白名单，避免目录穿越） */
+const ASSET_FILES = Object.freeze({ 'style.css': 'text/css', 'script.js': 'application/javascript' })
+/** 极验官方 SDK（唯一的外部依赖） */
+const GT_SDK = 'https://static.geetest.com/static/js/gt.0.4.9.js'
 /** key 由 register 生成，恒为 6 位字母（与那里的 `sampleSize('A-Za-z', 6)` 对齐）。
  *  四个路由都先过这道白名单：既堵掉原型链名字，也让 key 可以安全地拼进 HTML。
  *  改动 key 的生成规则时必须同步这里。 */
@@ -33,6 +44,7 @@ export default class GT_Manual {
     // 而 express.static(process.cwd()) 会把 config、插件源码、node_modules 一起暴露出去
     this.app.use(express.urlencoded({ extended: false }))
     this.app.use(express.json())
+    this.app.get('/GTest/assets/:file', this.asset)
     this.app.get('/GTest/:key', this.index)
     this.app.post('/GTest/register', this.register)
     this.app.get('/GTest/register/:key', this.get_register)
@@ -41,6 +53,16 @@ export default class GT_Manual {
     this.app.use(this.invalid)
     this.app.use(this.error)
     logger.mark(`[loveMys]手动接口启动, ${this.cfg.Address}/GTest/register`)
+  }
+
+  /** 自托管的页面资源（白名单 + 404 走 invalid） */
+  asset (req, res, next) {
+    const { file } = req.params
+    const type = ASSET_FILES[file]
+    if (!type) return next('0')
+    res.type(type).sendFile(path.join(ASSET_DIR, file), (err) => {
+      if (err && !res.finished) next('0')
+    })
   }
 
   index (req, res, next) {
@@ -52,7 +74,7 @@ export default class GT_Manual {
     <title>GTest</title>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-    <link rel="stylesheet" href="${Path}style.css">
+    <link rel="stylesheet" href="/GTest/assets/style.css">
   </head>
   <body>
     <h1></h1><br>
@@ -65,9 +87,8 @@ export default class GT_Manual {
     <footer id="footer">
       <p class="copyright">Copyright GT-Manual</p>
     </footer>
-    <script src="${Path}jquery.min.js"></script>
-    <script src="${Path}gt.js"></script>
-    <script src="${Path}script.js"></script>
+    <script src="${GT_SDK}"></script>
+    <script src="/GTest/assets/script.js"></script>
   </body>
 </html>`)
   }
