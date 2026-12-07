@@ -66,13 +66,15 @@ export function noteViewGs (uid, data = {}) {
   }
 
   return {
+    ...data,
+    // uid / saveId 必须放在 `...data` 之后：接口这几版开始返回 `uid`（旧的没这个字段），
+    // 而它现在可能是空串——放在前面就会被覆盖成空，页面 ID 栏跟着空掉。
     uid: String(uid),
     saveId: String(uid),
     resinMaxTime,
     remainedTime,
     coinTime,
     day: moment().format('MM-DD HH:mm') + ' ' + WEEK[moment().day()],
-    ...data,
     transformer
   }
 }
@@ -125,6 +127,8 @@ export function noteViewSr (uid, data = {}, extra = {}) {
   })
 
   return {
+    ...data,
+    // 同原神页：接口返回的 uid 可能是空串，显式 uid 必须后写
     uid: String(uid),
     saveId: String(uid),
     nickname: extra.nickname || '',
@@ -134,7 +138,6 @@ export function noteViewSr (uid, data = {}, extra = {}) {
     day: WEEK[moment().day()],
     resinMaxTime,
     bfStamina: (data.current_stamina / data.max_stamina) * 100 + '%',
-    ...data,
     expeditions
   }
 }
