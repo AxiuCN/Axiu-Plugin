@@ -3,6 +3,7 @@
  *
  * 覆盖：时长/百分比工具、原神与星铁的字段映射、恢复时间文案、派遣状态。
  */
+import fs from 'node:fs'
 import { importMod, installFrameworkStubs, checker } from './_helper.mjs'
 
 installFrameworkStubs()
@@ -70,6 +71,38 @@ console.log('=== 星铁 ===')
   check('每日实训完成标记', sr.stats[0].note === '已完成')
   check('模拟宇宙与历战余响', sr.stats[1].value === '0/14000' && sr.stats[2].value === '3/3')
   check('派遣数量与状态', sr.stats[3].value === '1/4' && sr.expeditions[0].remainText === '剩余 1分钟', JSON.stringify(sr.expeditions))
+}
+
+
+console.log('=== 取数失败要能带回原因 ===')
+{
+  // 登录态失效：提示重新扫码，而不是「未获取到数据」让人干瞪眼
+  const auth = note.noteFailureText({ game: 'gs', uid: '210057692', retcode: -100 })
+  check('登录失效 retcode 走扫码提示', auth.includes('登录已失效') && auth.includes('#扫码登录'), auth)
+  const noAuth = note.noteFailureText({ game: 'sr', uid: '100000001', retcode: 1034, message: '验证码' })
+  check('非登录类 retcode 带码与原因', noAuth.includes('retcode 1034') && noAuth.includes('验证码'), noAuth)
+  const plain = note.noteFailureText({ game: 'gs', uid: '100000001', retcode: null, message: '' })
+  check('没有 retcode 时不出现括号', !plain.includes('retcode') && plain.includes('接口无响应'), plain)
+  check('文案带游戏名与 uid', auth.includes('原神') && auth.includes('210057692'), auth)
+}
+
+console.log('=== fetchNote 失败时返回 {ok:false, retcode, message} ===')
+{
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ retcode: -100, message: '登录失效' }) })
+  const r = await note.fetchNote('100000001', 'stuid=1;stoken=x;', 'gs')
+  globalThis.fetch = realFetch
+  check('失败不返回 false（调用方据此拿原因）', r && r.ok === false, JSON.stringify(r))
+  check('带上 retcode 或 message', r?.retcode !== undefined || r?.message !== '', JSON.stringify(r))
+  check('带回 uid 与 game', r?.uid === '100000001' && r?.game === 'gs', JSON.stringify(r))
+}
+
+console.log('=== 命令层不再吞失败原因（静态约束） ===')
+{
+  const src = fs.readFileSync(new URL('../apps/dailyNote.js', import.meta.url), 'utf8')
+  check('源码 import 了 noteFailureText', src.includes('noteFailureText'), '')
+  check('失败日志带 retcode', src.includes('retcode='), '')
+  check('不再用 `if (!data) continue` 静默跳过', !src.includes('if (!data) continue'), '')
 }
 
 finish()

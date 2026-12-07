@@ -4,7 +4,7 @@
 import plugin from '../../../lib/plugins/plugin.js'
 import NoteUser from '../model/mys/NoteUser.js'
 import { checkUidBing } from '../model/mys/userAuth.js'
-import { fetchNote } from '../model/mys/note.js'
+import { fetchNote, noteFailureText } from '../model/mys/note.js'
 import { render } from '../components/render.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
@@ -36,22 +36,36 @@ export class dailyNote extends plugin {
     }
 
     let sent = 0
+    /** 失败明细：既要进日志，也要能拼出回执 */
+    const failures = []
     for (const uid of uids) {
       const auth = await checkUidBing(uid, game)
-      if (!auth?.ck) continue
+      if (!auth?.ck) {
+        failures.push({ uid, game, noCk: true, retcode: null, message: '' })
+        continue
+      }
 
-      const data = await fetchNote(uid, auth.ck, game)
-      if (!data) continue
+      const result = await fetchNote(uid, auth.ck, game)
+      if (!result.ok) {
+        failures.push(result)
+        continue
+      }
 
-      const img = await render('note', 'note', data)
-      if (!img) continue
+      const img = await render('note', 'note', result.data)
+      if (!img) {
+        failures.push({ uid, game, retcode: null, message: '图片渲染失败' })
+        continue
+      }
       await e.reply(img)
       sent++
     }
 
     if (!sent) {
-      logger?.warn(`${LOG_PREFIX}[体力] 未取到数据 game=${game} uids=${uids.join(',')}`)
-      await e.reply(`未获取到体力数据，${QR_TIP}`)
+      // 日志要能直接看出「哪一步失败」：无 CK / 接口 retcode / 渲染
+      logger?.warn(`${LOG_PREFIX}[体力] 未取到数据 game=${game} uids=${uids.join(',')} 明细=` +
+        failures.map(f => `${f.uid}:${f.noCk ? 'no-ck' : 'retcode=' + f.retcode + (f.message ? ' ' + f.message : '')}`).join(' | '))
+      const real = failures.find(f => !f.noCk)
+      await e.reply(real ? noteFailureText(real) : `未绑定可用的 UID，${QR_TIP}`)
     }
     return true
   }
