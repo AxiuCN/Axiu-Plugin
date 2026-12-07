@@ -66,14 +66,23 @@ export function loadLimits (force = false) {
  * 上限展示（防呆）
  * @param {number} current 已获得
  * @param {number} total 上限
- * @returns {{text: string, percent: number|null, stale: boolean}}
+ * @returns {{text: string, num: string, extra: string, percent: number|null, stale: boolean}}
+ *   `text` 是拼好的完整文案（日志/回退用）；`num` + `extra` 供模板把上限拆成弱化字重
  */
 export function limitDisplay (current, total) {
   const cur = Number(current) || 0
   const max = Number(total) || 0
-  if (!max) return { text: String(cur), percent: null, stale: false }
-  if (cur > max) return { text: `${cur}（上限待更新）`, percent: null, stale: true }
-  return { text: `${cur}/${max}`, percent: Math.round((cur / max) * 1000) / 10, stale: false }
+  if (!max) return { text: String(cur), num: String(cur), extra: '', percent: null, stale: false }
+  if (cur > max) {
+    return { text: `${cur}（上限待更新）`, num: `${cur}（上限待更新）`, extra: '', percent: null, stale: true }
+  }
+  return {
+    text: `${cur}/${max}`,
+    num: String(cur),
+    extra: String(max),
+    percent: Math.round((cur / max) * 1000) / 10,
+    stale: false
+  }
 }
 
 /** 宝箱获取率等级 */
@@ -218,8 +227,10 @@ export function shapeExplore (uid, indexData = {}, basicInfoData = null, limits 
   return {
     uid: String(uid),
     name: role.nickname || '旅行者',
+    gamename: role.nickname || '旅行者',
     level: role.level ?? '',
     region: role.region || '',
+    gamefwq: role.region || '',
     avatar: role.game_head_icon || role.avatar || '',
     nowText: cstDateTime(),
     lines: line,
@@ -235,11 +246,46 @@ export function shapeExplore (uid, indexData = {}, basicInfoData = null, limits 
 }
 
 /**
- * 取并整形某 UID 的数据总览
+ * 视图映射 — 转成 genshin 原版 `html/player/role-explore` 的模板数据
+ *
+ * 原版模板按「行」渲染（`line[][].lable/num/extra/color`），地图区块用 `explor[].line`；
+ * 七圣召唤区块直接吃接口原文（`basicInfo.avatar_card_num_gained` 之类）。
+ * `namecard` 是页头底图的序号（resources/img/roleIndex/namecard/N.png），由模板拼路径。
+ *
+ * @param {string} uid 游戏 UID
+ * @param {object} indexData index 接口的 data
+ * @param {object|null} basicInfoData 七圣接口的 data
+ * @param {object} [limits] 上限表
+ * @returns {object}
+ */
+export function exploreView (uid, indexData = {}, basicInfoData = null, limits = loadLimits()) {
+  const shape = shapeExplore(uid, indexData, basicInfoData, limits)
+  return {
+    uid: shape.uid,
+    saveId: shape.uid,
+    avatar: shape.avatar,
+    gamename: shape.gamename,
+    gamelevel: shape.level,
+    gamefwq: shape.gamefwq,
+    namecard: 1 + Math.floor(Math.random() * 8),
+    line: shape.lines.map(row => row.map(item => ({
+      lable: item.label,
+      num: item.num ?? item.text ?? '',
+      extra: item.extra || '',
+      color: item.color || ''
+    }))),
+    // 模板字段是 `explor[].line`，内部整形用的是 `areas[].lines`
+    explor: shape.areas.map(area => ({ name: area.name, line: area.lines })),
+    basicInfo: basicInfoData || {}
+  }
+}
+
+/**
+ * 取某 UID 的数据总览原始数据（index + 七圣召唤）
  * @param {object} e 事件对象（过码回执用）
  * @param {string} uid 游戏 UID
  * @param {string} ck 对应 cookie
- * @returns {Promise<object|false>}
+ * @returns {Promise<{indexData: object, basicInfo: object|null}|false>}
  */
 export async function fetchExplore (e, uid, ck) {
   const api = new MysApi(uid, ck, { game: 'gs', log: false })
@@ -248,5 +294,8 @@ export async function fetchExplore (e, uid, ck) {
     queryWithCaptcha(e, api, 'basicInfo')
   ])
   if (indexRes?.retcode !== 0 || !indexRes?.data) return false
-  return shapeExplore(uid, indexRes.data, cardRes?.retcode === 0 ? cardRes.data : null)
+  return {
+    indexData: indexRes.data,
+    basicInfo: cardRes?.retcode === 0 ? cardRes.data : null
+  }
 }

@@ -4,7 +4,8 @@
  * 覆盖：时长/百分比工具、原神与星铁的字段映射、恢复时间文案、派遣状态。
  */
 import fs from 'node:fs'
-import { importMod, installFrameworkStubs, checker } from './_helper.mjs'
+import path from 'node:path'
+import { importMod, installFrameworkStubs, checker, appRoot } from './_helper.mjs'
 
 installFrameworkStubs()
 const { check, finish } = checker()
@@ -64,6 +65,17 @@ console.log('=== 星铁页（genshin 原版模板字段） ===')
   check('派遣逐条给出 dateTime 与进度', v.expeditions.length === 2 && /时|分/.test(v.expeditions[0].dateTime) && v.expeditions[0].bfTime.endsWith('%'), JSON.stringify(v.expeditions[0]))
   check('单头像补「派遣头像」占位', v.expeditions[0].avatars.join(',') === 'char_a.png,派遣头像', JSON.stringify(v.expeditions[0].avatars))
   check('无头像时不补占位', v.expeditions[1].avatars.length === 0, JSON.stringify(v.expeditions[1].avatars))
+
+  // 真实接口给的是角色 id（1001 之类），原版直接当 src 用会出破图
+  const idA = noteViewSr('200000001', { expeditions: [{ avatars: [1001], remaining_time: 3600 }] })
+  const miaoFace = path.join(appRoot, 'plugins/miao-plugin/resources/meta-sr/character/三月七/imgs/face.webp')
+  if (fs.existsSync(miaoFace)) {
+    check('数字角色 id 换成 miao 头像路径', /meta-sr[\/\\]character[\/\\]三月七[\/\\]imgs[\/\\]face\.webp$/.test(idA.expeditions[0].avatars[0]), idA.expeditions[0].avatars[0])
+  } else {
+    console.log('  跳过：未安装 miao-plugin（角色 id 无法解析头像）')
+  }
+  const idB = noteViewSr('200000001', { expeditions: [{ avatars: [999999], remaining_time: 0 }] })
+  check('查不到的角色 id 落回占位图', idB.expeditions[0].avatars[0] === '派遣头像', JSON.stringify(idB.expeditions[0].avatars))
   check('nowDay 中文日期', /年.*月.*日/.test(v.nowDay), v.nowDay)
   check('day 是星期', /^星期/.test(v.day), v.day)
 }

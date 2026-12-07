@@ -6,6 +6,17 @@
 
 
 {{block 'main'}}
+<style>
+  /* 页头底图：原版由 genshin 侧拼绝对路径注入，这里改成模板内用 _res_path 拼，换目录不用改代码 */
+  .head_box {
+    background: url({{_res_path}}img/roleIndex/namecard/{{namecard}}.png) #f5f5f5;
+    background-position-x: 30px;
+    background-repeat: no-repeat;
+    background-size: auto 101%;
+    padding: 10px 20px;
+    position: relative;
+  }
+</style>
 <div class="head_box">
   <img class="icon" src="{{avatar}}">
   <p class="id_text">{{gamename}} | <span

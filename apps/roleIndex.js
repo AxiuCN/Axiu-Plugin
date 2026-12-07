@@ -4,7 +4,7 @@
 import plugin from '../../../lib/plugins/plugin.js'
 import NoteUser from '../model/mys/NoteUser.js'
 import { checkUidBing } from '../model/mys/userAuth.js'
-import { fetchExplore } from '../model/mys/roleIndex.js'
+import { fetchExplore, exploreView } from '../model/mys/roleIndex.js'
 import { render } from '../components/render.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
@@ -47,7 +47,7 @@ export class roleIndex extends plugin {
       const data = await fetchExplore(e, uid, auth.ck)
       if (!data) continue
 
-      const img = await render('role-index', 'explore', data)
+      const img = await render('html/player', 'role-explore', exploreView(uid, data.indexData, data.basicInfo))
       if (!img) continue
       await e.reply(img)
       sent++

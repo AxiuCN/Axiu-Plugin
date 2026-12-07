@@ -7,6 +7,7 @@
  */
 import moment from 'moment'
 import lodash from 'lodash'
+import { randomSrFace, srFaceById } from '../../components/miaoAssets.js'
 
 /** 星期名（与原版一致） */
 const WEEK = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
@@ -116,7 +117,10 @@ export function noteViewSr (uid, data = {}, extra = {}) {
     const day = Math.floor(d.asDays())
     const dateTime = [day + '天', d.hours() + '时', d.minutes() + '分']
       .filter(v => !['0天', '0时', '0分'].includes(v)).join('')
-    const avatars = Array.isArray(item.avatars) ? item.avatars.slice() : []
+    // 接口给的是角色 id（1001 之类），原版直接当图片地址用会出破图；
+    // 数字 id 换成 miao 的角色头像，换不到的一律落回占位图「派遣头像」
+    const list = Array.isArray(item.avatars) ? item.avatars : []
+    const avatars = list.map(v => (/^\d+$/.test(String(v)) ? (srFaceById(v) || '派遣头像') : String(v)))
     if (avatars.length === 1) avatars.push('派遣头像')
     return {
       ...item,
@@ -133,7 +137,7 @@ export function noteViewSr (uid, data = {}, extra = {}) {
     saveId: String(uid),
     nickname: extra.nickname || '',
     level: extra.level || '',
-    icon: extra.icon || '',
+    icon: extra.icon || randomSrFace(),
     nowDay: moment().format('YYYY年MM月DD日'),
     day: WEEK[moment().day()],
     resinMaxTime,

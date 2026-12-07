@@ -1,11 +1,8 @@
 /**
- * 札记快照与统计（model/mys/ledgerStore.js + ledger.js 的 collectStats / shapeStats）
+ * 札记统计页（model/mys/ledgerStore.js + ledger.js 的 ledgerCountView）
  *
- * 覆盖：
- * - 快照路径沿用 genshin（data/NoteData、data/SR_NoteData），月度写入幂等
- * - 年度聚合与最近 12 个月聚合
- * - 统计页数值：总额、抽数、最多月份、来源占比
- * - 星铁字段（星琼 / 星轨通票）与抽数口径
+ * 覆盖：快照路径沿用 genshin、月度写入幂等、按年/最近 12 个月两种取数、
+ * 总额与抽数口径、最多月份、来源聚合去重与排序、星铁 data_month 只取月份、无数据返回 false。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -43,15 +40,12 @@ globalThis.fetch = async url => {
 const { check, finish } = checker()
 
 const store = await importMod('model/mys/ledgerStore.js')
-const { collectStats, shapeStats } = await importMod('model/mys/ledger.js')
+const { ledgerCountView, backfillRecent } = await importMod('model/mys/ledger.js')
 
-const monthData = (primogem, mora, sources = []) => ({
-  month_data: {
-    current_primogems: primogem,
-    last_primogems: 0,
-    current_mora: mora,
-    group_by: sources
-  },
+/** 造一个月度快照（原神） */
+const gsMonth = (month, primogem, mora, sources = []) => ({
+  data_month: month,
+  month_data: { current_primogems: primogem, current_mora: mora, group_by: sources },
   day_data: { current_primogems: 0 }
 })
 
@@ -62,49 +56,68 @@ console.log('=== 快照路径与读写 ===')
   const srFile = store.storeFile('sr', '200000001')
   check('星铁快照路径沿用 genshin', srFile.replace(/\\/g, '/').endsWith('/SR_NoteData/200000001.json'), srFile)
 
-  store.saveMonth('gs', '100000001', 2026, 10, monthData(1000, 100000, [{ action_name: '每日', num: 100 }]))
-  store.saveMonth('gs', '100000001', 2026, 10, monthData(1200, 100000, [{ action_name: '每日', num: 100 }]))
+  store.saveMonth('gs', '100000001', 2026, 10, gsMonth(10, 1000, 100000, [{ action: '每日', num: 100 }]))
+  store.saveMonth('gs', '100000001', 2026, 10, gsMonth(10, 1200, 100000, [{ action: '每日', num: 100 }]))
   check('同月重复写入为覆盖', store.getMonth('gs', '100000001', 2026, 10).month_data.current_primogems === 1200)
   check('文件已落盘', fs.existsSync(file))
 }
 
-console.log('=== 年度聚合 ===')
+console.log('=== 按年统计（原神）===')
 {
-  store.saveMonth('gs', '100000001', 2026, 11, monthData(2000, 200000, [{ action_name: '每日', num: 150 }, { action_name: '活动', num: 50 }]))
-  store.saveMonth('gs', '100000001', 2026, 12, monthData(3000, 300000, [{ action_name: '活动', num: 100 }]))
+  store.saveMonth('gs', '100000001', 2026, 11, gsMonth(11, 2000, 200000, [{ action: '每日', action_id: 3, num: 150 }, { action: '活动', action_id: 6, num: 50 }]))
+  store.saveMonth('gs', '100000001', 2026, 12, gsMonth(12, 3000, 300000, [{ action: '活动', action_id: 6, num: 100 }]))
 
-  const agg = collectStats('gs', '100000001', { year: 2026 })
-  check('按月升序取三个月', agg.months.map(m => m.month).join(',') === '10,11,12', JSON.stringify(agg.months.map(m => m.month)))
-  check('总原石与摩拉', agg.totals.primogem === 6200 && agg.totals.mora === 600000, JSON.stringify(agg.totals))
-  check('来源按名称合并并降序', agg.sources[0].name === '每日' && agg.sources[0].num === 250 && agg.sources[1].name === '活动' && agg.sources[1].num === 150, JSON.stringify(agg.sources))
-
-  const empty = collectStats('gs', '100000001', { year: 2025 })
-  check('无数据年份返回空', empty.months.length === 0)
-
-  const recent = collectStats('gs', '100000001', { now: new Date('2026-12-15T12:00:00+08:00') })
-  check('最近 12 个月聚合含 3 个月', recent.months.length === 3 && recent.totals.primogem === 6200)
-
-  const out = shapeStats('gs', '100000001', agg, { year: 2026 })
-  check('标题为指定年份', out.yearText === '2026年', out.yearText)
-  check('总原石与总抽数', out.totals[0].value === '6200' && out.totals[1].value === '39抽', JSON.stringify(out.totals))
-  check('最多月份与该月原石', out.totals[2].value === '12月' && out.totals[3].value === '3000', JSON.stringify(out.totals))
-  check('月份柱状数据', out.months.length === 3 && out.months[2].label === '12月' && out.months[2].percent === 100, JSON.stringify(out.months))
-  check('来源占比', out.sources[0].percent === 62.5 && out.sources[1].percent === 37.5, JSON.stringify(out.sources))
-  check('月份计数', out.monthCount === 3)
+  const v = ledgerCountView('gs', '100000001', store.readAll('gs', '100000001'), { year: 2026 })
+  check('标题带年份', v.yearText === '2026年-', v.yearText)
+  check('总额与抽数', v.allPrimogemsShow === '0.62w' && v.allGacha === '39', JSON.stringify([v.allPrimogemsShow, v.allGacha]))
+  check('总摩拉按 w 取整', v.allMora === '60w', v.allMora)
+  check('最多月份与该月原石', v.maxPrimogems.month === '12' && v.maxPrimogems.value === 3000, JSON.stringify(v.maxPrimogems))
+  check('柱状图数据按月升序', JSON.parse(v.primogemsMonth).map(m => m.month).join(',') === '10,11,12', v.primogemsMonth)
+  check('柱状图带系列名', JSON.parse(v.primogemsMonth)[0].name === '原石')
+  check('来源聚合去重且按数量降序', v.group_by.length === 2 && v.group_by[0].action === '每日' && v.group_by[0].num === 250, JSON.stringify(v.group_by))
+  check('饼图与配色一一对应', JSON.parse(v.pieData).length === JSON.parse(v.color).length && JSON.parse(v.color).length === 2)
+  check('按年统计不触发「只显示最近 12 个月」', v.hasMore === false)
+  check('无数据年份返回 false', ledgerCountView('gs', '100000001', store.readAll('gs', '100000001'), { year: 2025 }) === false)
+  check('未存过快照的 UID 返回 false', ledgerCountView('gs', '199999999', {}, {}) === false)
 }
 
-console.log('=== 星铁字段 ===')
+console.log('=== 最近 12 个月 ===')
 {
-  const srMonth = (hcoin, pass) => ({
-    month_data: { current_hcoin: hcoin, current_rails_pass: pass, group_by: [{ action_name: '每日实训', num: 60 }] },
+  const snap = {}
+  for (let i = 0; i < 12; i++) {
+    const date = new Date('2026-12-15T12:00:00+08:00')
+    date.setMonth(date.getMonth() - i)
+    const y = date.getFullYear()
+    const m = date.getMonth() + 1
+    snap[y] = snap[y] || {}
+    snap[y][m] = gsMonth(m, 100 * (i + 1), 1000 * (i + 1))
+  }
+  const v = ledgerCountView('gs', '100000002', snap, { now: new Date('2026-12-15T12:00:00+08:00') })
+  check('默认取最近 12 个月', JSON.parse(v.primogemsMonth).length === 12)
+  check('满 12 个月时提示只显示最近 12 个月', v.hasMore === true)
+  check('未指定年份时标题不带年份', v.yearText === '', JSON.stringify(v.yearText))
+  check('柱状图仍按月升序', JSON.parse(v.primogemsMonth)[0].month === '1', JSON.parse(v.primogemsMonth)[0].month)
+}
+
+console.log('=== 星铁口径 ===')
+{
+  // 星铁 data_month 是 YYYYMM，图上只取月份两位
+  const srMonth = (dataMonth, hcoin, pass, sources = []) => ({
+    data_month: dataMonth,
+    month_data: { current_hcoin: hcoin, current_rails_pass: pass, group_by: sources },
     day_data: { current_hcoin: 0 }
   })
-  store.saveMonth('sr', '200000001', 2026, 12, srMonth(1600, 10))
-  const agg = collectStats('sr', '200000001', { year: 2026 })
-  const out = shapeStats('sr', '200000001', agg, { year: 2026 })
-  check('星琼总额与通票', out.totals[0].value === '1600' && out.totals[4].value === '10张', JSON.stringify(out.totals))
-  check('星铁抽数含通票', out.totals[1].value === '20抽', out.totals[1].value)
-  check('星铁标题', out.totals[0].label === '总星琼')
+  store.saveMonth('sr', '200000001', 2026, 11, srMonth('202611', 1600, 10, [{ action: 'daily_reward', action_name: '每日实训', num: 60 }]))
+  store.saveMonth('sr', '200000001', 2026, 12, srMonth('202612', 3200, 10, [{ action: 'daily_reward', action_name: '每日实训', num: 40 }]))
+
+  const v = ledgerCountView('sr', '200000001', store.readAll('sr', '200000001'), { year: 2026 })
+  check('星铁总额与通票显示', v.allPrimogemsShow === '0.48w' && v.allMora === '20张', JSON.stringify([v.allPrimogemsShow, v.allMora]))
+  // 4800 星琼 = 30 抽，再加 20 张通票 → 50
+  check('星铁总抽数含通票', v.allGacha === '50', v.allGacha)
+  check('星铁月份取 data_month 后两位', JSON.parse(v.primogemsMonth).map(m => m.month).join(',') === '11,12', v.primogemsMonth)
+  check('星铁柱状系列名为星琼', JSON.parse(v.primogemsMonth)[0].name === '星琼')
+  check('星铁来源名截 4 字并合并', v.group_by.length === 1 && v.group_by[0].action === '每日实训' && v.group_by[0].num === 100, JSON.stringify(v.group_by))
+  check('星铁配色按 action 映射', v.group_by[0].action_id === 3 && JSON.parse(v.color)[0] === '#bd9a5a', JSON.stringify([v.group_by[0].action_id, v.color]))
 }
 
 console.log('=== 补录最近三个月 ===')
@@ -114,9 +127,8 @@ console.log('=== 补录最近三个月 ===')
   process.env.AXIU_LEDGER_DIR = dir2
 
   // 当月已存在，只应补 11、10
-  store.saveMonth('gs', '100000002', 2026, 12, monthData(500, 1000))
+  store.saveMonth('gs', '100000002', 2026, 12, gsMonth(12, 500, 1000))
   ledgerCalls = 0
-  const { backfillRecent } = await importMod('model/mys/ledger.js')
   const saved = await backfillRecent({
     game: 'gs',
     uid: '100000002',

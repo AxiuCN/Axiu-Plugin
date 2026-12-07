@@ -1,5 +1,6 @@
 /** 札记（原石 / 星琼）
  *  月度记录一张图；统计读本地快照（沿用 genshin 的 data/NoteData、data/SR_NoteData）。
+ *  页面用 genshin 原版模板 `html/ledger/ledger-<game>` 与 `ledger-count-<game>`。
  */
 import plugin from '../../../lib/plugins/plugin.js'
 import NoteUser from '../model/mys/NoteUser.js'
@@ -9,17 +10,15 @@ import {
   fetchLedgerRaw,
   saveAndBackfill,
   backfillRecent,
-  shapeLedger,
-  collectStats,
-  shapeStats,
+  ledgerView,
+  ledgerCountView,
   parseMonth
 } from '../model/mys/ledger.js'
+import { readAll } from '../model/mys/ledgerStore.js'
 import { render } from '../components/render.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
 const QR_TIP = '请「#扫码登录」'
-const STATS_CMD = /^(#原石|#星琼|#札记)统计$/
-const STATS_HISTORY_CMD = /^(#去年|#今年|#\d{4}年)(原石|星琼|札记)统计$/
 
 export class ledger extends plugin {
   constructor () {
@@ -82,8 +81,7 @@ export class ledger extends plugin {
       const raw = await fetchLedgerRaw(uid, auth.ck, game, month.apiMonth)
       if (!raw) continue
 
-      const data = shapeLedger(game, uid, raw, month.label)
-      const img = await render('ledger', 'ledger', data)
+      const img = await render('html/ledger', `ledger-${game}`, ledgerView(game, uid, raw, month))
       if (!img) continue
       await e.reply(img)
       sent++
@@ -153,16 +151,24 @@ export class ledger extends plugin {
     }
 
     const uid = uids[0]
-    const agg = collectStats(game, uid, { year })
-    const data = shapeStats(game, uid, agg, { year })
-    if (!data) {
+    const label = game === 'sr' ? '星琼' : '原石'
+
+    // 先补最近三个月的快照（与原版一致：统计页要把当月也算进去）；失败只影响图表完整度，不挡出图
+    const auth = await checkUidBing(uid, game)
+    if (auth?.ck) {
+      await backfillRecent({ game, uid, ck: auth.ck })
+        .catch(err => logger?.warn(`${LOG_PREFIX}[札记] 统计前补录失败 uid=${uid}: ${err.message}`))
+    }
+
+    const view = ledgerCountView(game, uid, readAll(game, uid), { year })
+    if (!view) {
       await e.reply(year
-        ? `uid：${uid} ${year}年暂无${game === 'sr' ? '星琼' : '原石'}统计数据`
-        : `uid：${uid} 暂无${game === 'sr' ? '星琼' : '原石'}统计数据，请先发送 ${game === 'sr' ? '*星琼' : '#原石'}`)
+        ? `uid：${uid} ${year}年暂无${label}统计数据`
+        : `uid：${uid} 暂无${label}统计数据，请先发送 ${game === 'sr' ? '*星琼' : '#原石'}`)
       return true
     }
 
-    const img = await render('ledger', 'stats', data)
+    const img = await render('html/ledger', `ledger-count-${game}`, view)
     if (!img) {
       await e.reply('统计图渲染失败，请稍后再试')
       return true

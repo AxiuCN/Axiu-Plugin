@@ -4,9 +4,8 @@
  *  删除：#删除uidN / #删除ckN / #删除skN（删除后重发 #uid 图）
  */
 import plugin from '../../../lib/plugins/plugin.js'
-import path from 'node:path'
 import NoteUser from '../model/mys/NoteUser.js'
-import { buildAccountView, resolveRow, resolveCurrentRow, listSkAccounts } from '../model/mys/accountView.js'
+import { buildAccountView, resolveRow, resolveCurrentRow, listSkAccounts, toUidListView } from '../model/mys/accountView.js'
 import { deleteUid, deleteCk, deleteSk } from '../model/mys/accountOps.js'
 import { checkCkStatus } from '../model/mys/checkCkStatus.js'
 import { render } from '../components/render.js'
@@ -15,7 +14,6 @@ import { LOG_PREFIX } from '../components/constants.js'
 const QR_TIP = '请「#扫码登录」'
 const WARN = '⚠️ 以下内容包含账号凭据，请勿截图或转发；泄漏可能导致账号被盗。'
 const GAME_NAME = { gs: '原神', sr: '星穹铁道', zzz: '绝区零' }
-const MIAO_RESOURCE = path.resolve('plugins/miao-plugin/resources').replace(/\\/g, '/') + '/'
 
 export class accountManager extends plugin {
   constructor () {
@@ -111,7 +109,7 @@ export class accountManager extends plugin {
   /** 渲染并回复账号图 */
   async replyView (e, view) {
     await fillProfiles(view)
-    const img = await render('uid', 'uid-list', { games: view.games, rows: view.rows, _miao_path: MIAO_RESOURCE, element: 'hydro' })
+    const img = await render('html/user', 'uid-list', { ...toUidListView(view), element: 'hydro' })
     if (!img) {
       await e.reply('账号图渲染失败，请稍后再试')
       return false

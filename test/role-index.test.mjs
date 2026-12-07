@@ -7,7 +7,7 @@ import { importMod, installFrameworkStubs, checker } from './_helper.mjs'
 
 installFrameworkStubs()
 const { check, finish } = checker()
-const { shapeExplore, limitDisplay, loadLimits } = await importMod('model/mys/roleIndex.js')
+const { shapeExplore, exploreView, limitDisplay, loadLimits } = await importMod('model/mys/roleIndex.js')
 
 console.log('=== 上限防呆 ===')
 {
@@ -21,6 +21,9 @@ console.log('=== 上限防呆 ===')
   check('上限缺失只显示已获得', empty.text === '5' && empty.percent === null, JSON.stringify(empty))
 
   check('上限表可读且含成就', loadLimits().achievement > 0, JSON.stringify(loadLimits()).slice(0, 60))
+
+  check('正常区间把当前值与上限拆开（模板分字重渲染）', ok.num === '79' && ok.extra === '121', JSON.stringify(ok))
+  check('超上限不给出上限（避免 1850/1844 误导）', stale.extra === '', JSON.stringify(stale))
 }
 
 const limits = {
@@ -114,6 +117,21 @@ console.log('=== 宝箱超上限 ===')
   }, null, limits)
   check('宝箱超上限时百分比不再出现', out.lines[2][1].text.includes('上限待更新'), out.lines[2][1].text)
   check('七圣缺失时不渲染卡片', out.cards === false)
+}
+
+console.log('=== 模板视图（genshin 原版 role-explore 字段）===')
+{
+  const basic = { level: 10, avatar_card_num_gained: 26, avatar_card_num_total: 148, action_card_num_gained: 207, action_card_num_total: 953 }
+  const view = exploreView('100000001', indexData, basic, limits)
+  check('头部字段对齐模板', view.gamename === '阿修' && view.gamelevel === 60 && view.gamefwq === '天空岛' && view.avatar === 'https://x/head.png', JSON.stringify([view.gamename, view.gamelevel, view.gamefwq]))
+  check('行数据用 lable/num/extra/color', view.line[0][1].lable === '深境螺旋' && view.line[0][1].num === '12-3', JSON.stringify(view.line[0][1]))
+  check('上限拆成 num/extra', view.line[1][0].num === '79' && view.line[1][0].extra === '121', JSON.stringify(view.line[1][0]))
+  check('超上限整段落在 num 里', view.line[1][4].num === '1850（上限待更新）' && view.line[1][4].extra === '', JSON.stringify(view.line[1][4]))
+  check('宝箱获取率带颜色', /^#[0-9a-f]{6}$/i.test(view.line[2][1].color), view.line[2][1].color)
+  check('地图区块用 line 字段', Array.isArray(view.explor) && view.explor[0].line.length > 0 && view.explor[0].name === '纳塔', JSON.stringify(view.explor.map(e => e.name)))
+  check('七圣召唤原样透传', view.basicInfo === basic)
+  check('页头底图序号在 1~8', Number.isInteger(view.namecard) && view.namecard >= 1 && view.namecard <= 8, String(view.namecard))
+  check('saveId 用 uid', view.saveId === '100000001')
 }
 
 finish()

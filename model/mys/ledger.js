@@ -1,11 +1,17 @@
 /**
- * 札记（原石 / 星琼）—— 月度记录
+ * 札记（原石 / 星琼）—— 月度记录与统计
  *
- * 数据来自 `ys_ledger`（原神）与 `srledger`（星铁）；只做整形与月份解析。
+ * 数据来自 `ys_ledger`（原神）与 `srledger`（星铁）。整形沿用 genshin 原版
+ * （`model/ledger.js` 的 `dealData` / `ledgerCountData`），字段名与 `html/ledger/*` 原版模板一一对应：
+ * - 月度页：`month_data` 里的数值会被就地换成展示串（超万按 `w` 缩写），`group_by` / `color` 以 JSON 串传进图表脚本
+ * - 统计页：把各月快照汇总成柱状图（`primogemsMonth`）与饼图（`pieData`）两份 JSON
+ *
+ * **快照只存接口原文**：展示串只出现在视图对象里，落盘数据保持数字，统计时才不会把 "1.23 w" 当数值相加。
  */
 import MysApi from './mysApi.js'
-import { readAll, saveMonth, getMonth } from './ledgerStore.js'
-import { cstDateTime } from '../../components/cst.js'
+import { saveMonth, getMonth } from './ledgerStore.js'
+import { cstParts } from '../../components/cst.js'
+import { randomSrFace } from '../../components/miaoAssets.js'
 
 const GAME_NAME = { gs: '原神', sr: '星穹铁道' }
 const CN_NUM = {
@@ -13,16 +19,33 @@ const CN_NUM = {
   七: 7, 八: 8, 九: 9, 十: 10, 十一: 11, 十二: 12,
   两: 2
 }
-/** 来源配色（按顺序分配，不做语义映射） */
-export const SOURCE_COLORS = ['#6f9bff', '#ffb84d', '#7fd1a0', '#c28bff', '#ff8f8f', '#59c8d8', '#e0c060', '#9aa0b2']
+
+/** 来源配色（genshin 原版顺序，按 action_id 索引） */
+const COLORS = ['#73a9c6', '#d56565', '#70b2b4', '#bd9a5a', '#739970', '#7a6da7', '#597ea0', '#ffb6c1']
+/** 星铁 group_by 的 action 字符串 → 配色下标（genshin 原版映射） */
+const SR_ACTION = {
+  other: 0,
+  adventure_reward: 1,
+  space_reward: 2,
+  daily_reward: 3,
+  abyss_reward: 4,
+  mail_reward: 5,
+  event_reward: 6,
+  combat_reward: 7
+}
+const WEEK = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
 
 const pad2 = n => String(n).padStart(2, '0')
+/** 取来源配色；下标越界（接口给了未知 action）时退回第一档，避免模板里出现 background: undefined */
+const colorOf = (game, item) => {
+  const index = game === 'sr' ? SR_ACTION[item.action] : item.action_id
+  return COLORS[index] || COLORS[0]
+}
 
-/** 金额缩写：>1 万按 w 显示 */
-export function formatAmount (value, digits = 2) {
+/** 超过一万按 w 缩写（原版口径：原石两位小数、摩拉一位小数，数字与 w 之间留空格） */
+const wan = (value, digits) => {
   const num = Number(value) || 0
-  if (Math.abs(num) >= 10000) return `${(num / 10000).toFixed(digits)}w`
-  return String(num)
+  return num > 10000 ? `${(num / 10000).toFixed(digits)} w` : num
 }
 
 /**
@@ -60,59 +83,59 @@ export function parseMonth (msg, game = 'gs', now = new Date()) {
 }
 
 /**
- * 月度札记整形
+ * 月度札记视图（genshin 原版模板数据）
  * @param {'gs'|'sr'} game 游戏
- * @param {string} uid UID
- * @param {object} data 接口返回的 data
- * @param {string} monthLabel 月份文案
+ * @param {string} uid 游戏 UID
+ * @param {object} raw 接口返回的 data
+ * @param {{month: number, year: number, now?: Date}} opts 查询月份
  * @returns {object}
  */
-export function shapeLedger (game, uid, data = {}, monthLabel = '') {
-  const month = data.month_data || {}
-  const day = data.day_data || {}
+export function ledgerView (game, uid, raw = {}, { month, year, now = new Date() } = {}) {
   const isSr = game === 'sr'
-
   const keyPrimogem = isSr ? 'current_hcoin' : 'current_primogems'
   const keyLastPrimogem = isSr ? 'last_hcoin' : 'last_primogems'
   const keyMora = isSr ? 'current_rails_pass' : 'current_mora'
+  const keyLastMora = isSr ? 'last_rails_pass' : 'last_mora'
 
-  const draws = value => Math.round((Number(value) || 0) / 160)
-  const sources = (month.group_by || []).map((item, index) => ({
-    name: item.action_name || '其他',
-    num: Number(item.num) || 0,
-    percent: Number(item.percent) || 0,
-    color: SOURCE_COLORS[index % SOURCE_COLORS.length]
+  const monthData = { ...(raw.month_data || {}) }
+  const dayData = { ...(raw.day_data || {}) }
+  const today = cstParts(now)
+  const monthNum = Number(month) || Number(raw.data_month) || today.m
+  const isCurrentMonth = Number(year) === today.y && monthNum === today.m
+
+  // 抽数按 160 一抽换算，保留原版「本月/上月」两个口径
+  monthData.gacha = String(Math.round((Number(monthData[keyPrimogem]) || 0) / 160))
+  monthData.last_gacha = String(Math.round((Number(monthData[keyLastPrimogem]) || 0) / 160))
+  monthData[keyPrimogem] = wan(monthData[keyPrimogem], 2)
+  monthData[keyLastPrimogem] = wan(monthData[keyLastPrimogem], 2)
+  monthData[keyMora] = wan(monthData[keyMora], 1)
+  monthData[keyLastMora] = wan(monthData[keyLastMora], 1)
+  dayData[keyPrimogem] = wan(dayData[keyPrimogem], 1)
+  dayData[keyMora] = wan(dayData[keyMora], 1)
+
+  const groupBy = (monthData.group_by || []).map(item => ({
+    ...item,
+    color: colorOf(game, item),
+    // 星铁来源名过长会撑破图例，原版截到 4 个字
+    ...(isSr ? { action_name: String(item.action_name || '').slice(0, 4) } : {})
   }))
+  monthData.group_by = groupBy
 
   return {
     game,
     gameName: GAME_NAME[game],
+    saveId: String(uid),
     uid: String(uid),
-    monthLabel,
-    nowText: cstDateTime(),
-    summary: [
-      {
-        label: isSr ? '本月星琼' : '本月原石',
-        value: formatAmount(month[keyPrimogem]),
-        note: `约 ${draws(month[keyPrimogem])} 抽`
-      },
-      {
-        label: '上月同期',
-        value: formatAmount(month[keyLastPrimogem]),
-        note: `约 ${draws(month[keyLastPrimogem])} 抽`
-      },
-      {
-        label: isSr ? '本月星轨通票' : '本月摩拉',
-        value: formatAmount(month[keyMora]),
-        note: ''
-      },
-      {
-        label: '今日所得',
-        value: formatAmount(day[keyPrimogem]),
-        note: ''
-      }
-    ],
-    sources
+    // 当月显示到号，历史月份只显示月份（原版口径）
+    day: isCurrentMonth ? `${monthNum}月${today.d}号` : `${monthNum}月`,
+    month_data: monthData,
+    day_data: dayData,
+    group_by: JSON.stringify(groupBy),
+    color: JSON.stringify(groupBy.map(item => item.color)),
+    // 星铁页头：随机角色头像 + 星期 + 日期；原神页不用这几个字段
+    icon: isSr ? randomSrFace() : '',
+    srday: WEEK[new Date(now.getTime() + 8 * 3600 * 1000).getUTCDay()],
+    nowDay: `${today.y}年${pad2(today.m)}月${pad2(today.d)}日`
   }
 }
 
@@ -129,21 +152,6 @@ export async function fetchLedgerRaw (uid, ck, game, apiMonth) {
   const res = await api.getData('ys_ledger', { month: apiMonth })
   if (res?.retcode !== 0 || !res?.data) return false
   return res.data
-}
-
-/**
- * 取并整形月度札记
- * @param {string} uid 游戏 UID
- * @param {string} ck 对应 cookie
- * @param {'gs'|'sr'} game 游戏
- * @param {string|number} apiMonth 接口月份参数
- * @param {string} monthLabel 月份文案
- * @returns {Promise<object|false>}
- */
-export async function fetchLedger (uid, ck, game, apiMonth, monthLabel) {
-  const raw = await fetchLedgerRaw(uid, ck, game, apiMonth)
-  if (!raw) return false
-  return shapeLedger(game, uid, raw, monthLabel)
 }
 
 /**
@@ -181,105 +189,119 @@ export async function backfillRecent ({ game, uid, ck, now = new Date() }) {
 }
 
 /**
- * 聚合快照
+ * 统计页视图（genshin 原版 `ledgerCountData` 的字段口径）
+ *
  * @param {'gs'|'sr'} game 游戏
- * @param {string} uid UID
- * @param {{year?: number, now?: Date}} [opts] year 为空时取最近 12 个月
- * @returns {{months: object[], totals: object, sources: object[]}}
+ * @param {string} uid 游戏 UID
+ * @param {object} snapshot `ledgerStore.readAll()` 的返回值（`{ year: { month: 接口 data } }`）
+ * @param {{year?: number, now?: Date}} [opts] 指定年份取该年全部月份，否则取最近 12 个月
+ * @returns {object|false} 无数据时返回 false
  */
-export function collectStats (game, uid, { year = null, now = new Date() } = {}) {
-  const all = readAll(game, uid)
+export function ledgerCountView (game, uid, snapshot = {}, { year = null, now = new Date() } = {}) {
   const isSr = game === 'sr'
   const keyPrimogem = isSr ? 'current_hcoin' : 'current_primogems'
   const keyMora = isSr ? 'current_rails_pass' : 'current_mora'
 
-  const picked = []
+  /** 该月在图上的月份数字：优先取接口的 data_month（星铁是 YYYYMM，只取月份两位） */
+  const monthOf = item => {
+    const rawMonth = item.raw?.data_month
+    if (rawMonth == null) return String(item.month)
+    const text = String(rawMonth)
+    if (!isSr) return text
+    return text.slice(-2, -1) === '0' ? text.slice(-1) : text.slice(-2)
+  }
+
+  let hasMore = false
+  let yearText = ''
+  const months = []
   if (year) {
-    const months = Object.keys(all[year] || {}).map(Number).sort((a, b) => a - b)
-    for (const month of months) picked.push({ year: Number(year), month, raw: all[year][month] })
+    for (const month of Object.keys(snapshot[year] || {}).map(Number).sort((a, b) => a - b)) {
+      months.push({ year: Number(year), month, raw: snapshot[year][month] })
+    }
+    yearText = `${year}年-`
   } else {
+    let total = 0
+    for (const y of Object.keys(snapshot)) total += Object.keys(snapshot[y] || {}).length
+    hasMore = total >= 12
     for (let offset = 0; offset < 12; offset++) {
       const date = new Date(now.getFullYear(), now.getMonth() - offset, 1)
       const y = date.getFullYear()
       const m = date.getMonth() + 1
-      if (all[y]?.[m]) picked.push({ year: y, month: m, raw: all[y][m] })
+      if (snapshot[y]?.[m]) months.push({ year: y, month: m, raw: snapshot[y][m] })
     }
-    picked.reverse()
   }
+  if (!months.length) return false
 
-  const totals = { primogem: 0, mora: 0 }
-  const sourceMap = new Map()
-  for (const item of picked) {
+  let allPrimogems = 0
+  let allMora = 0
+  const primogemsMonth = []
+  const moraMonth = []
+  for (const item of months) {
     const monthData = item.raw?.month_data || {}
-    totals.primogem += Number(monthData[keyPrimogem]) || 0
-    totals.mora += Number(monthData[keyMora]) || 0
-    for (const source of monthData.group_by || []) {
-      const name = source.action_name || '其他'
-      sourceMap.set(name, (sourceMap.get(name) || 0) + (Number(source.num) || 0))
-    }
+    const primogem = Number(monthData[keyPrimogem]) || 0
+    const mora = Number(monthData[keyMora]) || 0
+    allPrimogems += primogem
+    allMora += mora
+    const monthText = monthOf(item)
+    primogemsMonth.push({
+      value: primogem,
+      month: monthText,
+      year: String(item.year),
+      name: isSr ? '星琼' : '原石'
+    })
+    moraMonth.push({
+      value: Math.round(mora / 1000),
+      month: monthText,
+      year: String(item.year),
+      name: isSr ? '专&通票' : '摩拉'
+    })
   }
 
-  const sources = [...sourceMap.entries()]
-    .map(([name, num]) => ({ name, num }))
-    .sort((a, b) => b.num - a.num)
+  const allPrimogemsShow = `${(allPrimogems / 10000).toFixed(2)}w`
+  let allGacha = String(Math.round(allPrimogems / 160))
+  let allMoraShow = `${Math.round(allMora / 10000)}w`
+  if (isSr) {
+    // 星铁「总抽数」把专票也计入，通票本身单独显示张数
+    allGacha = String(Math.round(allPrimogems / 160 + allMora))
+    allMoraShow = `${Math.round(allMora)}张`
+  }
 
-  return { months: picked, totals, sources }
-}
+  const maxPrimogems = primogemsMonth.reduce((best, cur) => (cur.value > best.value ? cur : best), primogemsMonth[0])
+  const maxMora = moraMonth.reduce((best, cur) => (cur.value > best.value ? cur : best), moraMonth[0])
+  primogemsMonth.sort((a, b) => Number(a.year) * 100 + Number(a.month) - (Number(b.year) * 100 + Number(b.month)))
 
-/**
- * 统计页整形
- * @param {'gs'|'sr'} game 游戏
- * @param {string} uid UID
- * @param {object} agg collectStats 的返回值
- * @param {{year?: number}} [opts]
- * @returns {object|false}
- */
-export function shapeStats (game, uid, agg, { year = null } = {}) {
-  if (!agg?.months?.length) return false
-  const isSr = game === 'sr'
-  const keyPrimogem = isSr ? 'current_hcoin' : 'current_primogems'
+  const groupBy = months
+    .flatMap(item => item.raw?.month_data?.group_by || [])
+    .map(item => (isSr
+      ? { ...item, action_id: SR_ACTION[item.action], action: String(item.action_name || '').slice(0, 4) }
+      : { ...item }))
 
-  const values = agg.months.map(item => ({
-    year: item.year,
-    month: item.month,
-    value: Number(item.raw?.month_data?.[keyPrimogem]) || 0
-  }))
-  const maxValue = values.reduce((max, item) => Math.max(max, item.value), 0)
-  const maxItem = values.reduce((best, item) => (item.value > best.value ? item : best), values[0])
-
-  const months = values.map(item => ({
-    label: `${item.month}月`,
-    display: formatAmount(item.value, 1),
-    percent: maxValue ? Math.max(2, Math.round((item.value / maxValue) * 100)) : 0
-  }))
-
-  const sourceTotal = agg.sources.reduce((sum, item) => sum + item.num, 0)
-  const sources = agg.sources.map((item, index) => ({
-    name: item.name,
-    num: item.num,
-    percent: sourceTotal ? Math.round((item.num / sourceTotal) * 1000) / 10 : 0,
-    color: SOURCE_COLORS[index % SOURCE_COLORS.length]
-  }))
-
-  const drawCount = isSr
-    ? Math.round(agg.totals.primogem / 160 + agg.totals.mora)
-    : Math.round(agg.totals.primogem / 160)
+  const pieMap = new Map()
+  for (const item of groupBy) {
+    const key = item.action
+    const num = Number(item.num) || 0
+    const hit = pieMap.get(key)
+    if (hit) hit.num += num
+    else pieMap.set(key, { num, action: item.action, action_id: item.action_id })
+  }
+  const pieData = [...pieMap.values()].sort((a, b) => b.num - a.num)
 
   return {
     game,
     gameName: GAME_NAME[game],
+    saveId: String(uid),
     uid: String(uid),
-    yearText: year ? `${year}年` : '最近12个月',
-    nowText: cstDateTime(),
-    totals: [
-      { label: isSr ? '总星琼' : '总原石', value: formatAmount(agg.totals.primogem) },
-      { label: '总抽数', value: `${drawCount}抽` },
-      { label: '最多月份', value: `${maxItem.month}月` },
-      { label: isSr ? '该月星琼' : '该月原石', value: formatAmount(maxItem.value, 1) },
-      { label: isSr ? '总通票' : '总摩拉', value: isSr ? `${agg.totals.mora}张` : formatAmount(agg.totals.mora, 0) }
-    ],
-    months,
-    sources,
-    monthCount: agg.months.length
+    yearText,
+    allPrimogemsShow,
+    allGacha,
+    allMora: allMoraShow,
+    maxPrimogems,
+    maxMora,
+    hasMore,
+    group_by: pieData,
+    pieData: JSON.stringify(pieData),
+    primogemsMonth: JSON.stringify(primogemsMonth),
+    color: JSON.stringify(pieData.map(item => COLORS[item.action_id] || COLORS[0]))
   }
 }
+

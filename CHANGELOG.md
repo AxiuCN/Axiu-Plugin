@@ -13,7 +13,13 @@
 - **修 `#体力` / `#探索` 遇验证码直接失败**：这两条命令直连 `MysApi.getData`，绕开了 genshin `MysInfo.get` 里的 `checkCode`，于是 `1034`（Geetest 验证码）被当成普通失败。新增 `model/mys/captcha.js`（`queryWithCaptcha` / `isCaptchaRetcode`）：命中 1034/10035 交给 `mys.req.err` 过码并采用重放结果，过码不可用则回退原响应；回执把验证码单列一类（不再显示「接口无响应」）。同时 `MysApi` 不再向米游社发 `x-rpc-device_fp: undefined`（取不到指纹就不带该头）。新增 `test/captcha-query.test.mjs` 15 条，`note.test` 30 → 32 条。
 - **修手动打码页打不开验证码（issue #3）**：页面原先所有 css/js 都指向第三方 `https://img-hut.top/gt/`，该站点已整体 404，于是页面空白、验证码不加载。现在 `style.css` / `script.js` 由本插件自托管（`model/GT-Manual/assets/`，经 `GET /GTest/assets/:file` 白名单下发），页面改为原生 DOM（去掉 jQuery），极验 `gt.js` 取官方 CDN。`gt-manual-guard` 30 → 42 条（资源白名单、目录穿越、页面不再引用 img-hut、不再引 jQuery）。
 - **修接口 uid 变空导致页面/签到丢账号**：米游社角色列表开始返回 `uid` 字段，而 `game_uid` 可能是空串；直接读 `game_uid` 的四处（`MysUser.reqMysUid`、`checkCkStatus`、`qrUser.seachUid`、`noteView`）会把 uid 丢成空，签到与 `#uid` 跟着空。新增 `components/mysFields.js`（`pickUid` / `pickNickname`，多字段名兜底 + 8~10 位形态校验）并接入上述读点；`reqMysUid` 取不到 uid 时改为**告警跳过**而不是静默丢弃。视图合并顺序统一为「接口数据在前、显式 `uid` 在后」。新增 `test/mys-uid-fallback.test.mjs` 17 条。
-- 验证：`pnpm test` 43 套全绿（含依赖 genshin 的 `sr-device-timeout`）；9 个转发桩逐个 import 冒烟通过。**未验证**：真实 bot 启动与命令回归（开发机无 Redis）。
+- **四个页面改用 genshin 原版模板**：体力（`daily-note-gs/sr`）、数据总览（`role-explore`）、账号列表（`uid-list`）、札记（`ledger-gs/sr` + `ledger-count-gs/sr`）的 HTML/CSS 原样搬入 `resources/html/`，数据层按原版 `noteData` / `noteSr` / `dealData` / `ledgerCountData` 移植整形，字段名与模板逐一对齐；自研的 `resources/{note,uid,ledger,role-index/explore,role-index/areas}` 删除。之前这些页面按自设计数据结构渲染，模板名对不上原版页面，出图是空白或不完整。
+- **札记图表与素材本地化**：`script/g2plot.min.js`（G2Plot 2.x UMD，约 1.0 MB）随模板搬入，饼图/柱状图不依赖网络；星铁页的星琼图标原指向 `webstatic.mihoyo.com` 的远程地址（该 URL 一旦失效页面就白一块），换成本地 `StarRail/img/other/hcoin.png`；页头底图用 `img/roleIndex/namecard/*`，地区图沿用 `img/other/`。
+- **`#uid` 行号改全局序号**：原版模板按分区序号（每个游戏从 1 开始）编号，而删除命令用的是全图序号，移植后模板改读 `uid.no`，图上第 N 行与 `#删除uidN` 始终对齐。
+- **渲染默认值收口**：`components/render.js` 统一注入 `_miao_path` / `headImg` / 两套 layout（`html/layout/{default,genshin}.html`），页脚统一 `{{@sys.copyright}}`（原版 layout 只印框架名，与插件其它页面口径不一致）；新增 `components/miaoAssets.js`，按 miao 的目录约定探测角色头像与页头立绘，缺 miao 时返回空串、不阻断出图。
+- **星铁体力页派遣头像不再破图**：接口给的是角色 id（`1001` 之类），原版直接塞进 `src` 会出破图；现在按 id 查 miao 的角色头像，查不到落回占位图（`StarRail/img/role/派遣头像.png`）。
+- 测试：`ledger` / `ledger-stats` 重写为新视图契约（25 / 28 条），`role-index` 21 → 32、`note` 38 → 40、`account-model` 27 → 37；全量 **45 套全绿**。
+- 验证：`pnpm test` 45 套全绿（含依赖 genshin 的 `sr-device-timeout`）；9 个转发桩逐个 import 冒烟通过；四个新页面用离线渲染探针实际出图核对（原神/星铁各一张）。**未验证**：真实 bot 启动与命令回归（开发机无 Redis）。
 - **版本停在 2.11.0，不进 3.0.0**：B 层是结构变更（minor），但产品侧还有一批待修 bug（含 CI 当前两个已知失败：私聊消息不进分发、导出时间按宿主时区），未到能用的程度；3.0.0 等这批修完再评估。
 
 ## 2.10.4
@@ -234,38 +240,3 @@
 
 - 新增原神终局挑战排行，覆盖深境螺旋、幻想真境剧诗及幽境危战等挑战内容。
 - 重构终局挑战架构，拆分查询、数据处理与排行渲染逻辑。
-- 新增星铁终局挑战查询与排行，完善不同游戏的挑战数据处理及展示。
-- 优化挑战排行的数据存储、综合排序、赛季信息与排行模板。
-- 改进挑战查询及排行相关的并发处理、数据一致性和渲染表现。
-
-## 2.4.0
-
-- 新增米游社签到模块，支持签到管理及相关配置。
-- 增加每日定时刷新 Cookie 与群聊签到报告通知。
-- 完善扫码登录后的凭据刷新、用户提示与二维码撤回流程。
-- 持续扩展签到管理与终局挑战相关功能，为后续挑战排行重构打下基础。
-
-## 2.3.0
-
-- 新增米游社 CK 失效时通过 stoken 自动刷新凭据的能力。
-- 完善扫码登录与凭据管理流程，减少因 CK 失效导致的功能中断。
-- 调整相关接口与状态处理，提升凭据刷新流程的可用性。
-
-## 2.2.0
-
-- 移植扫码登录功能，支持通过米游社账号授权获取登录凭据。
-- 完善过码与扫码登录相关流程，提供相应的锅巴配置入口。
-- 补充相关字体资源及界面支持。
-
-## 2.1.0
-
-- 移植米游社过码功能，扩展插件对相关验证流程的支持。
-- 增加过码相关锅巴配置，完善功能的配置与使用方式。
-- 持续整理插件功能入口与运行配置，为后续账号登录、凭据刷新及签到功能扩展奠定基础。
-
-## 1.0.0
-
-- 早期以实际使用需求为导向，持续探索并积累插件功能，逐步形成涵盖账号相关操作、运行辅助及各类实用指令的功能集合。
-- 随着需求不断增加，陆续扩展代发言、更新与配置管理等功能，并开始整合不同来源的实现。
-- 早期功能迭代较快，模块划分、配置方式与功能入口尚未完全稳定，部分实现仍处于持续调整阶段。
-- 后续逐步将独立功能整合为相对完整的插件体系，并通过扫码登录、凭据刷新、签到及终局挑战等阶段性开发，持续完善整体架构。

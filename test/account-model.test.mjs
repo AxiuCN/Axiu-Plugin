@@ -206,4 +206,34 @@ console.log('=== 删除命令的接线（静态约束） ===')
   check('删 uid/ck 不放行（避免误触其它插件的同名命令）', !appSrc.includes('if (kind !== \'sk\')'))
 }
 
+console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
+{
+  const { toUidListView } = await importMod('model/mys/accountView.js')
+  const view = toUidListView({
+    games: [
+      {
+        key: 'gs',
+        name: '原神',
+        currentUid: '100000001',
+        uidList: [
+          { uid: '100000001', no: 1, source: 'ck', name: '阿修', level: 60, face: 'f.png', banner: 'b.png' },
+          { uid: '100000002', no: 2, source: 'reg' }
+        ]
+      },
+      { key: 'sr', name: '星穹铁道', currentUid: '', uidList: [] },
+      { key: 'zzz', name: '绝区零', currentUid: '', uidList: [{ uid: '200000001', no: 3, source: 'sk' }] }
+    ]
+  })
+  check('按游戏分组', view.uids.length === 3 && view.uids[0].key === 'gs', JSON.stringify(view.uids.map(g => g.key)))
+  check('当前 uid 透传给模板', view.uids[0].uid === '100000001', view.uids[0].uid)
+  check('CK 行标记 ck', view.uids[0].uidList[0].type === 'ck')
+  check('注册行标记 reg', view.uids[0].uidList[1].type === 'reg')
+  check('行号沿用全局序号（与 #删除uidN 对齐）', view.uids[0].uidList[1].no === 2 && view.uids[2].uidList[0].no === 3)
+  check('绝区零走通用图标记', view.uids[2].uidList[0].zzz_face === true && view.uids[2].uidList[0].zzz_banner === true)
+  check('面板信息透传', view.uids[0].uidList[0].name === '阿修' && view.uids[0].uidList[0].level === 60 && view.uids[0].uidList[0].face === 'f.png')
+  check('无面板信息时给空串', view.uids[0].uidList[1].name === '' && view.uids[0].uidList[1].level === '')
+  check('非绝区零不带通用图标记', !view.uids[0].uidList[0].zzz_face)
+  check('命令层改用原版模板', fs.readFileSync(path.join(pluginRoot, 'apps/account.js'), 'utf8').includes("render('html/user', 'uid-list'"))
+}
+
 finish()

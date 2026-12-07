@@ -7,8 +7,12 @@ import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import puppeteer from '../../../lib/puppeteer/puppeteer.js'
 import { buildCopyright } from './pluginVersion.js'
+import { layoutHeadImg } from './miaoAssets.js'
 
 const pluginRoot = path.join(process.cwd(), 'plugins/Axiu-Plugin')
+
+/** miao 资源根（绝对路径 + 结尾斜杠；模板按 `{{_miao_path}}{{icon}}` 拼接） */
+const miaoResRoot = path.resolve('plugins/miao-plugin/resources').replace(/\\/g, '/') + '/'
 
 /** 渲染名（宿主按此名建立子目录存放生成的 HTML） */
 const nameOf = (app, tpl) => `Axiu-Plugin/${app}/${tpl}`
@@ -43,12 +47,18 @@ export async function render (app, tpl, data = {}, imgType = 'jpeg') {
   data.pluResPath = data._res_path
   data.pageGotoParams = { waitUntil: 'networkidle0' }
 
+  // miao 资源前缀：搬迁页的装饰立绘、角色头像都从这里取（缺 miao 时为空目录，图不显示但页面照常出）
+  data._miao_path = data._miao_path || miaoResRoot
+
   // 注入布局文件路径
   data.elemLayout = path.join(pluginRoot, 'resources', 'common', 'layout', 'elem.html')
   data.defaultLayout = path.join(pluginRoot, 'resources', 'common', 'layout', 'default.html')
   // genshin 原版 layout：搬迁过来的页面（体力/探索/札记）用它，版式与原生 genshin 一致
   data.layoutDefaultGenshin = path.join(pluginRoot, 'resources', 'html', 'layout', 'default.html')
   data.layoutGenshin = path.join(pluginRoot, 'resources', 'html', 'layout', 'genshin.html')
+
+  // genshin 原版 layout 的页头立绘（模板里写死 headImg，不传就是空背景）
+  data.headImg = data.headImg ?? layoutHeadImg(data.game === 'sr' ? 'sr' : 'gs')
 
   // include 模板搜索路径（avatar-card 等），必须用绝对路径
   data._tpl_path = path.join(pluginRoot, 'resources', 'challenge', 'GS').replace(/\\/g, '/')

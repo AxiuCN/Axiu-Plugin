@@ -116,6 +116,37 @@ export async function buildAccountView (user) {
 }
 
 /**
+ * 视图映射 — 转成 genshin 原版 `html/user/uid-list` 的模板数据
+ *
+ * 该模板按游戏分组（`uids[].uidList`）渲染头像条，行号与本视图的全局序号一致；
+ * `type` 对应模板的 CSS class（`ck` / `reg`），`zzz_*` 标记绝区零没有面板数据、
+ * 头像与背景改用插件自带的通用图。
+ *
+ * @param {{games: object[]}} view buildAccountView 的返回值
+ * @returns {{uids: object[]}}
+ */
+export function toUidListView (view) {
+  const uids = (view?.games || []).map(game => ({
+    key: game.key,
+    name: game.name,
+    uid: game.currentUid,
+    uidList: (game.uidList || []).map(row => ({
+      uid: row.uid,
+      // 行号沿用全局序号：图上第 N 行就是 #删除uidN 的第 N 行
+      no: row.no,
+      type: row.source === 'ck' ? 'ck' : 'reg',
+      name: row.name || '',
+      level: row.level || '',
+      face: row.face || '',
+      banner: row.banner || '',
+      zzz_face: game.key === 'zzz',
+      zzz_banner: game.key === 'zzz'
+    }))
+  }))
+  return { uids }
+}
+
+/**
  * 按视图序号取行
  * @param {object} user NoteUser 实例
  * @param {number|string} index 序号（1 起）
