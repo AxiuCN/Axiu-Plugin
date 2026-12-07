@@ -10,7 +10,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 
 > **鸣谢**：感谢 [FurinaWai77](https://github.com/FurinaWai77) 为本项目提供代码审查与修复建议（审查基准 e9c4dae + 7fa4b3d - 88affaf），详见 `.dsh/已归档外部审核/Axiu-Plugin-code-review-handled.md` 处理归档；签到架构、过码桥接、计划式调度思路借鉴 [Lotus-Plugin](https://github.com/MOPELotus/Lotus-Plugin)，星铁抽卡记录同步思路参考其重制版 Lotus-ReFactor（本地副本位置见 `docs/private/本机工作区.md`，**该目录不入库**）。
 
-当前提供自动入群审核、代发言、米游社过码、扫码登录、扫码互通、账号管理、体力查询、数据总览、札记查询、抽卡记录管理（含 UIGF 导入导出）、星铁终局挑战、原神终局挑战、米游社签到（JS 自实现，含社区与云原神）、圣遗物/遗器总榜、排行榜定时刷新十五个功能，另有 `#Axiu帮助` 帮助图。
+当前提供自动入群审核、代发言、米游社过码、扫码登录、扫码互通、账号管理、体力查询、数据总览、札记查询、抽卡记录管理（含 UIGF 导入导出）、星铁终局挑战、原神终局挑战、米游社签到（JS 自实现，含社区与云游戏：云原神 / 云绝区零）、圣遗物/遗器总榜、排行榜定时刷新十五个功能，另有 `#Axiu帮助` 帮助图。
 
 **新增功能**：在 `apps/` 下新建一个 `.js` 文件（export 一个继承 `plugin` 的 class），`index.js` 自动发现并加载，无需修改入口文件。
 
@@ -25,8 +25,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 米游社过码 | `apps/captchaHandler.js` | `mys.req.err` | `handler[]` | — |
 | 扫码登录 | `apps/qrLogin.js` | `message` | `rule[]`（`#扫码` / `#刷新ck`），priority **-10000**（stoken 体系最前） | all |
 | 扫码互通 | `apps/bindInterop.js` | `message` | `rule[]`（`stoken=…` 串 / cookie 串，静默绑定、仅私聊，priority 400） | all |
-| 云原神授权 | `apps/cloudQr.js` | `message` | `rule[]`（`#云原神扫码(登录\|登陆)`），priority **-10000** | all |
-| 云绝区零凭据 | `apps/cloudZzz.js` | `message` | `rule[]`（`#云绝区零(令牌\|token) <token>`），priority **-10000** | all |
+| 云游戏授权 | `apps/cloudQr.js` | `message` | `rule[]`（`#云游戏扫码(登录\|登陆)` 及云原神/星铁/绝区零写法），priority **-10000** | all |
 | 账号管理 | `apps/account.js` | `message` | `rule[]`（`#我的ck` / `#我的sk` / `#uid` / `#删除uidN` / `#删除ck\|sk [N]`（不带序号删当前生效账号） / `#检查ck状态`），priority **-10000** | all |
 | 体力查询 | `apps/dailyNote.js` | `message` | `rule[]`（`#体力` / `#树脂` / `#星铁体力`） | all |
 | 数据总览 | `apps/roleIndex.js` | `message` | `rule[]`（`#探索` / `#宝箱` / `#成就` / `#尘歌壶` / `#家园` / `#声望`，6 条 rule 共用 1 个 fnc） | all |

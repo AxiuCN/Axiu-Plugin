@@ -137,7 +137,7 @@ export function buildReport ({ results = [], date = '', withSuccess = false }) {
  * @param {{user: object, config: object, cloudAuthorized?: boolean}} p
  * @returns {string}
  */
-export function buildStatus ({ user, config = {}, cloudAuthorized = false, cloudZzzReady = false }) {
+export function buildStatus ({ user, config = {}, cloudAuthorized = false }) {
   const lines = ['[签到状态]']
   for (const game of GAMES) {
     const mys = user.getMysUser(game)
@@ -154,11 +154,10 @@ export function buildStatus ({ user, config = {}, cloudAuthorized = false, cloud
   lines.push(`社区签到：${bbs.enable === false ? '关闭' : `开启（${tasks.length ? tasks.join('/') : '仅版块签到'}）`}`)
   const cloudOn = config.cloud?.genshin === true
   lines.push(cloudOn
-    ? `云游戏：云原神 开启（${cloudAuthorized ? '已授权' : '未授权，发 #云原神扫码登陆'}）`
+    ? `云游戏：云原神 开启（${cloudAuthorized ? '已授权' : '未授权，发 #云游戏扫码登陆'}）`
     : '云游戏：关闭')
-  const zzzOn = config.cloud?.zzz === true
-  lines.push(zzzOn
-    ? `云绝区零：开启（${cloudZzzReady ? '已配置 token' : '未配置，发 #云绝区零token <token>'}）`
+  lines.push(config.cloud?.zzz === true
+    ? `云绝区零：开启（与云原神共用 #云游戏扫码登陆 的授权${cloudAuthorized ? '' : '，尚未授权'}）`
     : '云绝区零：关闭')
   lines.push(`定时：${config.schedule || '0 0 5 * * ?'}`)
   return lines.join('\n')

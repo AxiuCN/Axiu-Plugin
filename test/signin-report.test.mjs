@@ -68,7 +68,7 @@ console.log('=== 状态文本 ===')
   check('星铁显示未绑定', text.includes('星铁：未绑定 CK'), text)
   check('社区列出已开任务', text.includes('社区签到：开启（看帖）'), text)
   check('云游戏开关', text.includes('云游戏：云原神 开启'), text)
-  check('未授权时给出授权指令', text.includes('#云原神扫码登陆'), text)
+  check('未授权时给出授权指令', text.includes('#云游戏扫码登陆'), text)
   const authorized = buildStatus({ user, config: { bbs: { enable: true }, cloud: { genshin: true } }, cloudAuthorized: true })
   check('已授权时标已授权', authorized.includes('已授权'), authorized)
 

@@ -12,11 +12,10 @@ import { getServer, getSrServer } from '../../model/mys/passportUtils.js'
 import { GAME_INFO } from '../../model/signin/client.js'
 import { signOne } from '../../model/signin/gameSign.js'
 import { runBbs } from '../../model/signin/bbsSign.js'
-import { signCloudGenshin } from '../../model/signin/cloudGenshin.js'
 import { refreshCkByLtuid, findStokenByLtuid } from '../../model/mys/ckRefresh.js'
 import { solveGeetest } from '../../model/signin/captcha.js'
-import { getCloudCookie, getCloudCombo } from '../../model/cloudStore.js'
-import { signCloudZzz } from '../../model/signin/cloudZzz.js'
+import { getCloudCookie } from '../../model/cloudStore.js'
+import { signCloudGame } from '../../model/signin/cloudGame.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
 const GAMES = ['gs', 'sr', 'zzz']
@@ -130,33 +129,30 @@ export async function signUser ({ qq, user = null, config = {} }) {
     }
   }
 
-  // 云游戏（本次只有云原神）：用 #云原神扫码登陆 存下的会话，stoken 换不出 combo_token
-  if (config.cloud?.genshin === true) {
-    const mys = owner.getMysUser('gs')
-    if (mys?.ck) {
-      const cloudCk = getCloudCookie(result.qq, mys.ltuid)
-      if (!cloudCk) {
-        result.cloud = { status: 'failed', message: '云原神未授权，请发 #云原神扫码登陆' }
-      } else {
-        const ret = await signCloudGenshin({ ck: cloudCk, pace })
+  // 云游戏（米哈游云游戏通用）：用 #云游戏扫码登陆 存下的会话，stoken 换不出 combo_token
+  if (config.cloud?.genshin === true || config.cloud?.zzz === true) {
+    const mys = GAMES.map(game => owner.getMysUser(game)).find(item => item?.ltuid)
+    const cloudCk = mys?.ltuid ? getCloudCookie(result.qq, mys.ltuid) : ''
+    if (!mys?.ltuid || !cloudCk) {
+      if (config.cloud?.genshin === true) {
+        result.cloud = { status: 'failed', message: '云原神未授权，请发 #云游戏扫码登陆' }
+      }
+      if (config.cloud?.zzz === true) {
+        result.cloudZzz = { status: 'failed', message: '云绝区零未授权，请发 #云游戏扫码登陆' }
+      }
+    } else {
+      if (config.cloud?.genshin === true) {
+        const ret = await signCloudGame({ gameKey: 'genshin', ck: cloudCk, pace })
         result.cloud = ret.status === 'ckExpired'
-          ? { status: 'failed', message: '云原神授权已过期，请重发 #云原神扫码登陆' }
+          ? { status: 'failed', message: '云原神授权已过期，请重发 #云游戏扫码登陆' }
           : ret
       }
-    }
-  }
-
-  // 云绝区零：没有 Web 端，凭据只能是手填的 combo_token（#云绝区零token）
-  if (config.cloud?.zzz === true) {
-    const mys = GAMES.map(game => owner.getMysUser(game)).find(item => item?.ltuid)
-    const combo = mys?.ltuid ? getCloudCombo(result.qq, mys.ltuid, 'zzz') : ''
-    if (!combo) {
-      result.cloudZzz = { status: 'failed', message: '云绝区零未配置 token，请发 #云绝区零token <x-rpc-combo_token>' }
-    } else {
-      const ret = await signCloudZzz({ comboToken: combo, pace })
-      result.cloudZzz = ret.status === 'ckExpired'
-        ? { status: 'failed', message: '云绝区零 token 已失效，请重发 #云绝区零token <token>' }
-        : ret
+      if (config.cloud?.zzz === true) {
+        const ret = await signCloudGame({ gameKey: 'zzz', ck: cloudCk, pace })
+        result.cloudZzz = ret.status === 'ckExpired'
+          ? { status: 'failed', message: '云绝区零授权已过期，请重发 #云游戏扫码登陆' }
+          : ret
+      }
     }
   }
 

@@ -178,17 +178,17 @@ console.log('=== 设备号稳定 ===')
 console.log('=== 接线 ===')
 {
   const app = fs.readFileSync(mod('apps/cloudQr.js'), 'utf8')
-  check('指令正则含登录/登陆', app.includes('^#云原神扫码(登录|登陆)$'), '')
+  check('指令正则覆盖云游戏通用写法', app.includes('云(?:游戏|原神|星铁|崩铁|绝区零)') && app.includes('登(?:录|陆|入)'), '')
   check('优先级 -10000', /priority: -10000/.test(app), '')
   check('扫码后保存会话', app.includes('saveCloudCookie') && app.includes('probeCloudCandidates'), '')
   check('账号 ID 取自 user_info', app.includes('confirmed.userInfo || probed.userInfo'), '')
   check('cookie 正则可用于回退解析', app.includes('(?:account_id_v2|ltuid_v2|account_id|ltuid)'), '')
-  check('未开启云原神时给出提示', app.includes('云原神签到还没开启'), '')
+  check('未开启云游戏签到时给出提示', app.includes('云游戏签到还没开启'), '')
 
   const runner = fs.readFileSync(mod('modules/signin/runner.js'), 'utf8')
   check('签到读已授权会话', runner.includes('getCloudCookie(result.qq, mys.ltuid)'), '')
-  check('未授权给指令', runner.includes('云原神未授权，请发 #云原神扫码登陆'), '')
-  check('过期给指令', runner.includes('云原神授权已过期，请重发 #云原神扫码登陆'), '')
+  check('未授权给指令', runner.includes('云原神未授权，请发 #云游戏扫码登陆'), '')
+  check('过期给指令', runner.includes('云原神授权已过期，请重发 #云游戏扫码登陆'), '')
 }
 
 finish()

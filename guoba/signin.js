@@ -97,13 +97,13 @@ export function getSchema () {
     {
       field: 'signin.cloud.genshin',
       label: '云原神签到',
-      bottomHelpMessage: '需先发 #云原神扫码登陆 授权一次（combo_token 由网页会话现换）',
+      bottomHelpMessage: '需先发 #云游戏扫码登陆 授权一次（combo_token 由网页会话现换）',
       component: 'Switch'
     },
     {
       field: 'signin.cloud.zzz',
       label: '云绝区零签到',
-      bottomHelpMessage: '云绝区零没有网页端，需先发 #云绝区零token <x-rpc-combo_token> 填入客户端抓到的凭据',
+      bottomHelpMessage: '与云原神共用同一次 #云游戏扫码登陆 授权（会话是账号级的）',
       component: 'Switch'
     },
 

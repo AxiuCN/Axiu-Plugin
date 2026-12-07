@@ -24,7 +24,7 @@ export class QrLoginApp extends plugin {
       priority: -10000,
       rule: [
         {
-          reg: '^#扫码(登录|登陆|绑定)$',
+          reg: '^#(?:(?:米哈?游社?|扫码|米哈?游社?扫码)登(?:录|陆|入)|(?:扫码)?登(?:录|陆|入)米哈?游社?)$',
           fnc: 'qrCodeLogin',
           permission: 'all',
           log: true
