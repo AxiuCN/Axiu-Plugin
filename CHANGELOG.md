@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.10.3
+
+- **云绝区零下线，只支持云原神**：`CLOUD_GAMES` 只注册 `genshin`；`signin.cloud.zzz` 配置、锅巴项、报告与 `#签到状态` 的云绝区零行、runner 分支全部移除。云绝区零的客户端取证已完成（`app_id 12` / `channel_id 1` / `appKey 8844b676…` / si 算法），但换票要的是 mdk 账号登录 token，通行证会话换不出来（`webLogin` 12 种组合全 `-114`，`v2/login` 三种 token 全 `-114`），判定不可自动化，等未来 PR；结论与接入步骤写在 `docs/模块-签到.md` 8.4.2。
+- **修 `#扫码登录` 被云游戏授权抢走**：云游戏授权的正则此前把 `#扫码登录` / `#登录` 也算了进去，与 `apps/qrLogin.js` 同为 priority -10000 且先注册，导致普通扫码登录收不到命令；现在云游戏正则要求出现「云」，普通扫码指令归还 `qrLogin`。新增 `test/command-conflict.test.mjs`（24 条）守边界。
+- 测试：删除 `cloud-zzz` 套件，`signin-cloud` 补「只启用云原神」四条断言（`CLOUD_GAMES` / 配置 / runner / 参数表）；全量 43 套全绿。
+
 ## 2.10.2
 
 - **签到三条链路按 MihoyoBBSTools 重排**（基准：本地 .dsh/MihoyoBBSTools，对照 mihoyobbs.py / gamecheckin.py / login.py / setting.py）。此前是「拿它的常量、套我们已有的 model 层」，只抄了盐值和接口地址，没抄控制流，导致请求头分工、验证码来源、重试头、节流、设备号整片偏离。
@@ -11,8 +17,7 @@
 - **CK 刷新只换 cookie_token**：refreshCkByLtuid() 改成解析现有 cookie → 替换 cookie_token(_v2) → 旧名与 v2 同值 → 拼回（同 update_cookie_token），login_ticket / ltoken 等字段原样保留；此前的整体覆盖会丢字段，所以当时只能不落库。
 - **节流新增 signin.pace（默认开）**：每个 UID / 游戏 / 版块之间等 2–8 秒，过码重放前等 6–15 秒，帖子任务每个动作之间等 2–8 秒，对齐 wait() 与 time.sleep(random.randint(2, 8))。
 - **过码求解恢复有限重试**：同一挑战最多试 3 次（间隔 1.5 秒），通道偶发 500 / 超时返回 `false` 时不再一次打空就整条社区失败；外层 `captcha.js` 仍只调一次，总请求数 ≤3，不会重演 3×3=9 连。失败日志会写明是「请求失败」还是 retcode/message。
-- **修一个指令冲突**：云游戏授权的正则把 `#扫码登录` / `#扫码登陆` / `#登录` 也算进去了，而它与 `apps/qrLogin.js` 同为 priority -10000 且先注册，导致普通扫码登录（stoken 体系入口）被云游戏授权抢走。现在云游戏正则两个分支都要求出现「云」，普通扫码指令归还 `qrLogin`；云写法（`#云游戏扫码登陆`、`#云原神/云绝区零/云星铁…`、`#扫码登录云游戏`、`#登录云原神`）保持不变。
-- **云游戏通用化（云原神 / 云绝区零共用一条链路）**：新增 `model/signin/cloudGame.js`（`CLOUD_GAMES` 参数表 + 换票 + si 签名 + 钱包/通知 + 判定），`cloudGenshin.js` 退化为固定 `gameKey` 的薄包装。云绝区零参数来自客户端 APK 取证：`assets/server_env_config.json` 的 `nap_cn` 生产条目（`app_id=12`、`channel_id=1`、`app_key=8844b676f3268c082a56021d9f47a206`、`nap-sdk.mihoyo.com`），签名见 `classes3.dex` 的 `Lp4/i0;->J` / `Lp4/H;->b` / `Lp4/H;->a`。**`#云绝区零token` 与 `apps/cloudZzz.js`、`model/signin/cloudZzz.js` 一并下线**——一次 `#云游戏扫码登陆` 的账号级会话同时覆盖两个游戏（`webVerifyForGame` 换 `game_biz` 即可）。顺带纠正：交接文档里的 `app_id=9000357` 是错的，全包零命中，`-101` 只是「缺 SDK 头」的兜底码。
+- **云游戏链路改为通用骨架（只启用云原神）**：新增 `model/signin/cloudGame.js`（`CLOUD_GAMES` 参数表 + 换票 + si 签名 + 钱包/通知 + 判定），`cloudGenshin.js` 退化为固定 `gameKey` 的薄包装；`#云绝区零token` 与 `apps/cloudZzz.js`、`model/signin/cloudZzz.js` 手填路径下线。云绝区零参数虽已取证，但凭据无法从会话派生，未启用（见 2.10.3）。
 - **云原神弹窗文案认「每日登陆奖励」**：线上真实文案是「每日登陆」（登陆），此前只匹配「每日登录」，于是弹窗明明在（未读 1 条）却被判「未获得」。2026-12-07 用真实账号取证：`wallet` 的 `free_time` 已发到 74、`send_freetime` 为 0，正读通知已空、**已读**列表第一条就是 `{"num":15,"over_num":0,"msg":"每日登陆奖励","func_type":9}`；`gamer/api/login` 返回 0（data 只有 `new_user`）且再读钱包不变，说明发放凭据只有这条弹窗。现在 `每日登[录陆]` 都认。
 - **云原神存档 cookie 清洗**：服务端会下发同名覆盖与空值清 cookie（`ltoken=;`），且同一会话的不同响应会重复下发同名 cookie（WAF 的 `aliyungf_tc` 每次一个值）——此前存档里会出现两份同名项。现在 `cookieFromSetCookie`、候选拼接（`mergeCookies`）、校验后合并 set-cookie、存档读写全部按名去重（后者覆盖）并丢空值。
 - **云原神判定补钱包二次读**：弹窗没有、`send_freetime` 为 0、但 `free_time < 600` 时，15 分钟可能已并进 `free_time`——同 MHYY / MiyoQian 等 3–6 秒再读一次，按 `free_time` 增量报成功，两次都没涨才判「未获得」；同时每次打一条 `free_time / send_freetime / 通知条数` 的 info 日志。

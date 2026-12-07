@@ -100,12 +100,6 @@ export function getSchema () {
       bottomHelpMessage: '需先发 #云游戏扫码登陆 授权一次（combo_token 由网页会话现换）',
       component: 'Switch'
     },
-    {
-      field: 'signin.cloud.zzz',
-      label: '云绝区零签到',
-      bottomHelpMessage: '与云原神共用同一次 #云游戏扫码登陆 授权（会话是账号级的）',
-      component: 'Switch'
-    },
 
     { label: '通知', component: 'Divider' },
     {

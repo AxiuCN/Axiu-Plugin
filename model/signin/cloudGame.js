@@ -1,5 +1,5 @@
 /**
- * 米哈游云游戏通用链路（云原神 / 云绝区零）
+ * 米哈游云游戏链路（当前只启用云原神）
  *
  * 云游戏不认米游社 cookie，认的是 x-rpc-combo_token。combo_token 由通行证会话现换：
  *   webVerifyForGame（校验会话，按 game_biz）→ combo/granter/login/webLogin（拿 open_id + combo_token）
@@ -9,9 +9,8 @@
  *
  * 参数来源：
  * - 云原神：.dsh/yunyuanshen-api 取证（app_id 4 / channel 1 / key d0d3a734...）
- * - 云绝区零：客户端 APK 取证 —— assets/server_env_config.json 的 nap_cn 生产条目
- *   （app_id 12 / channel_id 1 / app_key 8844b676f3268c082a56021d9f47a206），
- *   签名算法见 classes3.dex 的 Lp4/i0;->J 与 Lp4/H;->b（key 字母序拼接、去尾 &、HmacSHA256、小写 hex）
+ * - 云绝区零：已完成客户端取证（app_id 12 / channel 1 / appKey 8844b6… / v2-login 需 mdk token），
+ *   但换票所需凭据无法从通行证会话派生，判定不可自动化，本期未启用；结论见 docs/模块-签到.md 8.4.1。
  */
 import crypto from 'node:crypto'
 import { requestJson, uuidV3, ltuidFromCookie } from './client.js'
@@ -30,8 +29,7 @@ const AUTH_RETCODES = [-100, -114, -1001]
 /**
  * 云游戏参数表
  *
- * walletHeaders 按游戏分别给：云原神用云游戏域那套头（实测可用），
- * 云绝区零用最小头（MihoyoBBSTools CloudZZZ 的做法：combo_token + 浏览器 UA 即可）。
+ * walletHeaders 每个游戏一套：云原神用云游戏域那套头（实测可用）。
  */
 export const CLOUD_GAMES = {
   genshin: {
@@ -61,33 +59,12 @@ export const CLOUD_GAMES = {
       'x-rpc-device_id': deviceId,
       'x-rpc-combo_token': comboToken
     })
-  },
-  zzz: {
-    key: 'zzz',
-    name: '云绝区零',
-    gameBiz: 'nap_cn',
-    sdkHost: 'https://nap-sdk.mihoyo.com',
-    loginPath: '/nap_cn/combo/granter/login/webLogin',
-    comboAppId: 12,
-    comboChannelId: 1,
-    comboKey: '8844b676f3268c082a56021d9f47a206',
-    origin: 'https://zzz.mihoyo.com',
-    referer: 'https://zzz.mihoyo.com/',
-    miReferrer: 'https://zzz.mihoyo.com/',
-    walletUrl: 'https://cg-nap-api.mihoyo.com/nap_cn/cg/wallet/wallet/get',
-    notifyUrl: 'https://cg-nap-api.mihoyo.com/nap_cn/cg/gamer/api/listNotifications?status=NotificationStatusUnread&type=NotificationTypePopup&is_sort=true',
-    walletHeaders: (comboToken) => ({
-      Accept: '*/*',
-      Referer: 'https://app.mihoyo.com',
-      'x-rpc-combo_token': comboToken,
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/99.0.4844.84 Safari/537.36'
-    })
   }
 }
 
 /**
  * 取游戏配置
- * @param {string} gameKey 'genshin' | 'zzz'
+ * @param {string} gameKey 'genshin'（未来加游戏时在这里注册）
  * @returns {object}
  */
 export function resolveCloudGame (gameKey) {
@@ -266,7 +243,7 @@ export function cookieVariants ({ ck, stoken = null }) {
 }
 
 /**
- * 云游戏签到（云原神 / 云绝区零通用）
+ * 云游戏签到（当前只启用云原神）
  * @param {{gameKey: string, ck: string, stoken?: object|null, deviceId?: string, pace?: boolean}} p
  * @returns {Promise<{status: 'signed'|'none'|'failed'|'ckExpired', message: string,
  *   freeMinutes?: number, playCard?: string, coin?: number, credential?: string}>}

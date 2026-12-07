@@ -42,7 +42,7 @@ const defaultConfig = {
       readNum: 3,
       likeNum: 5
     },
-    cloud: { genshin: false, zzz: false },
+    cloud: { genshin: false },
     reportGroups: '',
     captchaRetries: 3,
     pace: true

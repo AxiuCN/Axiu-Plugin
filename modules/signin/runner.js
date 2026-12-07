@@ -129,30 +129,17 @@ export async function signUser ({ qq, user = null, config = {} }) {
     }
   }
 
-  // 云游戏（米哈游云游戏通用）：用 #云游戏扫码登陆 存下的会话，stoken 换不出 combo_token
-  if (config.cloud?.genshin === true || config.cloud?.zzz === true) {
+  // 云游戏（当前只支持云原神）：用 #云游戏扫码登陆 存下的会话，stoken 换不出 combo_token
+  if (config.cloud?.genshin === true) {
     const mys = GAMES.map(game => owner.getMysUser(game)).find(item => item?.ltuid)
     const cloudCk = mys?.ltuid ? getCloudCookie(result.qq, mys.ltuid) : ''
     if (!mys?.ltuid || !cloudCk) {
-      if (config.cloud?.genshin === true) {
-        result.cloud = { status: 'failed', message: '云原神未授权，请发 #云游戏扫码登陆' }
-      }
-      if (config.cloud?.zzz === true) {
-        result.cloudZzz = { status: 'failed', message: '云绝区零未授权，请发 #云游戏扫码登陆' }
-      }
+      result.cloud = { status: 'failed', message: '云原神未授权，请发 #云游戏扫码登陆' }
     } else {
-      if (config.cloud?.genshin === true) {
-        const ret = await signCloudGame({ gameKey: 'genshin', ck: cloudCk, pace })
-        result.cloud = ret.status === 'ckExpired'
-          ? { status: 'failed', message: '云原神授权已过期，请重发 #云游戏扫码登陆' }
-          : ret
-      }
-      if (config.cloud?.zzz === true) {
-        const ret = await signCloudGame({ gameKey: 'zzz', ck: cloudCk, pace })
-        result.cloudZzz = ret.status === 'ckExpired'
-          ? { status: 'failed', message: '云绝区零授权已过期，请重发 #云游戏扫码登陆' }
-          : ret
-      }
+      const ret = await signCloudGame({ gameKey: 'genshin', ck: cloudCk, pace })
+      result.cloud = ret.status === 'ckExpired'
+        ? { status: 'failed', message: '云原神授权已过期，请重发 #云游戏扫码登陆' }
+        : ret
     }
   }
 

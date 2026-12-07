@@ -3,8 +3,8 @@
  *
  * 云游戏签到要的是「网页登录会话」（webVerifyForGame 认会话、不认 stoken / cookie_token），
  * 所以用云游戏自己的 app_id 扫一次码，把会话 cookie 存下来给签到复用。
- * 会话是**账号级**的：一次授权同时覆盖云原神与云绝区零（webVerifyForGame 换个 game_biz 即可），
- * 授权按米游社账号（stuid）分别保存，见 model/cloudStore.js。
+ * 会话是**账号级**的，按米游社账号（stuid）分别保存，见 model/cloudStore.js。
+ * 当前只启用云原神（云绝区零的换票凭据无法从会话派生，见 docs/模块-签到.md 8.4.1）。
  */
 import plugin from '../../../lib/plugins/plugin.js'
 import { render } from '../components/render.js'
@@ -16,7 +16,7 @@ import {
   cookieCandidates,
   cloudDeviceId
 } from '../model/cloudAuth.js'
-import { webLogin, resolveCloudGame } from '../model/signin/cloudGenshin.js'
+import { webLogin } from '../model/signin/cloudGenshin.js'
 import { saveCloudCookie } from '../model/cloudStore.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
@@ -28,7 +28,7 @@ export class CloudQrApp extends plugin {
   constructor () {
     super({
       name: '[Axiu-Plugin] 云游戏扫码登陆',
-      dsc: '米哈游云游戏网页授权（扫码），供云原神 / 云绝区零签到使用',
+      dsc: '米哈游云游戏网页授权（扫码）；当前供云原神签到使用',
       event: 'message',
       priority: -10000,
       rule: [
@@ -56,7 +56,7 @@ export class CloudQrApp extends plugin {
   async cloudQrLogin (e) {
     const cfg = getPluginConfig()?.signin || {}
     // 允许先授权后开开关：开关只管签到，不影响这次授权
-    const cloudEnabled = cfg.cloud?.genshin === true || cfg.cloud?.zzz === true
+    const cloudEnabled = cfg.cloud?.genshin === true
 
     const deviceId = cloudDeviceId(e.user_id)
     const guardKey = 'Axiu-Plugin:cloudQr:' + e.user_id
@@ -143,21 +143,15 @@ export class CloudQrApp extends plugin {
         return true
       }
 
-      // 立刻给每个云游戏换一次 combo_token，确认这条链路真的能用
-      const report = []
-      for (const gameKey of ['genshin', 'zzz']) {
-        const game = resolveCloudGame(gameKey)
-        const login = await webLogin({ ck: probed.cookie, deviceId, gameKey })
-        report.push(game.name + '：' + (login.ok
-          ? '可用'
-          : '换票失败(' + login.retcode + ' ' + (login.message || '接口无响应') + ')'))
-      }
-      logger.mark(LOG_PREFIX + ' 云游戏授权成功 stuid=' + stuid + ' qq=' + e.user_id + ' | ' + report.join('；'))
-      await e.reply('云游戏授权成功（账号 ' + stuid + '），现在可以发 #签到 了' +
-        (cloudEnabled ? '' : '（云游戏签到还没开启，记得在锅巴里打开）'), true)
-      await e.reply(report.join('\n'))
-      if (report.some(line => line.includes('换票失败'))) {
-        await e.reply('会话已保存，失败的那项下次签到会再试；持续失败请把这条消息反馈给维护者')
+      // 立刻换一次 combo_token，确认这条链路真的能用
+      const login = await webLogin({ ck: probed.cookie, deviceId, gameKey: 'genshin' })
+      logger.mark(LOG_PREFIX + ' 云游戏授权成功 stuid=' + stuid + ' qq=' + e.user_id + ' 换票=' + (login.ok ? 'ok' : login.retcode))
+      if (login.ok) {
+        await e.reply('云游戏授权成功（账号 ' + stuid + '），现在可以发 #签到 了' +
+          (cloudEnabled ? '' : '（云游戏签到还没开启，记得在锅巴里打开）'), true)
+      } else {
+        await e.reply('云游戏会话已保存，但换 combo_token 失败(' + login.retcode + ')：' + (login.message || '接口无响应'))
+        await e.reply('签到会继续复用这份会话，仍然失败请把这条消息反馈给维护者')
       }
       return true
     } finally {

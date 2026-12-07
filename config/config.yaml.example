@@ -56,7 +56,6 @@ signin:
   # 云游戏（当前只支持云原神）
   cloud:
     genshin: false
-    zzz: false
   # 签到报告发送的目标群号，逗号分隔，为空则只发 master
   reportGroups: ""
   # 过码最大重试次数

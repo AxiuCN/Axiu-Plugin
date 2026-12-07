@@ -10,7 +10,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 
 > **鸣谢**：感谢 [FurinaWai77](https://github.com/FurinaWai77) 为本项目提供代码审查与修复建议（审查基准 e9c4dae + 7fa4b3d - 88affaf），详见 `.dsh/已归档外部审核/Axiu-Plugin-code-review-handled.md` 处理归档；签到架构、过码桥接、计划式调度思路借鉴 [Lotus-Plugin](https://github.com/MOPELotus/Lotus-Plugin)，星铁抽卡记录同步思路参考其重制版 Lotus-ReFactor（本地副本位置见 `docs/private/本机工作区.md`，**该目录不入库**）。
 
-当前提供自动入群审核、代发言、米游社过码、扫码登录、扫码互通、账号管理、体力查询、数据总览、札记查询、抽卡记录管理（含 UIGF 导入导出）、星铁终局挑战、原神终局挑战、米游社签到（JS 自实现，含社区与云游戏：云原神 / 云绝区零）、圣遗物/遗器总榜、排行榜定时刷新十五个功能，另有 `#Axiu帮助` 帮助图。
+当前提供自动入群审核、代发言、米游社过码、扫码登录、扫码互通、账号管理、体力查询、数据总览、札记查询、抽卡记录管理（含 UIGF 导入导出）、星铁终局挑战、原神终局挑战、米游社签到（JS 自实现，含社区与云原神签到）、圣遗物/遗器总榜、排行榜定时刷新十五个功能，另有 `#Axiu帮助` 帮助图。
 
 **新增功能**：在 `apps/` 下新建一个 `.js` 文件（export 一个继承 `plugin` 的 class），`index.js` 自动发现并加载，无需修改入口文件。
 

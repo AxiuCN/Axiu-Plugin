@@ -3,7 +3,8 @@
  *
  * 重点守 combo_token 的 si 算法（文档里有抓包 fixture）、以及 -100 时的重新换票。
  */
-import { checker, importMod, installFrameworkStubs } from './_helper.mjs'
+import fs from 'node:fs'
+import { checker, importMod, installFrameworkStubs, mod } from './_helper.mjs'
 
 const { check, finish } = checker()
 installFrameworkStubs()
@@ -25,7 +26,19 @@ globalThis.fetch = async (url, options = {}) => {
   }
 }
 
-const { buildComboToken, signCloudGenshin, parseDailyReward } = await importMod('model/signin/cloudGenshin.js')
+const { buildComboToken, signCloudGenshin, parseDailyReward, CLOUD_GAMES } = await importMod('model/signin/cloudGenshin.js')
+const { getPluginConfig } = await importMod('components/config.js')
+
+console.log('=== 只启用云原神 ===')
+{
+  check('CLOUD_GAMES 只有 genshin', Object.keys(CLOUD_GAMES).join(',') === 'genshin', Object.keys(CLOUD_GAMES).join(','))
+  const cloud = getPluginConfig().signin.cloud
+  check('配置里没有 cloud.zzz', !('zzz' in cloud), JSON.stringify(cloud))
+  const runner = fs.readFileSync(mod('modules/signin/runner.js'), 'utf8')
+  check('runner 不再有云绝区零分支', !runner.includes('cloudZzz') && !runner.includes("gameKey: 'zzz'"), '')
+  const game = fs.readFileSync(mod('model/signin/cloudGame.js'), 'utf8')
+  check('cloudGame 没有 zzz 参数表', !/^  zzz: \{/m.test(game), '')
+}
 
 console.log('=== combo_token 组装（对齐抓包 fixture） ===')
 {
