@@ -8,6 +8,8 @@
  *   刷新不改变 QQ↔账号 归属，避免把账号挂到触发查询的人名下
  *
  * 并发语义：同一 ltuid 的多个并发请求只有第一个刷新，其余等待其结果。
+ * 失败冷却：换票失败后 10 分钟内不再尝试，`refreshCkByLtuid`（签到）与
+ * `refreshAndRetry`（MysApi 查询）两条路径共用同一份缓存。
  */
 import stokenStore from '../stokenStore.js'
 import QrUser from '../qrUser.js'
@@ -185,6 +187,13 @@ export async function refreshCkByLtuid (ltuid, { persist = true, ck = '' } = {})
 export async function refreshAndRetry (mysApi, type, data, cached, found = null) {
   const ltuid = found ? String(found.stoken.stuid) : getLtuid(mysApi.cookie)
   if (!ltuid) return false
+
+  // 与 refreshCkByLtuid 共用同一份失败缓存：刚换票失败过的账号不再重扫 stoken、不再换票
+  // （MysApi 这条路径原来没有冷却，接口抖动时几十个请求会各换一次票）
+  if (failedRecently(ltuid)) {
+    logger?.info(`${LOG_PREFIX}[CK自动刷新] ltuid:${ltuid} 近期换票失败，本次不重试`)
+    return false
+  }
 
   if (!found) found = await findStokenByLtuid(ltuid)
   if (!found) return false

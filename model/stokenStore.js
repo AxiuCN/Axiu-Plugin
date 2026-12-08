@@ -2,7 +2,6 @@
 
 import YAML from 'yaml'
 import fs from 'node:fs'
-import { promisify } from 'node:util'
 import lodash from 'lodash'
 
 const plugin = 'Axiu-Plugin'
@@ -134,20 +133,22 @@ class StokenStore {
     return out
   }
 
-  /** 读取全部用户绑定的 stoken */
+  /** 读取全部用户绑定的 stoken
+   *
+   *  单个文件读坏/写坏只丢这一条：以前这里直接 `YAML.parse` 且没有逐文件兜底，
+   *  一个坏文件会让整轮查找抛错，连带 `findStokenByLtuid` 放弃外部目录，
+   *  表现成「所有人 CK 到期都不再自动续」。
+   *  @returns {Promise<object[]>}
+   */
   async getBingStoken () {
     const ck = []
     const dir = stokenDir()
     if (!fs.existsSync(dir)) return ck
     const files = fs.readdirSync(dir).filter(file => file.endsWith('.yaml'))
-
-    const readFile = promisify(fs.readFile)
-    const promises = files.map((v) => readFile(`${dir}${v}`, 'utf8'))
-    const res = await Promise.all(promises)
-    res.forEach((v) => {
-      const tmp = YAML.parse(v)
-      ck.push(tmp)
-    })
+    for (const name of files) {
+      const data = readStokenFile(`${dir}${name}`)
+      if (data) ck.push(data)
+    }
     return ck
   }
 

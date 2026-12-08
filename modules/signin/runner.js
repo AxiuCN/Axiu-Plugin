@@ -136,7 +136,7 @@ export async function signUser ({ qq, user = null, config = {} }) {
         deviceId: source.device || '',
         solve: ({ gt, challenge }) => solveGeetest({ gt, challenge, ck, uid: bbsUid, game: 'gs', retries }),
         options: {
-          gids: String(bbsConfig.gids || '5,2').split(/[,，s]+/).filter(Boolean),
+          gids: String(bbsConfig.gids || '5,2').split(/[,，\s]+/).filter(Boolean),
           read: bbsConfig.read === true,
           like: bbsConfig.like === true,
           cancelLike: bbsConfig.cancelLike === true,

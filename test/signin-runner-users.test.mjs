@@ -8,7 +8,8 @@
  * - 有 CK 的用户：从框架用户库读出来并进入编排（游戏全关、社区与云游戏关闭时不发请求）
  */
 import fs from 'node:fs'
-import { importMod, installFrameworkStubs, checker, tmpFile } from './_helper.mjs'
+import path from 'node:path'
+import { importMod, installFrameworkStubs, checker, tmpFile, pluginRoot } from './_helper.mjs'
 
 const dbFile = tmpFile('signin-runner.db')
 fs.rmSync(dbFile, { force: true })
@@ -97,6 +98,15 @@ console.log('=== 账号级短路（sk 失效不再逐个 UID 空请求）===')
   check('两条 UID 都记为失败且需重扫码', result.games.gs.failed.length === 2 && result.games.gs.failed.every(f => f.needsRescan), JSON.stringify(result.games.gs.failed))
   check('失败文案不含接口原文', result.games.gs.failed.every(f => f.message === '登录已失效'), JSON.stringify(result.games.gs.failed.map(f => f.message)))
   check('社区同样短路（不发社区请求）', bbsCalls.length === 0 && result.bbs?.needsRescan === true, JSON.stringify({ bbsCalls: bbsCalls.length, bbs: result.bbs }))
+}
+
+console.log('=== 社区版块 gids 分割 ===')
+{
+  // 曾经把 \s 写成 s（[,，s]），空格/换行分隔的 gids 不会被拆开；
+  // 现在 gids 都是数字所以没炸，但配置里写 "5 2" 就会静默变成一个非法版块
+  const src = fs.readFileSync(path.join(pluginRoot, 'modules/signin/runner.js'), 'utf8')
+  check('按逗号 / 中文逗号 / 空白分割', /split\(\/\[,，\\s\]\+\/\)/.test(src), '')
+  check('没有把 \\s 写成 s 的旧写法', !/split\(\/\[,，s\]\+\/\)/.test(src), '')
 }
 
 finish()

@@ -6,7 +6,7 @@
 import plugin from '../../../lib/plugins/plugin.js'
 import QrLogin from '../model/qrLogin.js'
 import QrUser from '../model/qrUser.js'
-import stokenStore from '../model/stokenStore.js'
+import { listSkAccounts } from '../model/mys/accountView.js'
 import { getServer } from '../model/mys/passportUtils.js'
 import { render } from '../components/render.js'
 import { getPluginConfig } from '../components/config.js'
@@ -162,8 +162,10 @@ export class QrLoginApp extends plugin {
       e.reply('扫码登录功能已关闭')
       return true
     }
-    const stoken = await stokenStore.getUserStoken(e.user_id)
-    if (Object.keys(stoken).length === 0) {
+    // 按 stuid 聚合：一个米游社账号下的多个角色共用同一个 stoken，
+    // 逐 uid 换票只是把同一份票换两遍（多两次 Passport 请求、多写两次库）
+    const accounts = await listSkAccounts(e.user_id)
+    if (!accounts.length) {
       e.reply('请先绑定stoken\n发送【#扫码登录】进行绑定')
       return true
     }
@@ -180,44 +182,45 @@ export class QrLoginApp extends plugin {
     e.reply = (msg) => { sendMsg.push(msg) }
 
     try {
-      for (const item of Object.keys(stoken)) {
-        const st = stoken[item]
-        e.region = getServer(st.uid)
-        e.uid = st.uid
-        if (!e?.uid) {
+      for (const acc of accounts) {
+        const uid = String(acc.uids?.[0]?.uid || '')
+        const uidText = (acc.uids || []).map(item => item.uid).join(', ')
+        const label = acc.stuid ? `账号 ${acc.stuid}（UID: ${uidText}）` : `uid:${uid}`
+        e.region = getServer(uid)
+        e.uid = uid
+        if (!uid) {
           logger.mark(`${LOG_PREFIX} [刷新ck] qq:${e?.user_id} uid为空，跳过`)
           continue
         }
 
         // v1 stoken 换不了 v2 凭证，只能重新扫码
-        if (!String(st?.stoken || '').startsWith('v2_')) {
-          e.reply(`uid:${st.uid},stoken不是v2_格式，无法刷新，请重新扫码登录`)
+        if (!acc.isV2) {
+          e.reply(`${label},stoken不是v2_格式，无法刷新，请重新扫码登录`)
           continue
         }
 
         // 老 getCookieAccountInfoBySToken 已废弃（-464），改走换票接口：
         // dst_token_type=2 → ltoken_v2；dst_token_type=4 → cookie_token_v2
         // 换票必须带 mid，早期条目缺 mid 时只能重新扫码
-        const mid = st.mid || ''
-        if (!mid) {
-          e.reply(`uid:${st.uid},stoken缺少mid，无法刷新，请重新扫码登录`)
+        if (!acc.mid) {
+          e.reply(`${label},stoken缺少mid，无法刷新，请重新扫码登录`)
           continue
         }
-        const ex2 = await user.getData('exchange', { token: st.stoken, mid, dstTokenType: 2 }, false)
-        const ex4 = await user.getData('exchange', { token: st.stoken, mid, dstTokenType: 4 }, false)
+        const ex2 = await user.getData('exchange', { token: acc.stoken, mid: acc.mid, dstTokenType: 2 }, false)
+        const ex4 = await user.getData('exchange', { token: acc.stoken, mid: acc.mid, dstTokenType: 4 }, false)
         const ltoken = ex2?.data?.token?.token
         const cookieToken = ex4?.data?.token?.token
         if (!ltoken || !cookieToken) {
           const fail = !ltoken ? ex2 : ex4
-          e.reply(`uid:${st.uid},请求异常：${fail?.message || fail?.retcode}`)
+          e.reply(`${label},请求异常：${fail?.message || fail?.retcode}`)
           continue
         }
 
         // 全 v2 cookie + 兼容旧别名（与扫码登录产出一致）
-        e.msg = buildV2Cookie({ stuid: st.stuid, mid, ltoken, cookieToken })
+        e.msg = buildV2Cookie({ stuid: acc.stuid, mid: acc.mid, ltoken, cookieToken })
 
         if (isGet) {
-          sendMsg.push(`uid:${stoken[item].uid}`, e.msg)
+          sendMsg.push(label, e.msg)
         } else {
           // 绑定到 V3 cookie 系统
           try {
@@ -225,7 +228,7 @@ export class QrLoginApp extends plugin {
             await bindCk(e, e.msg)
           } catch (err) {
             logger.error(`${LOG_PREFIX} 绑定cookie失败: ${err.message}`)
-            e.reply(`uid:${stoken[item].uid},绑定cookie失败：${err.message}`)
+            e.reply(`${label},绑定cookie失败：${err.message}`)
           }
         }
       }
