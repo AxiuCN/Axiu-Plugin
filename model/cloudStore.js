@@ -14,7 +14,8 @@ const DEFAULT_DIR = './plugins/Axiu-Plugin/data/cloud/'
 /** 数据目录（测试用 AXIU_CLOUD_DIR 重定向） */
 export function cloudDir () {
   const dir = process.env.AXIU_CLOUD_DIR || DEFAULT_DIR
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+  // 云原神会话 cookie 与 stoken 同级敏感：仅 Bot 运行用户可读（对齐 model/stokenStore.js）
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   return dir
 }
 
@@ -81,7 +82,7 @@ export function saveCloudCookie (qq, stuid, cookie) {
   try {
     const all = getAllCloudAuth(qq)
     all[String(stuid)] = { cookie: sanitizeCookie(cookie), updatedAt: new Date().toISOString() }
-    fs.writeFileSync(fileOf(qq), YAML.stringify(all), 'utf8')
+    fs.writeFileSync(fileOf(qq), YAML.stringify(all), { encoding: 'utf8', mode: 0o600 })
     return true
   } catch (err) {
     logger?.error('[Axiu-Plugin][云原神] 保存授权失败: ' + err.message)
@@ -100,7 +101,7 @@ export function removeCloudCookie (qq, stuid) {
     const all = getAllCloudAuth(qq)
     if (!all[String(stuid)]) return false
     delete all[String(stuid)]
-    fs.writeFileSync(fileOf(qq), YAML.stringify(all), 'utf8')
+    fs.writeFileSync(fileOf(qq), YAML.stringify(all), { encoding: 'utf8', mode: 0o600 })
     return true
   } catch (err) {
     logger?.error('[Axiu-Plugin][云原神] 删除授权失败: ' + err.message)

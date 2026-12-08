@@ -143,6 +143,24 @@ console.log('=== 超出上限：over_num > 0 仍算成功 ===')
   check('文案点明超出上限', r.message.includes('超出上限'), r.message)
 }
 
+console.log('=== 弹窗已读：over_num 仍要带进文案 ===')
+{
+  // 发放之后弹窗会变「已读」：未读列表为空，但本周期那条记录还在已读列表里
+  // （只从未读列表取 over 会把「其中 X 分钟未到账」丢掉）
+  routes = {
+    'webVerifyForGame': { retcode: 0, data: {} },
+    'webLogin': { retcode: 0, data: { open_id: '1', combo_token: 'v2_abc' } },
+    'wallet/get': { retcode: 0, data: { free_time: { free_time: 600, send_freetime: 0 }, play_card: { short_msg: '' }, coin: { coin_num: 0 } } },
+    'listNotifications': (url) => url.includes('NotificationStatusRead')
+      ? { retcode: 0, data: { list: [{ msg: JSON.stringify({ num: 15, over_num: 13, type: 2, msg: '每日登陆奖励', func_type: 9 }), created_at: String(Math.floor(Date.now() / 1000)) }] } }
+      : { retcode: 0, data: { list: [] } }
+  }
+  const r = await signCloudGenshin({ ck: 'ck', pace: false })
+  check('已读弹窗也判本周期已发放', r.status === 'signed', JSON.stringify(r))
+  check('文案仍点明超出上限', r.message.includes('超出上限'), r.message)
+  check('发放分钟数取原始 num', r.gainMinutes === 15, String(r.gainMinutes))
+}
+
 console.log('=== 只有上一周期的弹窗 → 不算本周期已发 ===')
 {
   const yesterday = String(Math.floor((Date.now() - 26 * 3600 * 1000) / 1000))
@@ -239,6 +257,26 @@ console.log('=== 通行证 set-cookie 要带进 webLogin（否则 -114） ===')
   await signCloudGenshin({ ck: 'ltuid=1;cookie_token=t', pace: false })
   const login = calls.find(c => c.url.includes('webLogin'))
   check('webLogin 带上 verify 下发的 cookie', String(login?.options?.headers?.cookie).includes('ltoken_v2=NEW_TOKEN'), String(login?.options?.headers?.cookie))
+}
+
+console.log('=== 通行证 Set-Cookie 同名去重（不拼出两份） ===')
+{
+  calls.length = 0
+  routes = {
+    'webVerifyForGame': {
+      retcode: 0,
+      data: {},
+      __setCookie: ['aliyungf_tc=NEW; Path=/', 'ltoken_v2=v2_x; Path=/']
+    },
+    'webLogin': { retcode: 0, data: { open_id: '1', combo_token: 'v2_abc' } },
+    'wallet/get': { retcode: 0, data: { free_time: { free_time: 10, send_freetime: 10 }, play_card: { short_msg: '' }, coin: { coin_num: 0 } } },
+    'listNotifications': { retcode: 0, data: { list: [] } }
+  }
+  await signCloudGenshin({ ck: 'aliyungf_tc=OLD; ltuid=9; cookie_token=t', pace: false })
+  const cookie = String(calls.find(c => c.url.includes('webLogin'))?.options?.headers?.cookie || '')
+  check('同名 cookie 只留一份', (cookie.match(/aliyungf_tc=/g) || []).length === 1, cookie)
+  check('带上来的新值覆盖旧值', cookie.includes('aliyungf_tc=NEW') && !cookie.includes('aliyungf_tc=OLD'), cookie)
+  check('服务端新下发的字段被带上', cookie.includes('ltoken_v2=v2_x'), cookie)
 }
 
 console.log('=== -114 登录状态失效 → ckExpired（交给上层刷新 CK） ===')

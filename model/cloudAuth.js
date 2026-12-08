@@ -26,9 +26,18 @@ function randomHex (n) {
   return out
 }
 
-/** 按账号派生固定设备号（与签到链路同口径） */
-export function cloudDeviceId (stuid) {
-  return uuidV3('axiu-cloud-web-' + (stuid || 'anonymous'))
+/**
+ * 授权链的设备号（建码 / 轮询 / 校验会话 / 首次换票都用它）
+ *
+ * 入参是 **QQ 号**，不是 stuid：授权发生在扫码之前，那时还不知道米游社账号。
+ * 因此它与签到链的 `cloudGame.signinDeviceId(stuid)`（前缀 `axiu-cloud-`）**不同**，
+ * 这是刻意的：两边用不同设备号已被实测证明不影响云原神签到，换掉等于给已授权账号
+ * 换一次设备指纹。口径与证据见 docs/模块-签到.md。
+ * @param {string|number} qq QQ 号
+ * @returns {string} uuid v3
+ */
+export function cloudDeviceId (qq) {
+  return uuidV3('axiu-cloud-web-' + (qq || 'anonymous'))
 }
 
 /** 公共请求头 */

@@ -168,11 +168,46 @@ console.log('=== 落盘 ===')
   check('落盘前清洗：同名取后者、丢空值', cleaned === 'a=3; b=2', cleaned)
 }
 
+console.log('=== 落盘权限：目录 0700 / 文件 0600 ===')
+{
+  const old = process.env.AXIU_CLOUD_DIR
+  const permDir = path.dirname(tmpFile('cloud-perm/store.yaml'))
+  try { fs.rmSync(permDir, { recursive: true, force: true }) } catch {}
+  process.env.AXIU_CLOUD_DIR = permDir + '/'
+  saveCloudCookie('80001', '335986593', 'ltoken_v2=x')
+  // 静态兜底：Windows 上看不到 POSIX 权限位，改坏了也得有人拦
+  const storeSrc = fs.readFileSync(mod('model/cloudStore.js'), 'utf8')
+  check('建目录显式 0700', storeSrc.includes('mkdirSync(dir, { recursive: true, mode: 0o700 })'), '')
+  check('两处写文件都显式 0600', (storeSrc.match(/mode: 0o600/g) || []).length === 2, '')
+  if (process.platform === 'win32') {
+    check('Windows 不校验 POSIX 权限位（跳过）', true, '')
+  } else {
+    const dirMode = fs.statSync(permDir).mode & 0o777
+    const fileMode = fs.statSync(path.join(permDir, '80001.yaml')).mode & 0o777
+    check('目录 0700（仅本人可读）', dirMode === 0o700, dirMode.toString(8))
+    check('文件 0600（仅本人可读写）', fileMode === 0o600, fileMode.toString(8))
+  }
+  process.env.AXIU_CLOUD_DIR = old
+}
+
 console.log('=== 设备号稳定 ===')
 {
   check('同账号两次一致', cloudDeviceId('123') === cloudDeviceId('123'))
   check('不同账号不同', cloudDeviceId('123') !== cloudDeviceId('456'))
   check('UUID 形态', /^[0-9a-f]{8}-[0-9a-f]{4}-3[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(cloudDeviceId('123')), cloudDeviceId('123'))
+}
+
+console.log('=== 授权链与签到链的设备号刻意不同 ===')
+{
+  const { signinDeviceId } = await importMod('model/signin/cloudGame.js')
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-3[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  const auth = cloudDeviceId('10000003')
+  check('授权链按 QQ 派生且是 UUID', uuid.test(auth) && auth === cloudDeviceId('10000003'), auth)
+  // 授权发生在扫码之前，那时还拿不到 stuid，只能用 QQ；两边设备号不同已被实测证明不影响签到。
+  // 谁要「统一」这两处，先去掉这条断言并在真机上确认没有回归——它会连同 docs/模块-签到.md 一起提醒。
+  check('同一入参两链也不同（前缀 -web- 与 - 不同，别顺手统一）',
+    uuid.test(signinDeviceId('10000003')) && auth !== signinDeviceId('10000003'),
+    auth + ' / ' + signinDeviceId('10000003'))
 }
 
 console.log('=== 接线 ===')

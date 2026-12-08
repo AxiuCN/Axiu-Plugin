@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.11.4
+
+- **修云原神 `over_num` 在弹窗已读时丢失**：`findGrantInPeriod()` 原来只回 `num`，报告里的「其中 X 分钟未到账」取自**未读**弹窗；弹窗发过即变已读，于是 `num` 对、`over` 变 0。现在按周期记录一并带回 `over`，`signCloudGame` 用它出文案。
+- **修 `webVerifyForGame` 拼出重复 Cookie 字段**：服务端会重复下发 `aliyungf_tc` 这类同名 cookie，原先 `[ck, ...extra].join('; ')` 不去重，发给 `webLogin` 的会话里会有两份同名字段；改调授权链同一套 `mergeCookies()`（后者覆盖前者）。
+- **收紧云游戏会话存档权限**：`data/cloud/` 目录 0700、`<QQ>.yaml` 0600（原先随 umask 生成 755/644），与 `data/stoken/` 对齐。
+- **明确两处设备号刻意不同**：授权按 QQ + `axiu-cloud-web-`（扫码前拿不到 stuid），签到按 stuid + `axiu-cloud-`。签到在设备号不一致下已实测成功，**不做统一**（改了等于给已授权账号换设备指纹）；删掉 `cloudDeviceId()` 那句「与签到链路同口径」的误导注释，补 `signinDeviceId()` 显式导出，并用断言把「两者不同」钉住。
+- 测试：`signin-cloud` 58 → 64（已读弹窗的 `over_num`、Set-Cookie 同名去重）、`cloud-auth` 55 → 60（设备号刻意不同 + 落盘权限，含 Windows 下的静态兜底）。变异验证：`over` 退回只读未读列表 → 1 条红；Set-Cookie 退回字符串拼接 → 2 条红；去掉 `mode` → 2 条红。
+
 ## 2.11.3
 
 - **修 `#uid` 头像不随游戏**：`facePool()` 把 miao 的 `meta-gs` 与 `meta-sr` 合成了一个池子，于是原神行可能顶一张星铁角色的脸、星铁行也可能拿到原神角色。现在按游戏分池（`facePool(game)`），`toUidListView()` 按行所属游戏发牌：原神只用 `meta-gs`、星铁只用 `meta-sr`、绝区零只用 ZZZ-Plugin 的方形头像；该游戏没有可用图时留白，不跨游戏借。

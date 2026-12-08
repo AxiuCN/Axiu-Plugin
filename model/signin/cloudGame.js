@@ -14,6 +14,7 @@
  */
 import crypto from 'node:crypto'
 import { requestJson, uuidV3, ltuidFromCookie } from './client.js'
+import { mergeCookies } from '../cloudAuth.js'
 import { buildStokenCookie } from '../../components/mysCookie.js'
 
 /** passport 域的 app_id（webVerifyForGame 用，与云游戏 app_id 不是同一个） */
@@ -126,8 +127,9 @@ export async function verifyForGame ({ ck, deviceId = '', gameKey = 'genshin' })
     }
   })
   const retcode = Number(res.json?.retcode ?? -1)
-  const extra = (res.setCookie || []).map(item => String(item).split(';')[0]).filter(Boolean)
-  const cookie = [ck, ...extra].filter(Boolean).join('; ')
+  // 服务端会重复下发同名 cookie（aliyungf_tc 这类每响应一个值），直接拼接会出现两份同名字段；
+  // 与授权链路一致，按名去重（后下发的覆盖先前的）
+  const cookie = mergeCookies(ck, ...(res.setCookie || []).map(item => String(item).split(';')[0]))
   return { ok: retcode === 0, retcode, cookie, userInfo: res.json?.data?.user_info || null }
 }
 
@@ -241,9 +243,11 @@ export function findGrantInPeriod (list = [], now = new Date()) {
     if (!at || at < start || at >= end) continue
     const num = Number(msg.num) || 0
     if (num <= 0) continue
-    return { granted: true, num, at }
+    // over_num 与 num 在同一条弹窗里：弹窗变「已读」后未读列表看不到它，
+    // 只从 parseDailyReward(未读) 取就会有 num 没 over（报告少写「其中 X 分钟未到账」）
+    return { granted: true, num, over: Number(msg.over_num) || 0, at }
   }
-  return { granted: false, num: 0, at: null }
+  return { granted: false, num: 0, over: 0, at: null }
 }
 
 /**
@@ -298,6 +302,20 @@ export function cookieVariants ({ ck, stoken = null }) {
 }
 
 /**
+ * 签到链的设备号：按米游社账号（stuid）派生
+ *
+ * 与授权链的 `cloudAuth.cloudDeviceId()`（按 QQ、前缀 `axiu-cloud-web-`）**刻意不同**：
+ * 授权发生在扫码之前，那时还拿不到 stuid，只能用 QQ。两边设备号不一致已被实测证明
+ * 不影响云原神签到（`加时长` 报告就出自这条链），**不要为了「统一」改这里**——
+ * 改了等于给所有已授权账号换一次设备指纹。口径见 docs/模块-签到.md。
+ * @param {string|number} [stuid] 米游社账号 id
+ * @returns {string} uuid v3
+ */
+export function signinDeviceId (stuid) {
+  return uuidV3('axiu-cloud-' + (stuid || 'anonymous'))
+}
+
+/**
  * 云游戏签到（当前只启用云原神）
  * @param {{gameKey: string, ck: string, stoken?: object|null, deviceId?: string, pace?: boolean}} p
  * @returns {Promise<{status: 'signed'|'none'|'failed'|'ckExpired', message: string,
@@ -305,7 +323,7 @@ export function cookieVariants ({ ck, stoken = null }) {
  */
 export async function signCloudGame ({ gameKey = 'genshin', ck, stoken = null, deviceId = '', pace = true }) {
   const game = resolveCloudGame(gameKey)
-  const device = deviceId || uuidV3('axiu-cloud-' + (stoken?.stuid || ltuidFromCookie(ck) || 'anonymous'))
+  const device = deviceId || signinDeviceId(stoken?.stuid || ltuidFromCookie(ck))
   const variants = cookieVariants({ ck, stoken })
 
   let verified = { ok: false, retcode: -1, cookie: ck }
@@ -368,7 +386,7 @@ export async function signCloudGame ({ gameKey = 'genshin', ck, stoken = null, d
   }
 
   if (periodGrant.granted) {
-    const over = Number(reward.over) || 0
+    const over = Number(periodGrant.over ?? reward.over) || 0
     const parts = ['获得 ' + periodGrant.num + ' 分钟免费时长']
     if (over > 0) parts.push('其中 ' + over + ' 分钟因超出上限未到账')
     logger?.info('[Axiu-Plugin][签到] ' + game.name + '本周期已发放 ' + periodGrant.num + ' 分钟（通知记录）')
