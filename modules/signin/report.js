@@ -1,34 +1,96 @@
 /**
- * 签到报告与状态文本（不出图，只拼文本）
+ * 签到报告（纯文本，不出图）
  *
- * 报告口径沿用旧实现的分层：**统计头 + 按用户分组的失败明细**；成功明细只发 master 私聊，
- * 群聊只给统计与失败用户（可 @ 本人），避免刷屏。数值能带的都带（社区米游币、云原神分钟数）。
+ * 三层受众、三套内容：
+ * - **群**：本群成员口径的统计 + 云游戏提示 + 「需重新扫码」人名（@ 只给因 sk/CK 失效的人）
+ * - **master 私聊**：全局汇总，不逐人；明细交日志
+ * - **个人（#签到 回复）**：只说自己，且**不带 retcode / 接口原文**
+ *
+ * 用户口径三分类：完成（参与链路全成功）/ 部分成功（有成功也有失败）/ 失败（参与的全失败）。
+ * 没有参与任何链路的人不进统计；没有 yunToken 的云游戏算「没参与」，不算失败。
  */
 import { GAME_INFO } from '../../model/signin/client.js'
 
 const GAMES = ['gs', 'sr', 'zzz']
 
+/** 需要本人重新扫码的失败文案（群/个人都只用这一句） */
+export const RESCAN_TEXT = '登录已失效，请重新 #扫码登录'
+
+/** 云游戏固定提示 */
+export const CLOUD_TIP = '云游戏签到需 #云游戏扫码登陆'
+
 /**
- * 汇总多个用户的结果
- * @param {object[]} results signUser 的返回值数组
+ * 单个结果单元的归类
+ * @param {object} r signUser 的返回值
+ * @returns {{complete: boolean, partial: boolean, failed: boolean, empty: boolean, needsRescan: boolean}}
+ */
+export function classifyUser (r = {}) {
+  let ok = 0
+  let bad = 0
+  let needsRescan = false
+
+  const take = (status, rescan = false) => {
+    if (!status) return
+    if (status === 'ok' || status === 'already') ok++
+    else {
+      bad++
+      if (rescan) needsRescan = true
+    }
+  }
+
+  for (const game of GAMES) {
+    const bucket = r.games?.[game]
+    if (!bucket) continue
+    ok += (bucket.signed || 0) + (bucket.already || 0)
+    for (const item of bucket.failed || []) {
+      bad++
+      if (item.needsRescan) needsRescan = true
+    }
+  }
+
+  if (r.bbs && r.bbs.status !== 'skipped') take(r.bbs.status, r.bbs.needsRescan)
+  if (r.cloud && r.cloud.status !== 'skipped') take(r.cloud.status, false)
+
+  return {
+    complete: ok > 0 && bad === 0,
+    partial: ok > 0 && bad > 0,
+    failed: ok === 0 && bad > 0,
+    empty: ok === 0 && bad === 0,
+    needsRescan
+  }
+}
+
+/** 游戏链路的统计桶 */
+const emptyGame = () => ({ total: 0, signed: 0, already: 0, failed: 0 })
+
+/**
+ * 汇总一组结果（可先按群成员切片再传进来）
+ * @param {object[]} results
  * @returns {object}
  */
-export function aggregate (results = []) {
+export function summarize (results = []) {
   const agg = {
-    users: results.length,
-    ok: 0,
+    users: 0,
+    complete: 0,
+    partial: 0,
     failed: 0,
+    rescanUsers: [],
     games: {},
-    bbs: { signed: 0, already: 0, failed: 0 },
-    cloud: { signed: 0, none: 0, failed: 0 },
+    bbs: { total: 0, signed: 0, already: 0, failed: 0, rescan: 0 },
+    cloud: { total: 0, signed: 0, already: 0, failed: 0 },
+    /** 逐条失败（给日志与 master 用，含原文） */
     failures: []
   }
-  for (const game of GAMES) agg.games[game] = { total: 0, signed: 0, already: 0, failed: 0 }
+  for (const game of GAMES) agg.games[game] = emptyGame()
 
   for (const r of results) {
-    const { failures } = userLines(r)
-    if (failures.length) agg.failed++
-    else agg.ok++
+    const cls = classifyUser(r)
+    if (cls.empty) continue
+    agg.users++
+    if (cls.complete) agg.complete++
+    else if (cls.partial) agg.partial++
+    else if (cls.failed) agg.failed++
+    if (cls.needsRescan) agg.rescanUsers.push(String(r.qq))
 
     for (const game of GAMES) {
       const bucket = r.games?.[game]
@@ -39,165 +101,156 @@ export function aggregate (results = []) {
       target.already += bucket.already || 0
       target.failed += (bucket.failed || []).length
       for (const item of bucket.failed || []) {
-        agg.failures.push(`${r.qq} ${GAME_INFO[game].name} ${item.uid}：${item.message}`)
+        agg.failures.push({
+          qq: String(r.qq),
+          chain: game,
+          uid: item.uid,
+          retcode: item.retcode ?? null,
+          message: item.message,
+          needsRescan: !!item.needsRescan
+        })
       }
     }
 
-    if (r.bbs) {
-      if (r.bbs.status === 'signed' || r.bbs.status === 'partial') agg.bbs.signed++
-      else if (r.bbs.status === 'already') agg.bbs.already++
+    if (r.bbs && r.bbs.status !== 'skipped') {
+      const chain = agg.bbs
+      chain.total++
+      if (r.bbs.status === 'ok') chain.signed++
+      else if (r.bbs.status === 'already') chain.already++
       else {
-        agg.bbs.failed++
-        agg.failures.push(`${r.qq} 社区：${r.bbs.message}`)
+        chain.failed++
+        if (r.bbs.needsRescan) chain.rescan++
+        agg.failures.push({
+          qq: String(r.qq),
+          chain: 'bbs',
+          retcode: r.bbs.retcode ?? null,
+          message: r.bbs.message,
+          needsRescan: !!r.bbs.needsRescan
+        })
       }
     }
 
-    if (r.cloud) {
-      if (r.cloud.status === 'signed') agg.cloud.signed++
-      else if (r.cloud.status === 'none') agg.cloud.none++
+    if (r.cloud && r.cloud.status !== 'skipped') {
+      const chain = agg.cloud
+      chain.total++
+      if (r.cloud.status === 'ok') chain.signed++
+      else if (r.cloud.status === 'already') chain.already++
       else {
-        agg.cloud.failed++
-        agg.failures.push(`${r.qq} 云原神：${r.cloud.message}`)
+        chain.failed++
+        agg.failures.push({ qq: String(r.qq), chain: 'cloud', retcode: r.cloud.retcode ?? null, message: r.cloud.message })
       }
     }
   }
+
   return agg
 }
 
-/**
- * 单个用户的明细行
- *
- * 失败行进报告正文，成功行只进 master 私聊的「成功明细」。
- * 社区与云原神的 message 本身已带数值（米游币、分钟数），原文透出。
- * @param {object} r signUser 的返回值
- * @returns {{failures: string[], successes: string[]}}
- */
-export function userLines (r = {}) {
-  const failures = []
-  const successes = []
-
-  for (const game of GAMES) {
-    const bucket = r.games?.[game]
-    if (!bucket || !bucket.total) continue
-    for (const item of bucket.failed || []) {
-      failures.push(`${GAME_INFO[game].name} ${item.uid}：${item.message}`)
-    }
-    const ok = (bucket.signed || 0) + (bucket.already || 0)
-    if (ok) {
-      const parts = [`成功 ${bucket.signed || 0}`]
-      if (bucket.already) parts.push(`已签 ${bucket.already}`)
-      successes.push(`${GAME_INFO[game].name}：${parts.join('、')}`)
-    }
-  }
-
-  if (r.bbs) {
-    if (r.bbs.status === 'signed' || r.bbs.status === 'partial') {
-      const points = Number(r.bbs.points?.canGet)
-      successes.push(`社区：${r.bbs.message}${points > 0 ? `（可领 ${points} 米游币）` : ''}`)
-    } else if (r.bbs.status === 'already') {
-      successes.push(`社区：${r.bbs.message}`)
-    } else {
-      failures.push(`社区：${r.bbs.message}`)
-    }
-  }
-
-  if (r.cloud) {
-    if (r.cloud.status === 'signed' || r.cloud.status === 'none') successes.push(`云原神：${r.cloud.message}`)
-    else failures.push(`云原神：${r.cloud.message}`)
-  }
-
-  return { failures, successes }
+/** 「成功 1、已签 2、失败 3」这种分段文案（为 0 的段一律省略；全 0 时兜底写成功 0） */
+function partsText (item) {
+  const parts = []
+  if (item.signed) parts.push(`成功 ${item.signed}`)
+  if (item.already) parts.push(`已签 ${item.already}`)
+  if (item.failed) parts.push(`失败 ${item.failed}`)
+  return parts.length ? parts.join('、') : '成功 0'
 }
 
 /**
- * 统计头（日期 + 人数 + 各链路统计）
- * @param {object} agg aggregate 的返回值
- * @param {string} [date] 日期文案
+ * 链路统计行（群与汇总共用）
+ * @param {object} agg summarize 的返回值
+ * @param {{withCloud?: boolean}} [options]
+ * @returns {string[]}
+ */
+export function chainLines (agg, { withCloud = true } = {}) {
+  const lines = []
+  for (const game of GAMES) {
+    const item = agg.games[game]
+    if (!item.total) continue
+    lines.push(`${GAME_INFO[game].name} ${item.total} 个UID：${partsText(item)}`)
+  }
+  if (agg.bbs.total) lines.push(`社区 ${agg.bbs.total} 个Stoken：${partsText(agg.bbs)}`)
+  if (withCloud && agg.cloud.total) lines.push(`云原神 ${agg.cloud.total} 个UID：${partsText(agg.cloud)}`)
+  return lines
+}
+
+/**
+ * 统计头
+ * @param {object} agg
+ * @param {string} date
+ * @param {{scope?: 'group'|'master'}} [options] group 用「本群 N 人参与」
  * @returns {string}
  */
-export function buildHeader (agg, date = '') {
-  const lines = []
-  lines.push(`[签到] ${date || new Date().toLocaleDateString('zh-CN')}`)
-  lines.push(`用户 ${agg.users} 人｜完成 ${agg.ok}｜失败 ${agg.failed}`)
+export function buildHeader (agg, date = '', { scope = 'group' } = {}) {
+  const prefix = scope === 'group' ? '本群 ' : ''
+  const suffix = scope === 'master' ? ' 汇总' : ''
+  const today = date || new Date().toLocaleDateString('zh-CN')
+  return [
+    `[签到] ${today}${suffix}`,
+    `${prefix}${agg.users} 人参与｜完成 ${agg.complete}｜部分成功 ${agg.partial}｜失败 ${agg.failed}`
+  ].join('\n')
+}
 
-  const stats = []
-  for (const game of GAMES) {
-    const g = agg.games[game]
-    if (!g.total) continue
-    const parts = [`成功 ${g.signed}`]
-    if (g.already) parts.push(`已签 ${g.already}`)
-    if (g.failed) parts.push(`失败 ${g.failed}`)
-    stats.push(`${GAME_INFO[game].name} ${g.total} 个UID：${parts.join('、')}`)
-  }
-  if (agg.bbs.signed || agg.bbs.already || agg.bbs.failed) {
-    const parts = [`成功 ${agg.bbs.signed}`]
-    if (agg.bbs.already) parts.push(`已签 ${agg.bbs.already}`)
-    if (agg.bbs.failed) parts.push(`失败 ${agg.bbs.failed}`)
-    stats.push(`社区：${parts.join('、')}`)
-  }
-  if (agg.cloud.signed || agg.cloud.none || agg.cloud.failed) {
-    const parts = [`成功 ${agg.cloud.signed}`]
-    if (agg.cloud.none) parts.push(`未获得 ${agg.cloud.none}`)
-    if (agg.cloud.failed) parts.push(`失败 ${agg.cloud.failed}`)
-    stats.push(`云游戏：${parts.join('、')}`)
-  }
-  if (stats.length) {
-    lines.push('')
-    lines.push(...stats)
-  }
+/**
+ * 群报告正文（@ 由调用方按 rescan 名单追加）
+ * @param {object} agg 本群切片后的汇总
+ * @param {{date?: string, cloudEnabled?: boolean}} [options]
+ * @returns {{text: string, rescan: string[]}}
+ */
+export function buildGroupReport (agg, { date = '', cloudEnabled = false } = {}) {
+  const lines = [buildHeader(agg, date, { scope: 'group' }), '']
+  lines.push(...chainLines(agg))
+  if (cloudEnabled) lines.push('', `提示：${CLOUD_TIP}`)
+  return { text: lines.join('\n'), rescan: agg.rescanUsers }
+}
+
+/**
+ * master 汇总（不逐人；明细在日志）
+ * @param {object} agg 全局汇总
+ * @param {{date?: string, logHint?: string, cloudEnabled?: boolean}} [options]
+ * @returns {string}
+ */
+export function buildMasterReport (agg, { date = '', logHint = '', cloudEnabled = false } = {}) {
+  const lines = [buildHeader(agg, date, { scope: 'master' }), '']
+  lines.push(...chainLines(agg))
+  if (cloudEnabled && agg.cloud.total === 0) lines.push('', '云游戏：本轮没有已授权账号，未参与')
+  lines.push('', `需重新扫码 ${agg.rescanUsers.length} 个账号`)
+  if (logHint) lines.push(`明细见日志：${logHint}`)
   return lines.join('\n')
 }
 
 /**
- * 报告结构（供命令层按「群聊 @ / 私聊明细」分别组装）
- * @param {{results?: object[], date?: string}} p
- * @returns {{agg: object, header: string, failedUsers: Array<{qq: string, lines: string[]}>,
- *   successUsers: Array<{qq: string, lines: string[]}>}}
- */
-export function buildSummary ({ results = [], date = '' } = {}) {
-  const agg = aggregate(results)
-  const failedUsers = []
-  const successUsers = []
-  for (const r of results) {
-    const { failures, successes } = userLines(r)
-    if (failures.length) failedUsers.push({ qq: String(r.qq), lines: failures })
-    if (successes.length) successUsers.push({ qq: String(r.qq), lines: successes })
-  }
-  return { agg, header: buildHeader(agg, date), failedUsers, successUsers }
-}
-
-/**
- * 生成完整报告文本（按用户分组的失败明细 + 可选的成功明细）
- * @param {{results?: object[], date?: string, withSuccess?: boolean}} p
+ * 个人 #签到 回复（只说自己，不带 retcode）
+ * @param {object} result signUser 的返回值
+ * @param {{date?: string, cloudEnabled?: boolean}} [options]
  * @returns {string}
  */
-export function buildReport ({ results = [], date = '', withSuccess = false }) {
-  const { agg, header, failedUsers, successUsers } = buildSummary({ results, date })
-  const lines = [header]
+export function buildPersonalReport (result = {}, { date = '', cloudEnabled = false } = {}) {
+  const lines = [`[签到] ${date || new Date().toLocaleDateString('zh-CN')}`]
+  const pushChain = (name, item) => {
+    if (!item || item.status === 'skipped') return
+    if (item.status === 'ok') lines.push(`${name}：${item.message || '成功'}`)
+    else if (item.status === 'already') lines.push(`${name}：今天已签`)
+    else lines.push(`${name}：${item.needsRescan ? RESCAN_TEXT : '签到失败，请稍后重试'}`)
+  }
 
-  if (failedUsers.length) {
-    lines.push('')
-    lines.push('失败：')
-    for (const user of failedUsers) {
-      lines.push(`用户 ${user.qq}`)
-      for (const line of user.lines.slice(0, 20)) lines.push(`  ${line}`)
-      if (user.lines.length > 20) lines.push(`  …另有 ${user.lines.length - 20} 条`)
+  for (const game of GAMES) {
+    const bucket = result.games?.[game]
+    if (!bucket || !bucket.total) continue
+    const ok = (bucket.signed || 0) + (bucket.already || 0)
+    if (ok && !(bucket.failed || []).length) {
+      const parts = [`成功 ${bucket.signed}`]
+      if (bucket.already) parts.push(`已签 ${bucket.already}`)
+      lines.push(`${GAME_INFO[game].name}：${parts.join('、')}`)
+    } else if (ok) {
+      lines.push(`${GAME_INFO[game].name}：成功 ${bucket.signed}、失败 ${(bucket.failed || []).length}`)
+    } else {
+      const rescan = (bucket.failed || []).some(item => item.needsRescan)
+      lines.push(`${GAME_INFO[game].name}：${rescan ? RESCAN_TEXT : '签到失败，请稍后重试'}`)
     }
   }
 
-  if (withSuccess && !failedUsers.length) {
-    lines.push('')
-    lines.push('全部完成，无失败。')
-  }
-
-  if (withSuccess && successUsers.length) {
-    lines.push('')
-    lines.push('--- 成功明细 ---')
-    for (const user of successUsers) {
-      lines.push(`用户 ${user.qq}`)
-      for (const line of user.lines) lines.push(`  ${line}`)
-    }
-  }
+  pushChain('社区', result.bbs)
+  if (result.cloud && result.cloud.status === 'skipped' && cloudEnabled) lines.push(`云原神：未授权（#云游戏扫码登陆）`)
+  else pushChain('云原神', result.cloud)
   return lines.join('\n')
 }
 

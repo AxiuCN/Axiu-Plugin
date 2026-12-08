@@ -1,13 +1,26 @@
 /** 米游社签到 —— 游戏（原神/星铁/绝区零）+ 社区 + 云原神
  *  判定门：用户在该游戏有 CK 才签，没有就跳过（不再有 profile / 注册步骤）
+ *
+ *  报告口径（受众分层）：
+ *  - 群：本群成员统计 + 云游戏提示 + 「需重新扫码」人名（只 @ 因 sk/CK 失效的人）
+ *  - master 私聊：全局汇总，不逐人；逐条明细写日志
+ *  - 个人 #签到：只说自己，不带 retcode
+ *  私聊通知普通用户这条路不走（很多人没加机器人好友）。
  */
 import plugin from '../../../lib/plugins/plugin.js'
 import NoteUser from '../model/mys/NoteUser.js'
 import { getPluginConfig } from '../components/config.js'
 import { signUser, signAllUsers, hasAnyCk } from '../modules/signin/runner.js'
 import { getCloudCookie } from '../model/cloudStore.js'
-import { buildReport, buildStatus, buildSummary } from '../modules/signin/report.js'
-import { numericIds, chunkText } from '../components/targets.js'
+import {
+  buildStatus,
+  buildPersonalReport,
+  buildGroupReport,
+  buildMasterReport,
+  summarize,
+  RESCAN_TEXT
+} from '../modules/signin/report.js'
+import { numericIds, sleepRandom } from '../components/targets.js'
 import { buildCopyrightText } from '../components/pluginVersion.js'
 import {
   tryAcquireBatch,
@@ -17,8 +30,15 @@ import {
   releaseUser
 } from '../modules/signin/lock.js'
 import { LOG_PREFIX } from '../components/constants.js'
+import { cstParts } from '../components/cst.js'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const pad2 = v => String(v).padStart(2, '0')
+/** 报告日期（东八区，与日志口径一致） */
+function today () {
+  const p = cstParts()
+  return `${p.y}-${pad2(p.m)}-${pad2(p.d)}`
+}
 
 export class SigninApp extends plugin {
   constructor () {
@@ -69,7 +89,8 @@ export class SigninApp extends plugin {
         return true
       }
       const result = await signUser({ qq, user, config: cfg })
-      await e.reply(buildReport({ results: [result], withSuccess: true }))
+      this._logResults([result])
+      await e.reply(buildPersonalReport(result, { date: today(), cloudEnabled: cfg.cloud?.genshin === true }))
       return true
     } finally {
       releaseUser(qq)
@@ -95,7 +116,7 @@ export class SigninApp extends plugin {
     try {
       await e.reply('开始全部签到，请稍候…')
       const results = await signAllUsers({ config: cfg })
-      await this._sendReport(buildSummary({ results }), cfg)
+      await this._sendReport(results, cfg)
       return true
     } finally {
       releaseBatch()
@@ -114,7 +135,6 @@ export class SigninApp extends plugin {
       return
     }
     try {
-      // 随机延迟（分钟）：把签到摊开，避免整点同时打米游社
       const delayMin = Number(cfg.randomDelayMin) || 0
       if (delayMin > 0) {
         const delay = Math.floor(Math.random() * delayMin * 60000)
@@ -123,7 +143,7 @@ export class SigninApp extends plugin {
       }
       logger?.info(`${LOG_PREFIX}[签到] 自动签到开始`)
       const results = await signAllUsers({ config: cfg })
-      await this._sendReport(buildSummary({ results }), cfg)
+      await this._sendReport(results, cfg)
     } catch (err) {
       logger?.error(`${LOG_PREFIX}[签到] 自动签到异常: ${err.message}`)
     } finally {
@@ -132,115 +152,97 @@ export class SigninApp extends plugin {
   }
 
   /**
-   * 报告发送 —— master 私聊（统计 + 失败明细 + 成功明细 + 版权行）
-   * 与 reportGroups 各群（统计 + 失败明细，失败用户能 @ 就 @，不带成功明细免得刷屏）
-   * @param {{agg: object, header: string, failedUsers: object[], successUsers: object[]}} summary
+   * 逐条明细写日志（报告的明细载体）
+   * @param {object[]} results signUser 的返回值数组
+   */
+  _logResults (results = []) {
+    const agg = summarize(results)
+    for (const item of agg.failures) {
+      const where = item.uid ? `${item.chain} uid=${item.uid}` : item.chain
+      logger?.info(`${LOG_PREFIX}[签到][失败] qq=${item.qq} ${where} kind=${item.needsRescan ? 'skInvalid' : 'failed'} retcode=${item.retcode ?? '-'} message=${String(item.message || '').slice(0, 120)}`)
+    }
+    let cloudSkipped = 0
+    for (const r of results) if (r.cloud?.status === 'skipped') cloudSkipped++
+    logger?.info(`${LOG_PREFIX}[签到][汇总] users=${agg.users} complete=${agg.complete} partial=${agg.partial} failed=${agg.failed} needRescan=${agg.rescanUsers.length} cloudSkipped=${cloudSkipped}`)
+  }
+
+  /**
+   * 报告发送：先 master 汇总，再各配置群；每两个目标之间随机 3-7 秒
+   * @param {object[]} results
    * @param {object} cfg signin 配置
    */
-  async _sendReport (summary, cfg = {}) {
-    const footer = `\n\n${buildCopyrightText()}`
+  async _sendReport (results, cfg = {}) {
+    const cloudEnabled = cfg.cloud?.genshin === true
+    const date = today()
+    this._logResults(results)
 
-    // master 私聊：全量明细
-    let masterQQ = []
+    // 1) master 汇总（不逐人）
+    const agg = summarize(results)
+    const masterText = `${buildMasterReport(agg, { date, logHint: this._logHint(), cloudEnabled })}\n\n${buildCopyrightText()}`
+    let masterTargets = []
     try {
-      masterQQ = numericIds((await import('../../../lib/config/config.js')).default?.masterQQ)
+      masterTargets = numericIds((await import('../../../lib/config/config.js')).default?.masterQQ)
     } catch (err) {
       logger?.warn(`${LOG_PREFIX}[签到] 读取 master 失败: ${err.message}`)
     }
-    if (!masterQQ.length) {
-      logger?.info(`${LOG_PREFIX}[签到] masterQQ 里没有数字账号（当前为控制台模式），跳过私聊报告`)
+    if (!masterTargets.length) {
+      logger?.info(`${LOG_PREFIX}[签到] masterQQ 里没有数字账号（控制台模式），跳过私聊汇总`)
     }
-
-    const masterLines = [summary.header]
-    if (summary.failedUsers.length) {
-      masterLines.push('', '失败：')
-      for (const user of summary.failedUsers) {
-        masterLines.push(`用户 ${user.qq}`)
-        for (const line of user.lines.slice(0, 20)) masterLines.push(`  ${line}`)
-        if (user.lines.length > 20) masterLines.push(`  …另有 ${user.lines.length - 20} 条`)
-      }
-    }
-    if (summary.successUsers.length) {
-      masterLines.push('', '--- 成功明细 ---')
-      for (const user of summary.successUsers) {
-        masterLines.push(`用户 ${user.qq}`)
-        for (const line of user.lines) masterLines.push(`  ${line}`)
-      }
-    }
-    masterLines.push('', buildCopyrightText())
-
-    for (const qq of masterQQ) {
+    let first = true
+    for (const qq of masterTargets) {
+      if (!first) await sleepRandom()
+      first = false
       try {
-        for (const chunk of chunkText(masterLines.join('\n'))) {
-          await Bot.pickFriend(Number(qq)).sendMsg(chunk)
-        }
+        await Bot.pickFriend(Number(qq)).sendMsg(masterText)
       } catch (err) {
-        logger?.warn(`${LOG_PREFIX}[签到] 私聊报告失败 ${qq}: ${err.message}`)
+        logger?.warn(`${LOG_PREFIX}[签到] 私聊汇总失败 ${qq}: ${err.message}`)
       }
     }
 
-    // 群聊：统计 + 失败明细（@ 失败用户，非数字 ID / 非群成员用文本）
+    // 2) 各配置群（本群成员切片，只 @ 本群需重扫码的人）
     if (cfg.notifyGroup === false) {
       logger?.info(`${LOG_PREFIX}[签到] 群通知已关闭（signin.notifyGroup=false）`)
       return
     }
     const groups = numericIds(String(cfg.reportGroups || '').split(/[,，\s]+/))
     for (const gid of groups) {
+      if (!first) await sleepRandom()
+      first = false
       try {
         const group = Bot.pickGroup(Number(gid))
         if (!group) continue
-        for (const segments of await this._groupSegments(summary, group)) await group.sendMsg(segments)
+        let memberSet = null
+        try {
+          const members = await group.getMemberMap()
+          memberSet = new Set([...members.keys()].map(String))
+        } catch { /* 拿不到成员表：跳过该群，避免把别群的人写出来 */ }
+        if (!memberSet) {
+          logger?.warn(`${LOG_PREFIX}[签到] 群 ${gid} 取不到成员表，跳过群报告`)
+          continue
+        }
+        const slice = results.filter(r => memberSet.has(String(r.qq)))
+        if (!slice.length) {
+          logger?.info(`${LOG_PREFIX}[签到] 群 ${gid} 没有参与签到的成员，跳过`)
+          continue
+        }
+        const groupAgg = summarize(slice)
+        const { text, rescan } = buildGroupReport(groupAgg, { date, cloudEnabled })
+        const segments = [{ type: 'text', text }]
+        if (rescan.length) {
+          segments.push({ type: 'text', text: `\n\n需重新扫码 ${rescan.length} 人：${RESCAN_TEXT}\n` })
+          for (const qq of rescan) segments.push({ type: 'at', qq: Number(qq) })
+        }
+        segments.push({ type: 'text', text: `\n\n${buildCopyrightText()}` })
+        await group.sendMsg(segments)
       } catch (err) {
         logger?.warn(`${LOG_PREFIX}[签到] 群报告失败 ${gid}: ${err.message}`)
       }
     }
   }
 
-  /**
-   * 群报告消息段（按长度切条）：失败用户能 @ 就 @，否则写「用户 qq」
-   *
-   * @ 判据取旧实现：数字 QQ 且在群成员表里。成员表拿不到时退回文本——宁可少 @，不要 @ 错人。
-   * @param {object} summary buildSummary 的返回值
-   * @param {object} group 群对象
-   * @returns {Promise<Array<Array>>} 每条消息一组消息段
-   */
-  async _groupSegments (summary, group) {
-    let memberSet = null
-    try {
-      const members = await group.getMemberMap()
-      memberSet = new Set([...members.keys()].map(String))
-    } catch { /* 拿不到成员表：一律用文本 */ }
-    const canAt = qq => /^\d+$/.test(qq) && !!memberSet && memberSet.has(qq)
-
-    const bodies = [[{ type: 'text', text: summary.header }]]
-    for (const user of summary.failedUsers) {
-      const segments = bodies[bodies.length - 1]
-      if (canAt(user.qq)) {
-        segments.push({ type: 'text', text: '\n' })
-        segments.push({ type: 'at', qq: Number(user.qq) })
-        segments.push({ type: 'text', text: '\n' + user.lines.slice(0, 20).join('\n') })
-      } else {
-        segments.push({ type: 'text', text: `\n用户 ${user.qq}\n${user.lines.slice(0, 20).join('\n')}` })
-      }
-      if (user.lines.length > 20) segments.push({ type: 'text', text: `\n  …另有 ${user.lines.length - 20} 条` })
-    }
-    bodies[bodies.length - 1].push({ type: 'text', text: `\n\n${buildCopyrightText()}` })
-
-    // 超长拆条：按消息段累计长度切
-    const chunks = []
-    let buf = []
-    let size = 0
-    for (const segment of bodies.flat()) {
-      const text = segment.type === 'at' ? `@${segment.qq}` : segment.text
-      if (buf.length && size + text.length > 1500) {
-        chunks.push(buf)
-        buf = []
-        size = 0
-      }
-      buf.push(segment)
-      size += text.length
-    }
-    if (buf.length) chunks.push(buf)
-    return chunks
+  /** 日志文件提示（明细去哪个文件看；日志按东八区日期切文件） */
+  _logHint () {
+    const p = cstParts()
+    return `logs/command.${p.y}-${pad2(p.m)}-${pad2(p.d)}.log`
   }
 }

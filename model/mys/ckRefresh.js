@@ -14,8 +14,21 @@ import QrUser from '../qrUser.js'
 import { buildV2Cookie, patchCookieToken } from '../../components/mysCookie.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
-/** Map<ltuid, Promise<string|null>> 刷新互斥 */
+/** Map<ltuid, Promise<string|null>> 刷新互斥（等待者拿到的是**真实结果**） */
 const refreshLocks = new Map()
+/** Map<ltuid, 失败时间戳> 换票失败缓存：短时间内不再重复换票（同一账号几十次空请求） */
+const recentFailures = new Map()
+/** 失败缓存有效期（毫秒） */
+const FAIL_TTL = 10 * 60 * 1000
+
+/** 最近是否刚换票失败过 */
+function failedRecently (ltuid) {
+  const at = recentFailures.get(ltuid)
+  if (!at) return false
+  if (Date.now() - at < FAIL_TTL) return true
+  recentFailures.delete(ltuid)
+  return false
+}
 
 /** 从 cookie 串取 ltuid */
 function getLtuid (cookie) {
@@ -145,19 +158,26 @@ async function doRefresh (ltuid, found, { persist = true, ck = '' } = {}) {
 export async function refreshCkByLtuid (ltuid, { persist = true, ck = '' } = {}) {
   const key = String(ltuid || '')
   if (!key) return null
+  if (failedRecently(key)) return null
   const found = await findStokenByLtuid(key)
-  if (!found) return null
+  if (!found) {
+    recentFailures.set(key, Date.now())
+    return null
+  }
 
   const running = refreshLocks.get(key)
   if (running) return running
 
-  let resolveLock
-  const lock = new Promise(resolve => (resolveLock = resolve))
-  refreshLocks.set(key, lock)
+  // 锁本身就是「刷新结果的 promise」：等待者 await 到的是新 cookie（失败则 null），
+  // 不能再像以前那样 resolve(null)，否则并发时会把别人的成功当成失败。
+  const task = doRefresh(key, found, { persist, ck }).then(result => {
+    if (!result) recentFailures.set(key, Date.now())
+    return result
+  })
+  refreshLocks.set(key, task)
   try {
-    return await doRefresh(key, found, { persist, ck })
+    return await task
   } finally {
-    resolveLock(null)
     refreshLocks.delete(key)
   }
 }
@@ -180,6 +200,7 @@ export async function refreshAndRetry (mysApi, type, data, cached, found = null)
     refreshLocks.set(ltuid, lock)
     try {
       newCookie = await doRefresh(ltuid, found, { persist: true, ck: mysApi.cookie })
+      if (!newCookie) recentFailures.set(ltuid, Date.now())
     } finally {
       resolveLock(newCookie)
       refreshLocks.delete(ltuid)

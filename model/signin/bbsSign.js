@@ -296,9 +296,9 @@ export async function runBbs ({ ck, stoken = null, options = {}, solve = null, d
 
   const state = await getTaskState(ck)
   if (!state.ok && state.retcode === -100) {
-    return { status: 'ckExpired', phase: 'task', message: '任务列表：登录失效(-100)', detail: [] }
+    return { status: 'ckExpired', phase: 'task', message: '任务列表：登录失效(-100)', retcode: -100, detail: [] }
   }
-  if (!state.ok) return { status: 'failed', message: '任务列表：查询失败(' + state.retcode + ')', detail: [] }
+  if (!state.ok) return { status: 'failed', message: '任务列表：查询失败(' + state.retcode + ')', retcode: state.retcode, detail: [] }
 
   const detail = []
   let signed = 0
@@ -322,9 +322,9 @@ export async function runBbs ({ ck, stoken = null, options = {}, solve = null, d
         detail.push(forum.name + '：今天已签')
       } else if (ret.status === 'ckExpired') {
         // 同 signing()：-100 视为凭据失效（这里不删用户 stoken，只报出来）
-        return { status: 'ckExpired', phase: 'sign', message: forum.name + '：' + ret.message, detail }
+        return { status: 'ckExpired', phase: 'sign', message: forum.name + '：' + ret.message, retcode: ret.retcode ?? null, detail }
       } else if (ret.status === 'captcha') {
-        return { status: 'captcha', message: forum.name + '：' + ret.message, detail }
+        return { status: 'captcha', message: forum.name + '：' + ret.message, retcode: ret.retcode ?? 1034, detail }
       } else {
         failed++
         detail.push(forum.name + '：' + ret.message)
@@ -370,5 +370,5 @@ export async function runBbs ({ ck, stoken = null, options = {}, solve = null, d
   const message = '成功 ' + signed + '、已签 ' + already + '、失败 ' + failed
   // 米游币口径一并带出（报告里要显示「可领 N 米游币」）
   const points = { canGet: state.canGet, already: state.already, total: state.total }
-  return { status, message, detail, points }
+  return { status, message, retcode: 0, detail, points }
 }

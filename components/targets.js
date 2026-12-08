@@ -22,25 +22,15 @@ export function numericIds (list = []) {
 }
 
 /**
- * 文本按长度切块（适配器的单条消息有上限，长报告要拆条）
+ * 随机等待（毫秒）
  *
- * 只在换行处切，避免把一个 UID / 一句话劈成两半。
- * @param {string} text 原文
- * @param {number} [size] 每块上限（字符数）
- * @returns {string[]}
+ * 报告按「master → 各群」逐个发，相邻两条之间随机间隔，避免连续投递被适配器丢弃
+ * （线上出现过 group message delivery was not confirmed）。
+ * @param {number} [min] 下限
+ * @param {number} [max] 上限
+ * @returns {Promise<void>}
  */
-export function chunkText (text, size = 1500) {
-  const lines = String(text || '').split('\n')
-  const chunks = []
-  let buf = ''
-  for (const line of lines) {
-    if (buf && buf.length + line.length + 1 > size) {
-      chunks.push(buf)
-      buf = line
-    } else {
-      buf = buf ? `${buf}\n${line}` : line
-    }
-  }
-  if (buf) chunks.push(buf)
-  return chunks
+export function sleepRandom (min = 3000, max = 7000) {
+  const ms = min + Math.floor(Math.random() * Math.max(0, max - min))
+  return new Promise(resolve => setTimeout(resolve, ms))
 }

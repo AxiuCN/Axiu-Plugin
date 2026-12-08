@@ -187,8 +187,10 @@ console.log('=== 接线 ===')
 
   const runner = fs.readFileSync(mod('modules/signin/runner.js'), 'utf8')
   check('签到读已授权会话', runner.includes('getCloudCookie(result.qq, mys.ltuid)'), '')
-  check('未授权给指令', runner.includes('云原神未授权，请发 #云游戏扫码登陆'), '')
-  check('过期给指令', runner.includes('云原神授权已过期，请重发 #云游戏扫码登陆'), '')
+  check('未授权 = 未参与（不是失败）', runner.includes("status: 'skipped', reason: 'no-token'"), '')
+  check('过期只记失败状态，行动提示交给报告', runner.includes("message: '云原神授权已过期'") && !runner.includes('请重发 #云游戏扫码登陆'), '')
+  const report = fs.readFileSync(mod('modules/signin/report.js'), 'utf8')
+  check('报告末尾提示授权命令', report.includes('云游戏签到需 #云游戏扫码登陆'), '')
 }
 
 finish()

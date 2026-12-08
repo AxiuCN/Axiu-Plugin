@@ -6,6 +6,14 @@
  * - luna/info 非 0、社区任务列表 -100 → 用 stoken 换一次 cookie_token 后重试一次
  * - 社区版块签到 -100 是 stoken 失效：不清用户凭据，只报出来
  * - CK 失效时只换 cookie_token 这一个字段（patchCookieToken），其余字段原样保留
+ *
+ * **账号级短路**：同一 ltuid 换票失败一次后，本轮后续 UID / 社区都不再尝试（不重复空请求），
+ * 统一记为 `needsRescan`（报告里只提示「登录已失效」，不回显 retcode）。
+ *
+ * 结果形状：
+ * - `games[game] = { total, signed, already, failed: [{ uid, message, retcode, needsRescan }] }`
+ * - `bbs = { status: 'ok'|'already'|'failed'|'skipped', message, retcode?, needsRescan? }`
+ * - `cloud = { status: 'ok'|'already'|'failed'|'skipped', message, retcode? }`（未授权 = skipped）
  */
 import NoteUser from '../../model/mys/NoteUser.js'
 import { getServer, getSrServer } from '../../model/mys/passportUtils.js'
@@ -51,6 +59,9 @@ export async function signUser ({ qq, user = null, config = {} }) {
     if (pace) await sleep(randomInt(min, max))
   }
 
+  /** 本轮已确认 sk/CK 换票失败的账号（短路用） */
+  const broken = new Set()
+
   const gamesConfig = config.games || {}
   for (const game of GAMES) {
     if (gamesConfig[game] === false) continue
@@ -60,6 +71,11 @@ export async function signUser ({ qq, user = null, config = {} }) {
     const uids = mys.uids?.[game] || []
     const bucket = { total: uids.length, signed: 0, already: 0, failed: [], skipped: 0 }
     for (const uid of uids) {
+      if (broken.has(String(mys.ltuid))) {
+        // 账号级短路：本轮已经换票失败，后续 UID 不再发请求
+        bucket.failed.push({ uid, message: '登录已失效', retcode: -100, needsRescan: true })
+        continue
+      }
       await pause()
       // 区服标识按游戏取：原神是 cn_gf01 这类，星铁与绝区零是 prod_*（zzz 的 luna 只认 prod_*）
       const region = game === 'gs' ? getServer(uid) : getSrServer(uid)
@@ -81,13 +97,21 @@ export async function signUser ({ qq, user = null, config = {} }) {
             retries,
             pace
           })
+        } else {
+          broken.add(String(mys.ltuid))
+        }
+        // 换票成功但重试仍失效：同样判该账号失效
+        if (ret.status === 'ckExpired') {
+          broken.add(String(mys.ltuid))
+          bucket.failed.push({ uid, message: '登录已失效', retcode: ret.retcode ?? -100, needsRescan: true })
+          continue
         }
       }
 
       if (ret.status === 'signed') bucket.signed++
       else if (ret.status === 'already') bucket.already++
-      else if (ret.status === 'captcha') bucket.failed.push({ uid, message: '触发验证码，未完成' })
-      else bucket.failed.push({ uid, message: ret.message || '签到失败' })
+      else if (ret.status === 'captcha') bucket.failed.push({ uid, message: '触发验证码，未完成', retcode: ret.retcode ?? 1034 })
+      else bucket.failed.push({ uid, message: ret.message || '签到失败', retcode: ret.retcode ?? null })
     }
     result.games[game] = bucket
   }
@@ -96,7 +120,10 @@ export async function signUser ({ qq, user = null, config = {} }) {
   const bbsConfig = config.bbs || {}
   if (bbsConfig.enable !== false) {
     const source = ['gs', 'sr', 'zzz'].map(g => owner.getMysUser(g)).find(m => m?.ck)
-    if (source?.ck) {
+    if (source?.ck && broken.has(String(source.ltuid))) {
+      // 账号级短路：游戏侧已确认失效，社区也不再发请求
+      result.bbs = { status: 'failed', message: '登录已失效', retcode: -100, needsRescan: true, detail: [] }
+    } else if (source?.ck) {
       await pause()
       // App 头认 stoken，网页头（任务列表）认账号 cookie
       const stoken = (await findStokenByLtuid(source.ltuid))?.stoken || null
@@ -117,29 +144,50 @@ export async function signUser ({ qq, user = null, config = {} }) {
         }
       })
 
-      result.bbs = await runOnce(source.ck)
+      const raw = await runOnce(source.ck)
       // 任务列表 -100 才是 cookie_token 过期：换票重试一次；版块签到 -100 属 stoken 失效，不重试
-      if (result.bbs.status === 'ckExpired' && result.bbs.phase === 'task') {
+      let ret = raw
+      if (raw.status === 'ckExpired' && raw.phase === 'task') {
         const fresh = await refreshCkByLtuid(source.ltuid, { ck: source.ck })
         if (fresh) {
           source.ck = fresh
-          result.bbs = await runOnce(fresh)
+          ret = await runOnce(fresh)
+        } else {
+          broken.add(String(source.ltuid))
         }
+      }
+      const rescan = ret.status === 'ckExpired'
+      if (rescan) broken.add(String(source.ltuid))
+      result.bbs = {
+        // partial（部分版块失败）按失败计入，否则「部分成功」永远统计不出来
+        status: ret.status === 'signed' ? 'ok' : (ret.status === 'already' ? 'already' : 'failed'),
+        message: ret.message,
+        retcode: ret.retcode ?? null,
+        detail: ret.detail || [],
+        points: ret.points || null,
+        needsRescan: rescan
       }
     }
   }
 
-  // 云游戏（当前只支持云原神）：用 #云游戏扫码登陆 存下的会话，stoken 换不出 combo_token
+  // 云游戏（当前只支持云原神）：只对「已扫码授权」的账号参与，没授权算未参与（B 方案）
   if (config.cloud?.genshin === true) {
     const mys = GAMES.map(game => owner.getMysUser(game)).find(item => item?.ltuid)
     const cloudCk = mys?.ltuid ? getCloudCookie(result.qq, mys.ltuid) : ''
     if (!mys?.ltuid || !cloudCk) {
-      result.cloud = { status: 'failed', message: '云原神未授权，请发 #云游戏扫码登陆' }
+      result.cloud = { status: 'skipped', reason: 'no-token', message: '未授权云游戏' }
     } else {
       const ret = await signCloudGame({ gameKey: 'genshin', ck: cloudCk, pace })
-      result.cloud = ret.status === 'ckExpired'
-        ? { status: 'failed', message: '云原神授权已过期，请重发 #云游戏扫码登陆' }
-        : ret
+      if (ret.status === 'ckExpired') {
+        result.cloud = { status: 'failed', message: '云原神授权已过期', retcode: ret.retcode ?? null }
+      } else {
+        result.cloud = {
+          status: ret.status === 'signed' ? 'ok' : (ret.status === 'none' ? 'already' : 'failed'),
+          message: ret.message,
+          retcode: ret.retcode ?? null,
+          freeMinutes: ret.freeMinutes ?? null
+        }
+      }
     }
   }
 

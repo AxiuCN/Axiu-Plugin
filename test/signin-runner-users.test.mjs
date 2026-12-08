@@ -62,4 +62,36 @@ console.log('=== 有 CK 的用户 ===')
   check('读取用户表全程无错误', errors.length === 0, errors.join(' | '))
 }
 
+console.log('=== 账号级短路（sk 失效不再逐个 UID 空请求）===')
+{
+  const calls = []
+  globalThis.fetch = async url => {
+    const u = String(url)
+    calls.push(u)
+    return { ok: true, json: async () => ({ retcode: -100, message: '请登录后重试' }) }
+  }
+
+  const COOKIE = 'ltuid=97000002;account_id=97000002;cookie_token=z;'
+  const user = await NoteUser.create('30002')
+  const mys = await MysUser.create('97000002')
+  mys.setCkData({ ck: COOKIE })
+  mys.addUid('100000001', 'gs')
+  mys.addUid('100000002', 'gs')
+  await mys.save()
+  await user.addMysUser(mys)
+
+  const { signUser } = await importMod('modules/signin/runner.js')
+  const result = await signUser({
+    qq: '30002',
+    config: { games: { gs: true, sr: false, zzz: false }, bbs: { enable: true }, cloud: { genshin: false }, pace: false }
+  })
+
+  const infoCalls = calls.filter(u => u.includes('/info'))
+  const bbsCalls = calls.filter(u => u.includes('getUserMissionsState') || u.includes('signIn'))
+  check('两个 UID 只发了一次签到请求（第二个被短路）', infoCalls.length === 1, String(infoCalls.length))
+  check('两条 UID 都记为失败且需重扫码', result.games.gs.failed.length === 2 && result.games.gs.failed.every(f => f.needsRescan), JSON.stringify(result.games.gs.failed))
+  check('失败文案不含接口原文', result.games.gs.failed.every(f => f.message === '登录已失效'), JSON.stringify(result.games.gs.failed.map(f => f.message)))
+  check('社区同样短路（不发社区请求）', bbsCalls.length === 0 && result.bbs?.needsRescan === true, JSON.stringify({ bbsCalls: bbsCalls.length, bbs: result.bbs }))
+}
+
 finish()
