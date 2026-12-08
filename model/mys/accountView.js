@@ -6,7 +6,7 @@
  */
 import stokenStore from '../stokenStore.js'
 import { isValidUid } from '../../components/mysFields.js'
-import { randomFace } from '../../components/miaoAssets.js'
+import { randomFace, miaoAssetUrl, zzzFace } from '../../components/miaoAssets.js'
 
 export const GAMES = [
   { key: 'gs', name: '原神', mark: '#' },
@@ -133,6 +133,23 @@ export async function buildAccountView (user) {
  * @param {{games: object[]}} view buildAccountView 的返回值
  * @returns {{uids: object[]}}
  */
+/**
+ * 行头像的绝对路径
+ *
+ * - 行上自带 `face`（历史数据）：按 miao 资源根拼
+ * - 原神 / 星铁：miao 角色头像
+ * - 绝区零：ZZZ-Plugin 的方形头像
+ * 取不到返回空串，模板留白。
+ * @param {object} row 视图行
+ * @param {string} game 游戏标识
+ * @returns {string}
+ */
+function rowFace (row, game) {
+  if (row.face) return miaoAssetUrl(row.face)
+  if (game === 'zzz') return zzzFace(row.uid)
+  return miaoAssetUrl(randomFace(row.uid))
+}
+
 export function toUidListView (view) {
   const uids = (view?.games || []).map(game => ({
     key: game.key,
@@ -145,9 +162,10 @@ export function toUidListView (view) {
       type: row.source === 'ck' ? 'ck' : 'reg',
       name: row.name || '',
       level: row.level || '',
-      // 真实游戏头像要走 index 接口（每个 UID 一次，风控不划算），列表页按 uid 取一张 miao 头像；
-      // miao 缺失时为空串，页面留白
-      face: row.face || randomFace(row.uid),
+      // 真实游戏头像要走 index 接口（每个 UID 一次，风控不划算）：
+      // 原神/星铁取 miao 的角色头像，绝区零取 ZZZ-Plugin 下载的方形头像；都按 uid 稳定，
+      // 两个插件都没装时为空串（页面留白）
+      face: rowFace(row, game.key),
       banner: row.banner || '',
       zzz_banner: game.key === 'zzz'
     }))

@@ -209,6 +209,18 @@ console.log('=== 删除命令的接线（静态约束） ===')
 console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
 {
   const { toUidListView } = await importMod('model/mys/accountView.js')
+  const { zzzFace } = await importMod('components/miaoAssets.js')
+
+  // 绝区零头像池：临时目录里放一张正常图 + 一张 1 字节占位，验证只收正常文件
+  const zzzDir = path.join(tmpDir, 'zzz-faces')
+  fs.rmSync(zzzDir, { recursive: true, force: true })
+  fs.mkdirSync(zzzDir, { recursive: true })
+  fs.writeFileSync(path.join(zzzDir, 'IconRoleCrop01.webp'), Buffer.alloc(2048))
+  fs.writeFileSync(path.join(zzzDir, 'IconRoleCrop02.webp'), Buffer.alloc(8))
+  process.env.AXIU_ZZZ_FACE_DIR = zzzDir
+  check('绝区零头像跳过 1 字节占位文件', zzzFace('200000001').endsWith('IconRoleCrop01.webp'), zzzFace('200000001'))
+  check('绝区零头像同 uid 稳定', zzzFace('200000001') === zzzFace('200000001'))
+
   const view = toUidListView({
     games: [
       {
@@ -230,9 +242,14 @@ console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
   check('注册行标记 reg', view.uids[0].uidList[1].type === 'reg')
   check('行号沿用全局序号（与 #删除uidN 对齐）', view.uids[0].uidList[1].no === 2 && view.uids[2].uidList[0].no === 3)
   check('绝区零仍用通用背景标记', view.uids[2].uidList[0].zzz_banner === true)
-  check('面板信息透传', view.uids[0].uidList[0].name === '阿修' && view.uids[0].uidList[0].level === 60 && view.uids[0].uidList[0].face === 'f.png')
+  check('面板信息透传', view.uids[0].uidList[0].name === '阿修' && view.uids[0].uidList[0].level === 60 && view.uids[0].uidList[0].face.endsWith('f.png'))
+  check('头像给的是绝对路径（模板直接进 CSS url）', path.isAbsolute(view.uids[0].uidList[0].face), view.uids[0].uidList[0].face)
   check('无面板信息时给空串', view.uids[0].uidList[1].name === '' && view.uids[0].uidList[1].level === '')
-  check('没有真实头像时按 uid 取一张 miao 头像', /^\/meta-(gs|sr)\/character\/.+\/imgs\/face\.(webp|png)$/.test(view.uids[0].uidList[1].face), view.uids[0].uidList[1].face)
+  const miaoOn = fs.existsSync(path.resolve(pluginRoot, '../miao-plugin/resources/meta-gs/character'))
+  check('没有真实头像时：有 miao 取角色头像，缺 miao 留白',
+    miaoOn ? /meta-(gs|sr)\/character\/.+\/imgs\/face\.(webp|png)$/.test(view.uids[0].uidList[1].face) : view.uids[0].uidList[1].face === '',
+    view.uids[0].uidList[1].face)
+  check('绝区零行用 ZZZ-Plugin 的方形头像', /IconRoleCrop01\.webp$/.test(view.uids[2].uidList[0].face), view.uids[2].uidList[0].face)
   check('同一 uid 每次拿同一张（不闪脸）', view.uids[0].uidList[1].face === toUidListView({
     games: [{ key: 'gs', name: '原神', currentUid: '', uidList: [{ uid: '100000002', no: 1, source: 'reg' }] }]
   }).uids[0].uidList[0].face)

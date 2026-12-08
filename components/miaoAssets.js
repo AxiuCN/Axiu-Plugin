@@ -126,3 +126,55 @@ export function randomFace (seed = '') {
   for (const ch of String(seed ?? '')) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
   return facePool[hash % facePool.length]
 }
+
+/** 绝区零头像池（懒建）：ZZZ-Plugin 下载的方形头像 */
+let zzzFacePool = null
+
+/**
+ * 收集绝区零头像（绝对路径）
+ *
+ * ZZZ-Plugin 把角色头像下载到 `resources/images/nanoka/square_avatar/`；
+ * 只收体积正常的文件——缺数据时那里会留下 1 字节的占位文件。
+ * @returns {string[]}
+ */
+function collectZzzFaces () {
+  const roots = [
+    process.env.AXIU_ZZZ_FACE_DIR,
+    path.resolve('plugins/ZZZ-Plugin/resources/images/nanoka/square_avatar'),
+    path.resolve('plugins/ZZZ-Plugin/resources/images/square_avatar')
+  ].filter(Boolean)
+  const list = []
+  for (const dir of roots) {
+    let names = []
+    try {
+      names = fs.readdirSync(dir)
+    } catch {
+      continue
+    }
+    for (const name of names) {
+      if (!/\.(webp|png|jpg|jpeg)$/i.test(name)) continue
+      const abs = path.join(dir, name)
+      try {
+        if (fs.statSync(abs).size < 1024) continue
+      } catch {
+        continue
+      }
+      list.push(abs.replace(/\\/g, '/'))
+    }
+    if (list.length) break
+  }
+  return list
+}
+
+/**
+ * 取一张绝区零头像（同一 uid 稳定）
+ * @param {string|number} [seed]
+ * @returns {string} 绝对路径；没有可用头像时为空串
+ */
+export function zzzFace (seed = '') {
+  if (!zzzFacePool) zzzFacePool = collectZzzFaces()
+  if (!zzzFacePool.length) return ''
+  let hash = 0
+  for (const ch of String(seed ?? '')) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
+  return zzzFacePool[hash % zzzFacePool.length]
+}
