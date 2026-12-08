@@ -233,7 +233,8 @@ console.log('=== 命令规则认游戏前缀（*uid / %uid 靠框架改写成 #�
   // 所以规则里必须有可选游戏组；漏了就会「命令没反应」（2026-12 现场问题）
   const appSrc = fs.readFileSync(path.join(pluginRoot, 'apps/account.js'), 'utf8')
   const rules = []
-  for (const line of appSrc.split('\n')) {
+  // Windows 检出是 CRLF：切行要吃掉 \r，否则 `const RE_xxx = /.../i` 这种行尾匹配不上
+  for (const line of appSrc.split(/\r?\n/)) {
     const m = line.match(/^\s*\{?\s*reg: \/(.+?)\/([a-z]*),/) ||
       line.match(/^\s*const RE_[A-Z_]+ = \/(.+?)\/([a-z]*)$/)
     if (m) rules.push(new RegExp(m[1], m[2]))
@@ -292,7 +293,7 @@ console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
           { uid: '100000002', no: 2, source: 'reg' }
         ]
       },
-      { key: 'sr', name: '星穹铁道', currentUid: '', uidList: [] },
+      { key: 'sr', name: '星穹铁道', currentUid: '', uidList: [{ uid: '200000002', no: 1, source: 'reg' }] },
       { key: 'zzz', name: '绝区零', currentUid: '', uidList: [{ uid: '200000001', no: 1, source: 'sk' }] }
     ]
   })
@@ -305,13 +306,17 @@ console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
   check('面板信息透传', view.uids[0].uidList[0].name === '阿修' && view.uids[0].uidList[0].level === 60 && view.uids[0].uidList[0].face.endsWith('f.png'))
   check('头像给的是绝对路径（模板直接进 CSS url）', path.isAbsolute(view.uids[0].uidList[0].face), view.uids[0].uidList[0].face)
   check('无面板信息时给空串', view.uids[0].uidList[1].name === '' && view.uids[0].uidList[1].level === '')
-  const miaoOn = fs.existsSync(path.resolve(pluginRoot, '../miao-plugin/resources/meta-gs/character'))
-  check('没有真实头像时：有 miao 取角色头像，缺 miao 留白',
-    miaoOn ? /meta-(gs|sr)\/character\/.+\/imgs\/face\.(webp|png)$/.test(view.uids[0].uidList[1].face) : view.uids[0].uidList[1].face === '',
+  const gsOn = fs.existsSync(path.resolve(pluginRoot, '../miao-plugin/resources/meta-gs/character'))
+  const srOn = fs.existsSync(path.resolve(pluginRoot, '../miao-plugin/resources/meta-sr/character'))
+  check('没有真实头像时：原神行只用 meta-gs 的角色头像',
+    gsOn ? /meta-gs\/character\/.+\/imgs\/face\.(webp|png)$/.test(view.uids[0].uidList[1].face) : view.uids[0].uidList[1].face === '',
     view.uids[0].uidList[1].face)
+  check('星铁行只用 meta-sr（不借原神的池子）',
+    srOn ? /meta-sr\/character\/.+\/imgs\/face\.(webp|png)$/.test(view.uids[1].uidList[0].face) : view.uids[1].uidList[0].face === '',
+    view.uids[1].uidList[0].face)
   check('绝区零行用 ZZZ-Plugin 的方形头像', /IconRoleCrop01\.webp$/.test(view.uids[2].uidList[0].face), view.uids[2].uidList[0].face)
   // 一张图里多行不重复（池子够大时）
-  if (miaoOn) {
+  if (gsOn) {
     const multi = toUidListView({
       games: [{
         key: 'gs',

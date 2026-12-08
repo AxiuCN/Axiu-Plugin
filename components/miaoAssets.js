@@ -81,30 +81,33 @@ export function randomSrFace () {
   return pool[Math.floor(Math.random() * pool.length)]
 }
 
-/** 头像候选池（懒建）：miao 的 meta-gs / meta-sr 角色头像 */
-let facePoolList = null
+/** 头像候选池（按游戏懒建）：miao 的 meta-gs / meta-sr 角色头像 */
+const facePoolList = {}
 
 /**
- * 收集可用的头像路径（相对 miao resources）
+ * 收集某一游戏可用的头像路径（相对 miao resources）
+ *
+ * **必须按游戏分开**：早先合成一个池子，原神行会顶一张星铁角色的脸（反之亦然）。
+ * 行头像要么来自真实面板（Player.create(uid, game)），要么就按自己的游戏随机。
+ * @param {'gs'|'sr'} game
  * @returns {string[]}
  */
-function collectFaces () {
+function collectFaces (game = 'gs') {
+  const dir = game === 'sr' ? 'meta-sr' : 'meta-gs'
   const list = []
-  for (const dir of ['meta-gs', 'meta-sr']) {
-    const base = path.join(MIAO_ROOT, dir, 'character')
-    let names = []
-    try {
-      names = fs.readdirSync(base)
-    } catch {
-      continue
-    }
-    for (const name of names) {
-      for (const ext of ['webp', 'png']) {
-        const rel = `/${dir}/character/${name}/imgs/face.${ext}`
-        if (fs.existsSync(path.join(MIAO_ROOT, rel))) {
-          list.push(rel)
-          break
-        }
+  const base = path.join(MIAO_ROOT, dir, 'character')
+  let names = []
+  try {
+    names = fs.readdirSync(base)
+  } catch {
+    return list
+  }
+  for (const name of names) {
+    for (const ext of ['webp', 'png']) {
+      const rel = '/' + dir + '/character/' + name + '/imgs/face.' + ext
+      if (fs.existsSync(path.join(MIAO_ROOT, rel))) {
+        list.push(rel)
+        break
       }
     }
   }
@@ -112,16 +115,14 @@ function collectFaces () {
 }
 
 /**
- * 按种子取一张头像（同一 uid 每次拿同一张，避免每次出图都变脸）
- *
- * 不调接口、不 import miao 的 model：只为列表页给一张「像样」的头像；
- * 真实游戏头像要等 `#探索` 缓存（另说）。miao 缺失时返回空串（页面留白）。
- * @param {string|number} [seed] 种子（一般传 uid）
- * @returns {string} 形如 `/meta-gs/character/胡桃/imgs/face.webp`；无可用头像时为空串
+ * 某一游戏的头像池（懒建；缺 miao 或该游戏没有角色图时为空数组）
+ * @param {'gs'|'sr'} [game] 不传按原神
+ * @returns {string[]} 相对 miao resources 的路径
  */
-export function facePool () {
-  if (!facePoolList) facePoolList = collectFaces()
-  return facePoolList
+export function facePool (game = 'gs') {
+  const key = game === 'sr' ? 'sr' : 'gs'
+  if (!facePoolList[key]) facePoolList[key] = collectFaces(key)
+  return facePoolList[key]
 }
 
 /** 绝区零头像池（相对 ZZZ-Plugin 资源的绝对路径） */

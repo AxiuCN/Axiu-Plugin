@@ -148,8 +148,13 @@ export async function buildAccountView (user) {
  */
 export function toUidListView (view) {
   // 每次出图重新洗牌：同一张图里不重复，两次渲染顺序不同（池子比行数少时才会重复）
-  const pickMiao = createFacePicker(facePool().map(miaoAssetUrl))
-  const pickZzz = createFacePicker(zzzFacePool())
+  // 头像跟游戏走：原神只用 meta-gs、星铁只用 meta-sr、绝区零只用 ZZZ 的方形头像
+  // （合成一个池子时，原神行会顶一张星铁角色的脸）
+  const pickFace = {
+    gs: createFacePicker(facePool('gs').map(miaoAssetUrl)),
+    sr: createFacePicker(facePool('sr').map(miaoAssetUrl)),
+    zzz: createFacePicker(zzzFacePool())
+  }
   const uids = (view?.games || []).map(game => ({
     key: game.key,
     name: game.name,
@@ -165,7 +170,7 @@ export function toUidListView (view) {
       // 原神/星铁取 miao 的角色头像，绝区零取 ZZZ-Plugin 下载的方形头像；都按 uid 稳定，
       // 两个插件都没装时为空串（页面留白）
       // 行上自带 face（历史数据）优先；否则原神/星铁取 miao 头像、绝区零取 ZZZ-Plugin 头像
-      face: row.face ? miaoAssetUrl(row.face) : (game.key === 'zzz' ? pickZzz() : pickMiao()),
+      face: row.face ? miaoAssetUrl(row.face) : (pickFace[game.key] ? pickFace[game.key]() : ''),
       banner: row.banner || '',
       zzz_banner: game.key === 'zzz'
     }))

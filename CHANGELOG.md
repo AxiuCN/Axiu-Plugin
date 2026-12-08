@@ -2,6 +2,8 @@
 
 ## 2.11.3
 
+- **修 `#uid` 头像不随游戏**：`facePool()` 把 miao 的 `meta-gs` 与 `meta-sr` 合成了一个池子，于是原神行可能顶一张星铁角色的脸、星铁行也可能拿到原神角色。现在按游戏分池（`facePool(game)`），`toUidListView()` 按行所属游戏发牌：原神只用 `meta-gs`、星铁只用 `meta-sr`、绝区零只用 ZZZ-Plugin 的方形头像；该游戏没有可用图时留白，不跨游戏借。
+- **修 Windows CI 上 `account-model` 全线转红（15 条）**：新增的规则提取断言按 `\n` 切源码，而 Windows 检出是 CRLF，行尾多一个 `\r` 让 `const RE_uid = /.../i` 这类行尾锚定的匹配全落空（只剩 3 条内联规则，5 条里少 2 条）→ 15 条断言连带失败。改为 `split(/\r?\n/)`。本机复现：把 `apps/account.js` 转成 CRLF 且用旧切法 → 15 条红；换新切法 → 全绿。
 - **修 `#刷新ck` 按 uid 重复换票**：stoken YAML 是按游戏 UID 存的，一个米游社账号有原神 + 星铁两个角色就有两条；原实现逐 uid 换票，同一份 stoken 换了两轮（多两次 Passport 请求、多两次写库、多两次角色列表查询）。现在走 `listSkAccounts()` 按 stuid 聚合，每个账号只换一次票，转发消息每块标「账号 <stuid>（UID: …）」。
 - **修查询路径不吃换票失败冷却**：`refreshAndRetry`（MysApi 查询触发）原先只写失败缓存不读，接口抖动时几十个请求各换一次票；现在与 `refreshCkByLtuid`（签到）共用同一份 10 分钟缓存。
 - **修单个坏 stoken 文件拖垮全局查找**：`getBingStoken()` 原先直接 `YAML.parse` 每个文件且无逐文件兜底，一个坏文件就让整轮查找抛错、`findStokenByLtuid` 连带放弃外部目录——表现成「所有人 CK 到期都不再自动续」。现在逐文件走 `readStokenFile()`（自带 try/catch），坏的那条只丢一条。
