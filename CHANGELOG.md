@@ -47,6 +47,11 @@
 - **失败口径分清「没 CK」与「没数据」**：`#探索` / `#原石` 在 UID 有绑定但没 CK 时改为打日志 `无可用 CK uid=…`（此前静默 `continue`，日志只剩一句「未取到数据」，这次排查绕了远路）并回执 `未找到与 UID xxx 绑定的 CK，请「#扫码登录」`。
 - **修 CI 红**：`signin.cloud.genshin` 默认改 true 之后，e2e `01-signin-status` 仍在断言「云游戏：关闭」，四个 job 全挂在同一条；断言改为「云游戏：云原神 开启」+「#云游戏扫码登陆」（CI 无授权 → 未授权），`test/README.md` 的场景表同步。
 - 测试：新增 `test/mys-user-pool.test.mjs` 11 条（池空兜底、回填后不再扫表、无归属/CK 为空不凑数、分配路径不扫表、跨游戏 UID 不认）；变异验证：把兜底改回 `return false` 会让 6 条转红。全量 **47 套全绿**。
+- **抽出启动层 `modules/startup/`**：`index.js` 只保留配置初始化、版本门告警、`gsCfg` 初始化与 `apps` 加载；一次性 / 跨重启的工作交给编排器（`runStartup()` 不 await，单任务失败只告警，顺序为 清理 → 查询池 → 签到补跑）。任务表 `TASKS` 里为 `genshinVersionGate`（版本门 + 主人通知）与 `masterNotify`（启动结果汇总）留了注释位，下次做时加一行即可。
+- **每日签到断点重跑**：重启 / 崩溃 / 更新导致当天 05:00 那次没跑时，启动后补一次。判定不解析 cron，而是问 node-schedule「下一次触发是否还落在今天」；跑过的痕迹是 Redis 的 `Axiu:signin:state:<日期>`（成功结束才写，崩了不写）；补跑**静默**——不发开始通知、不发报告，只写日志与标记；用 `lock: 'try'` 不排队；只在启动时检测，不设运行中 / 过期阈值。开关 `signin.resumeMissed` 默认开（四处配置同步）。
+- **批量链路抽到 `modules/signin/batch.js`**：锁 → 随机延迟 → 开始通知 → 报告 → 运行标记合成 `runBatchSignin({ reason, silent, lock, onStart })`，定时 / `#全部签到` / 启动补跑共用；`apps/signin.js` 退回命令层。`test/signin-report` 与 `test/review-b-fixes` 的源码断言随之改读新文件。
+- **临时清理进启动层**：`model/LegacyCleanup.js` → `modules/startup/tasks/legacyCleanup.js`（仍是**整份文件临时**，2026-12-31 到期整体删除），调用点只剩 `TASKS` 里的一行。
+- 测试：新增 `startup-orchestration` 9 条、`signin-resume` 19 条、`signin-batch` 8 条、`legacy-cleanup` 7 条；变异验证——去掉 done 判定 / 去掉失败隔离 / 漏清 `.git/config` 分别让对应断言转红。全量 **51 套全绿**。
 - **版本停在 2.11.0，不进 3.0.0**：B 层是结构变更（minor），但产品侧还有一批待修 bug，未到能用的程度；3.0.0 等这批修完再评估。
 
 ## 2.10.4

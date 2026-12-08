@@ -34,10 +34,6 @@ if (fs.existsSync(genshinApps)) {
 gsCfg.copyPath();
 gsCfg.startGT();
 
-// 退役子模块残留清理（临时机制，见 model/LegacyCleanup.js）
-const { runLegacyCleanup } = await import('./model/LegacyCleanup.js');
-await runLegacyCleanup();
-
 const files = await readdir('./plugins/Axiu-Plugin/apps').catch((err) => {
   logger.error(err);
 });
@@ -59,13 +55,12 @@ for (let i in appFiles) {
   apps[name] = ret[i].value[Object.keys(ret[i].value)[0]];
 }
 
-// ---- 查询池重建 ----
-// 「哪条 CK 查过哪个 UID」的池子是按日过期的 Redis 键，重启后必然是空的；
-// 不重建的话，只认本人 CK 的查询（#体力 / #探索 / #原石）会误判成「没有 CK」。
-// 异步执行、只写 Redis 不联网，不阻塞插件加载。
-import('./compat/mys/mysInfo.js')
-  .then(({ default: MysInfo }) => MysInfo.initUserCk())
-  .catch((err) => logger.warn(`[Axiu-Plugin] 查询池重建失败：${err?.message ?? err}`))
+// ---- 启动编排 ----
+// 清理 / 查询池重建 / 签到断点重跑都在 modules/startup/，这里只负责发起，
+// 不 await：单任务失败只记 warn，绝不拖住插件加载（框架 plugin_load_timeout 只有 60 s）。
+import('./modules/startup/index.js')
+  .then(({ runStartup }) => runStartup())
+  .catch((err) => logger.warn(`[Axiu-Plugin][启动] 编排异常: ${err?.message ?? err}`))
 
 logger.info('Axiu-Plugin载入成功 owo');
 logger.info('----Axiu-Plugin----');

@@ -116,6 +116,12 @@ export function getSchema () {
       componentProps: { min: 0, max: 720, placeholder: '0' }
     },
     {
+      field: 'signin.resumeMissed',
+      label: '启动时补跑',
+      bottomHelpMessage: '插件启动时如果今天的定时签到已错过（重启 / 崩溃 / 更新），静默补跑一次：只写日志，不发通知与报告',
+      component: 'Switch'
+    },
+    {
       field: 'signin.reportGroups',
       label: '报告群号',
       bottomHelpMessage: '逗号分隔，为空则只发 master 私聊',

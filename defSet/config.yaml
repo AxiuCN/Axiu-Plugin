@@ -62,6 +62,8 @@ signin:
   reportGroups: ${signin_reportGroups}
   # 随机延迟上限（分钟），0 = 不延迟；用来把签到摊开，避免整点同时打米游社
   randomDelayMin: ${signin_randomDelayMin}
+  # 启动时补跑当天错过的定时签到（静默，只写日志）
+  resumeMissed: ${signin_resumeMissed}
   # 过码最大重试次数
   captchaRetries: ${signin_captchaRetries}
   # 是否按 MihoyoBBSTools 的节奏（每个 UID / 版块之间等 2-8 秒，过码重放前等 6-15 秒）

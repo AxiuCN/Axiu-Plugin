@@ -49,9 +49,11 @@ console.log('=== 定时任务拿不到锁时排队等待，而不是整天跳过
 console.log('=== 签到入口接线（静态约束） ===')
 {
   const src = fs.readFileSync(path.join(pluginRoot, 'apps/signin.js'), 'utf8')
+  // 批量链路已抽到 modules/signin/batch.js：命令层只声明锁定策略，锁实现与排队在批量层
+  const batch = fs.readFileSync(path.join(pluginRoot, 'modules/signin/batch.js'), 'utf8')
   check('命令侧用按 QQ 的用户锁', /tryAcquireUser\(qq\)/.test(src))
-  check('批量命令用批量锁', /tryAcquireBatch\('manual-all'\)/.test(src))
-  check('定时任务排队等锁', /acquireBatchWaiting\('cron'\)/.test(src))
+  check('批量命令用批量锁（拿不到即放弃）', /lock: 'try'/.test(src))
+  check('定时任务排队等锁', /lock: 'wait'/.test(src) && /acquireBatchWaiting\(/.test(batch))
   check('签到只按 CK 判定（不再有 profile/注册命令）', !src.includes('注册自动签到') && !src.includes('注册本群签到'))
 }
 

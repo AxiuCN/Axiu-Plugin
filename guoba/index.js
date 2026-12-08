@@ -71,6 +71,7 @@ const TEMPLATE_VARS = {
   'signin.notifyGroup': 'signin_notifyGroup',
   'signin.reportGroups': 'signin_reportGroups',
   'signin.randomDelayMin': 'signin_randomDelayMin',
+  'signin.resumeMissed': 'signin_resumeMissed',
   'signin.captchaRetries': 'signin_captchaRetries',
   'signin.pace': 'signin_pace',
   'srChallenge.enabled': 'srChallenge_enabled',
@@ -215,6 +216,7 @@ export function supportGuoba () {
           'signin.notifyGroup': signinNotifyGroup === undefined ? true : !!signinNotifyGroup,
     'signin.randomDelayMin': Number(signinRandomDelayMin) || 0,
     'signin.reportGroups': signinReportGroups ? String(signinReportGroups).split(/[,，\s]+/).filter(Boolean) : [],
+          'signin.resumeMissed': readField(cfg, 'signin.resumeMissed') ?? true,
           'signin.captchaRetries': readField(cfg, 'signin.captchaRetries') ?? 3,
           'signin.pace': readField(cfg, 'signin.pace') ?? true,
 

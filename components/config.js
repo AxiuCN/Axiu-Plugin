@@ -48,6 +48,8 @@ const defaultConfig = {
     notifyGroup: true,
     // 随机延迟上限（分钟），0 = 不延迟：把签到摊开，避免整点同时打米游社
     randomDelayMin: 0,
+    // 启动时补跑当天错过的定时签到（静默，只写日志）
+    resumeMissed: true,
     reportGroups: '',
     captchaRetries: 3,
     pace: true

@@ -1,5 +1,5 @@
 /**
- * 一次性磁盘清理 —— 整份文件都是临时的，到期（2026-12-31）整体删除
+ * 一次性磁盘清理 —— **整份文件都是临时的**，到期（2026-12-31）整体删除
  *
  * 只处理**已退役**的路径，不动仍在使用的子模块与用户数据：
  *   ① `pruneRetiredSubmodules()`：MihoyoBBSTools 的三处子模块残留
@@ -7,6 +7,9 @@
  *
  * 为什么需要：`git pull` 不会删除子模块的工作目录（它带自己的 .git，对主仓库是未跟踪内容），
  * 留着就是几十 MB 死代码 + 用户旧凭据副本。
+ *
+ * 到期处理方式（与 Atlas 的 LegacyCleanup 同一套口径）：
+ * **删本文件 + `modules/startup/index.js` 里的一行 + `test/legacy-cleanup.test.mjs` + 各册对应段落**。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -102,14 +105,15 @@ export async function pruneRetiredSubmodules (deps = {}) {
 }
 
 /**
- * 启动编排入口
+ * 启动任务入口
  * @param {{root?: string}} [deps]
- * @returns {Promise<void>}
+ * @returns {Promise<{removed: string[]}>}
  */
 export async function runLegacyCleanup (deps = {}) {
   try {
-    await pruneRetiredSubmodules(deps)
+    return await pruneRetiredSubmodules(deps)
   } catch (err) {
     logger?.warn(`[Axiu-Plugin][LegacyCleanup] 清理异常: ${err.message}`)
+    return { removed: [] }
   }
 }

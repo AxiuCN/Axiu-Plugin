@@ -35,7 +35,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 抽卡记录导入导出 | `apps/gachaTransfer.js` | `message` | `rule[]`（`#导入记录` / `#导出记录`，星铁走 `*` 前缀；群聊需「强制」） | all |
 | 全部抽卡记录 | `apps/gachaAllLog.js` | `message` | `rule[]`（`#全部记录` / `#全部抽卡记录`，星铁走 `*` 前缀；单池记录与统计归 miao） | all |
 | 兑换码 | `apps/exchange.js` | `message` | `rule[]`（`#兑换码` 四游戏查询；`#兑换码使用 <cdk>` 仅国际服） | all |
-| 米游社签到 | `apps/signin.js` | `message` + `task[]` | `rule[]`（`#签到` / `#签到状态` / `#全部签到` + 1 个定时任务）；有 CK 才签，社区签到默认开、帖子任务默认关 | all（`#全部签到` 为 master） |
+| 米游社签到 | `apps/signin.js`（批量链在 `modules/signin/batch.js`） | `message` + `task[]` | `rule[]`（`#签到` / `#签到状态` / `#全部签到` + 1 个定时任务）；有 CK 才签，社区签到默认开、帖子任务默认关 | all（`#全部签到` 为 master） |
 | 圣遗物/遗器总榜 | `apps/artisRank.js` | `message` | `rule[]`（本群 `#圣遗物总榜` / `#遗器总榜` + 全局 `#全局圣遗物总榜` / `#全局遗器总榜`，星铁走 `*` 前缀，2 条 rule 共用一个 fnc） | all |
 | 排行榜定时刷新 | `apps/rankRefresh.js` | `task[]` | `task[]`（`排行榜定时刷新`，cron 取 `rankRefresh.schedule`，默认关闭） | — |
 | 插件帮助 | `apps/help.js` | `message` | `rule[]`（`#Axiu帮助` / `#阿修帮助` / `#记录帮助` / `#抽卡帮助`，两张图共用 `resources/help/help-cfg.js`） | all |
@@ -47,7 +47,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 
 | 想了解 / 要改的东西 | 先读 |
 |---|---|
-| 目录结构、分层职责、入口加载、跨插件依赖、框架全局依赖、Redis 键 | [`docs/架构.md`](docs/架构.md) |
+| 目录结构、分层职责、入口加载、启动编排（`modules/startup/`）、跨插件依赖、框架全局依赖、Redis 键 | [`docs/架构.md`](docs/架构.md) |
 | 配置三层结构、`TEMPLATE_VARS`、群配置双格式、`AXIU_CONFIG_DIR` 重定向 | [`docs/配置.md`](docs/配置.md) |
 | 米游社过码（captchaHandler / test_nine / GT-Manual） | [`docs/模块-过码.md`](docs/模块-过码.md) |
 | 扫码登录、原神/星铁抽卡记录、星铁 CK 自动刷新 | [`docs/模块-扫码与抽卡.md`](docs/模块-扫码与抽卡.md) |

@@ -60,6 +60,9 @@ signin:
   notifyGroup: true
   reportGroups: ""
   randomDelayMin: 0
+  # 插件启动时，如果今天的定时签到已经错过（重启 / 崩溃 / 更新），静默补跑一次：
+  # 只写日志与运行标记，不发通知、不发报告
+  resumeMissed: true
   # 过码最大重试次数
   captchaRetries: 3
   # 是否按 MihoyoBBSTools 的节奏（每个 UID / 版块之间等 2-8 秒，过码重放前等 6-15 秒）

@@ -19,6 +19,6 @@
 
 1. `git pull` **不会**删除子模块的工作目录（它带自己的 `.git`，对主仓库是未跟踪内容），旧代码与旧配置会留在磁盘上。
 2. 插件启动时会自动清理：删掉 `tool/MihoyoBBSTools/MihoyoBBSTools/` 工作目录、从 `.git/config` 摘掉残留的 `submodule.tool/MihoyoBBSTools/…` 段、并删除 `.git/modules/tool/MihoyoBBSTools/`。**只处理这个退役路径**，不动其它子模块。
-3. 该清理是**临时机制**（2.10.0 引入，计划 2026-12-31 后删除），逻辑在 `model/LegacyCleanup.js` 的 `pruneRetiredSubmodules()`。
+3. 该清理是**临时机制**（2.10.0 引入，计划 2026-12-31 后删除），逻辑在 `modules/startup/tasks/legacyCleanup.js` 的 `pruneRetiredSubmodules()`（启动层任务 `legacyCleanup`）。
 4. 旧的 `config/MihoyoBBSTools_config.yaml`（含 cookie/stoken 副本）随本次升级**一并删除、不做备份**——凭据本身还在框架用户库与 stoken 目录里，签到不再需要副本。
 5. 签到改为 `#签到`（有 CK 即签），不再需要任何注册命令。
