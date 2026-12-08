@@ -39,6 +39,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 圣遗物/遗器总榜 | `apps/artisRank.js` | `message` | `rule[]`（本群 `#圣遗物总榜` / `#遗器总榜` + 全局 `#全局圣遗物总榜` / `#全局遗器总榜`，星铁走 `*` 前缀，2 条 rule 共用一个 fnc） | all |
 | 排行榜定时刷新 | `apps/rankRefresh.js` | `task[]` | `task[]`（`排行榜定时刷新`，cron 取 `rankRefresh.schedule`，默认关闭） | — |
 | 插件帮助 | `apps/help.js` | `message` | `rule[]`（`#Axiu帮助` / `#阿修帮助` / `#记录帮助` / `#抽卡帮助`，两张图共用 `resources/help/help-cfg.js`） | all |
+| genshin 版本切换 | `apps/genshinSwitch.js` | `message` | `rule[]`（`#切换genshin` / `#关闭genshin切换提示`） | master |
 
 
 **添加新功能最小步骤**：`apps/` 下新建 `.js` → export 继承 `plugin` 的 class → 重启即可（`index.js` 自动发现）。
@@ -57,7 +58,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 圣遗物/遗器总榜、排行榜定时刷新（miao 群排行摊平） | [`docs/模块-圣遗物总榜.md`](docs/模块-圣遗物总榜.md) |
 | 入群审核、代发言、插件帮助 | [`docs/模块-审核与杂项.md`](docs/模块-审核与杂项.md) |
 | 兑换码（act_id 发现、过期时间规则、国际服兑换） | [`docs/模块-兑换码.md`](docs/模块-兑换码.md) |
-| compat 层（Genshin 模型兼容契约、真实消费面、逐模块差异） | [`docs/compat.md`](docs/compat.md) |
+| compat 层（Genshin 模型兼容契约、真实消费面、逐模块差异、**版本门与一键切换**） | [`docs/compat.md`](docs/compat.md) |
 | 命令归属、B 层删 genshin `apps/` 的影响范围与处置结论 | [`docs/命令归属与B层删除范围.md`](docs/命令归属与B层删除范围.md) |
 | 回归套件的运行、前置与编写规范 | [`docs/测试.md`](docs/测试.md) |
 | 待办与审核跟踪（第四轮 12 项、修复分批、未定口径） | [`docs/待办-审核跟踪.md`](docs/待办-审核跟踪.md) |

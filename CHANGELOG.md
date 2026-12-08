@@ -56,6 +56,10 @@
 - **`#全部签到` 保持「本轮」口径**：不读已完成、不跳过、不合并、也不写当日结果，避免手工补签污染定时口径。
 - **锁改挂 `globalThis[Symbol.for('axiu.signin.lock')]`**：热重载会重新 import `lock.js`，模块级锁被重置会让新实例以为没人在跑，出现双跑。
 - 测试：`signin-batch` 8 → 19 条（崩溃后已完成的落盘、续跑跳过、当日累计合并、手动本轮口径、合并规则）；变异验证——去掉 `skipQq` 传递 / 去掉合并分别让对应断言转红。
+- **启动层加 genshin 版本门**：`plugins/genshin` 不是 `AxiuCN/Genshin-Plugin` 的 `main` 时，私聊 master 提示可直接切到特化版（正文逐字取自维护者文案，含「社区改版可能更强，谨慎选择」）；是特化版则写 `data/genshin/verified.json`，之后启动只查这个文件、不再调 git。判定只看 `origin` + 分支，不看目录结构。
+- **`#切换genshin`**：整目录备份到 `plugins/genshin.bak/genshin`（备份里的 `index.js` 在第二层，框架不会加载），再 `--depth 1` 浅克隆我们的 main 换位；克隆/换位失败一律回滚，不留空的 `plugins/genshin`；已有旧备份直接拒绝。`#关闭genshin切换提示` 写同一个标记文件（三种来源共用，避免两份文件语义冲突）。
+- **移除 index.js 里的内联版本告警**：检测逻辑整体进启动任务 `genshinGate`，`index.js` 只保留加载与编排。
+- 测试：新增 `genshin-gate` 32 条、`genshin-switch` 23 条（含克隆失败回滚、文案整串比对）；`startup-orchestration` 改为四条任务。全量 **53 套全绿**。
 - **版本停在 2.11.0，不进 3.0.0**：B 层是结构变更（minor），但产品侧还有一批待修 bug，未到能用的程度；3.0.0 等这批修完再评估。
 
 ## 2.10.4

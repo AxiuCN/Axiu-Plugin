@@ -185,3 +185,37 @@
 | `User` 旧数据迁移 | `loadOldData*` / `loadOldUid` / `userAdmin` / `bindNoteUser` 显式未提供（返回 `false` + 告警） | 不做 |
 | `GachaLog` 渲染字段 | `randData` / `screenData` / `luckPercent` 依赖渲染层，不提供 | 不做 |
 | 公共 CK 命令入口 | `initPubCk` 已按 `mys.pubCk` 读取，但 Axiu 不提供 `#配置ck` / `#使用用户ck` 一类写入入口，该能力只对生态生效 | 先不做（2026-12-03 定，有需求再议） |
+---
+
+## 8. Genshin-Plugin 版本门与一键切换
+
+B 层之后，只有 `AxiuCN/Genshin-Plugin` 的 `main`（模型转发门面）才和 Axiu 配套；通用版照样能跑，但特化能力不生效。启动层因此多了一个 `genshinGate` 任务。
+
+**判定**（只看仓库身份，不看目录结构）：
+
+| 情况 | 结果 |
+|---|---|
+| `plugins/genshin` 不存在 | 跳过（没装，提示无意义） |
+| 无 `.git` | 不是 → 提示 |
+| `origin` 归一化后 ≠ `axiucn/genshin-plugin` | 不是 → 提示 |
+| 分支 ≠ `main`（含 detached HEAD） | 不是 → 提示 |
+| 全中 | 是 → 写标记，不提示 |
+
+**标记**：`data/genshin/verified.json`，三种来源共用同一个文件——启动检测确认（`detected`）、`#切换genshin` 成功（`switched`）、`#关闭genshin切换提示`（`muted`）。文件存在即跳过检测与提示，避免每次启动都跑 git。
+
+**提示**：不是特化版时私聊 master，正文逐字取自维护者的 `.dsh/文案.md`（运行时用 `components/genshinNotice.js` 的常量，`.dsh/` 不入库）。同一进程只提示一次，真重启再提示；只发 master、不发群。
+
+**`#切换genshin`**（master）：不 checkout / 不 pull，整目录备份后重新浅克隆。
+
+```
+plugins/genshin  →  plugins/genshin.bak/genshin   （备份，index.js 在第二层，不会被加载）
+git clone --depth 1 --branch main https://github.com/AxiuCN/Genshin-Plugin.git plugins/.genshin.new
+plugins/.genshin.new  →  plugins/genshin           （换位）
+```
+
+- 备份结构 `genshin.bak/genshin/` 是刻意的：框架只扫 `plugins/<目录>/index.js` 与 `plugins/<目录>/*.js` 这一层文件，子目录直接跳过，所以备份里的 `index.js` 不会被当插件加载。
+- 失败一律回滚：克隆或换位出错时删临时目录、把备份移回原位，绝不留下空的 `plugins/genshin`。
+- 已有 `genshin.bak/genshin` 时直接拒绝（不覆盖旧备份）。
+- 切换后需重启 bot：已加载的模块不会因为磁盘变了而更新。
+
+**命令**：`#切换genshin` / `#关闭genshin切换提示`，均 master。关闭提示后想恢复检测，删 `data/genshin/verified.json` 即可（不提供开启命令）。

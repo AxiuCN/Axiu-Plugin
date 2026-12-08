@@ -15,9 +15,7 @@ import schedule from 'node-schedule'
 import { getPluginConfig } from '../../../components/config.js'
 import { isDone, signinDay } from '../../signin/state.js'
 import { runBatchSignin } from '../../signin/batch.js'
-
-const ADAPTER_WAIT_MS = 10 * 60 * 1000
-const ADAPTER_POLL_MS = 10 * 1000
+import { waitForAdapter } from '../adapter.js'
 
 const pad2 = v => String(v).padStart(2, '0')
 
@@ -54,27 +52,6 @@ export function missedToday ({ cron, now = new Date(), createJob = schedule.sche
   } finally {
     try { job?.cancel?.() } catch { /* 取不到就交给 GC */ }
   }
-}
-
-/**
- * 等 OneBot 适配器连上（启动时还没有连接，直接发报告会全失败）
- * @param {{timeoutMs?: number, intervalMs?: number, bot?: object, sleep?: Function}} [options]
- * @returns {Promise<boolean>}
- */
-export async function waitForAdapter ({
-  timeoutMs = ADAPTER_WAIT_MS,
-  intervalMs = ADAPTER_POLL_MS,
-  bot = globalThis.Bot,
-  sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-} = {}) {
-  const ready = () => Object.keys(bot?.bots || {}).length > 0
-  if (ready()) return true
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    await sleep(intervalMs)
-    if (ready()) return true
-  }
-  return false
 }
 
 /**

@@ -11,18 +11,19 @@
 import { runLegacyCleanup } from './tasks/legacyCleanup.js'
 import { rebuildQueryPool } from './tasks/queryPool.js'
 import { resumeMissedSignin } from './tasks/signinResume.js'
+import { genshinGate } from './tasks/genshinGate.js'
 
 /**
  * 任务表（顺序执行）
  *
  * 预留（下次做，先占位；实现后把注释换成 entry 即可）：
- * - `genshinVersionGate`：检测 genshin 是否仍是「自带 apps/」的旧版，并做主人通知
- * - `masterNotify`      ：启动结果（哪个任务失败）的 master 私聊汇总
+ * - `masterNotify`：启动结果（哪个任务失败）的 master 私聊汇总
  */
 const TASKS = [
   { name: 'legacyCleanup', run: deps => runLegacyCleanup(deps) },
   { name: 'queryPool', run: deps => rebuildQueryPool(deps) },
-  { name: 'signinResume', run: deps => resumeMissedSignin(deps) }
+  { name: 'signinResume', run: deps => resumeMissedSignin(deps) },
+  { name: 'genshinGate', run: deps => genshinGate(deps) }
 ]
 
 /**

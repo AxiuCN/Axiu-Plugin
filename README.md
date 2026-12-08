@@ -31,6 +31,21 @@ git -C ./plugins/Axiu-Plugin submodule update --init -- tool/test_nine/test_nine
 pnpm install --filter=Axiu-Plugin
 ```
 
+### Genshin-Plugin 版本说明
+
+本插件与 [AxiuCN/Genshin-Plugin](https://github.com/AxiuCN/Genshin-Plugin)（`main` 分支）配套：它只是模型转发门面，命令全部由 Axiu-Plugin 提供。
+
+**装通用版也能跑**，但下面这些能力不会生效：原生链路加固、Cookie 失效自动刷新、原生命令归属统一、Atlas-Plugin 的角色别名扩展（装了才有）。
+
+启动时若检测到当前 Genshin-Plugin 不是阿修特化版，bot 会私聊主人提示一次（该提示每次启动都会发，可关闭）：
+
+| 命令 | 作用 |
+|---|---|
+| `#切换genshin` | 把 `plugins/genshin` 备份到 `plugins/genshin.bak/genshin`，再拉取 AxiuCN 版（需重启生效） |
+| `#关闭genshin切换提示` | 之后启动不再提示（想恢复检测：删 `data/genshin/verified.json`） |
+
+> 社区里有对 Genshin 做过很强改造的版本。切换会整目录备份，但生效的是我们的 `main`，你原来的特性不会自动带过来——切换前请自行确认。
+
 ## 功能
 
 ### 扫码登录

@@ -22,14 +22,6 @@ if (!fs.existsSync(configFile) && fs.existsSync(exampleFile)) {
   logger.info('[Axiu-Plugin] 已从 config.yaml.example 创建配置文件')
 }
 
-// ---- 版本门 ----
-// B 层之后 genshin 只剩 model/ 转发桩；如果它仍带 apps/，两边会同时注册同名命令，
-// 用户会看到重复回答或「权限不足」这类怪现象。这里只告警，不阻断加载。
-const genshinApps = path.join(process.cwd(), 'plugins/genshin/apps')
-if (fs.existsSync(genshinApps)) {
-  logger.warn('[Axiu-Plugin] 检测到 genshin 仍是旧版（自带 apps/）——命令会与 Axiu 重复；请更新 Genshin-Plugin 到转发门面版本。')
-}
-
 // 验证码配置初始化 + GT-Manual 启动
 gsCfg.copyPath();
 gsCfg.startGT();

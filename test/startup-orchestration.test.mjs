@@ -5,7 +5,7 @@
  * - 任务按 TASKS 顺序执行
  * - 单个任务抛错不影响后续任务，也不把异常抛给调用方（index.js 不 await 它，抛了就没人接）
  * - 返回逐项结果（ok / error）
- * - 预留位：genshin 版本门与主人通知下次做，当前只在任务表里留注释位，不得提前执行
+ * - 任务表：四条（清理 / 查询池 / 签到补跑 / genshin 版本门）+ 一个预留位（masterNotify）
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -35,11 +35,11 @@ console.log('=== 顺序与失败隔离 ===')
 console.log('=== 默认任务表 ===')
 {
   const names = TASKS.map(t => t.name)
-  check('默认跑三条：清理 / 查询池 / 签到补跑', names.join(',') === 'legacyCleanup,queryPool,signinResume', names.join(','))
+  check('默认跑四条：清理 / 查询池 / 签到补跑 / genshin 版本门',
+    names.join(',') === 'legacyCleanup,queryPool,signinResume,genshinGate', names.join(','))
   const src = fs.readFileSync(path.join(pluginRoot, 'modules/startup/index.js'), 'utf8')
-  check('为 genshin 版本门留了位置', src.includes('genshinVersionGate'))
   check('为主人通知留了位置', src.includes('masterNotify'))
-  check('预留项不参与当前执行', !names.includes('genshinVersionGate') && !names.includes('masterNotify'))
+  check('预留项不参与当前执行', !names.includes('masterNotify'))
 }
 
 console.log('=== 无依赖注入时也不炸 ===')
