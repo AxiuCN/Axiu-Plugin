@@ -22,7 +22,7 @@ process.env.AXIU_STOKEN_DIR = stokenDir
 /** 按 ltuid 末两位生成角色，保证各测试用户互不共用账号 */
 const uidOf = (prefix, ltuid) => `${prefix}00000${ltuid.slice(-2)}`
 const ROLES = {}
-for (const ltuid of ['96000001', '96000009', '96000011', '96000012', '96000013', '96000014', '96000015']) {
+for (const ltuid of ['96000001', '96000009', '96000011', '96000012', '96000013', '96000014', '96000015', '96000016']) {
   const games = ['96000009', '96000012', '96000014'].includes(ltuid)
     ? [['hk4e_cn', '1'], ['hkrpg_cn', '2']]
     : [['hk4e_cn', '1'], ['hkrpg_cn', '2'], ['nap_cn', '3']]
@@ -242,19 +242,66 @@ console.log('=== 命令规则认游戏前缀（*uid / %uid 靠框架改写成 #�
   /** 规则里出现了 `RE_xxx` 常量时上面只抓到常量本身，这里把引用也算上 */
   const accepts = msg => rules.some(re => re.test(msg))
 
-  check('抓到 5 条规则（3 条内联 + 2 条常量）', rules.length === 5, String(rules.length))
+  check('抓到 6 条规则（3 条内联 + 3 条常量）', rules.length === 6, String(rules.length))
   for (const msg of ['#uid', '#uid1', '#我的ck', '#我的sk', '#检查ck状态',
-    '#删除uid1', '#删除ck1', '#删除sk1', '#删除stoken2']) {
+    '#删除uid1', '#删除ck1', '#删除sk1', '#删除stoken2',
+    '#删除uid 1', '#删除ck 2', '#解绑uid1', '#解绑stoken1',
+    '#绑定uid 123456789', '#绑定 123456789', '#绑定uid+123456789']) {
     check(`无前缀仍命中：${msg}`, accepts(msg), '')
   }
   for (const msg of ['#星铁uid', '#星铁uid1', '#绝区零uid', '#绝区零uid1',
     '#星铁删除uid1', '#绝区零删除sk1', '#星铁我的ck', '#星铁我的sk', '#绝区零检查ck状态',
-    '#原神uid2', '#原神删除ck1']) {
+    '#原神uid2', '#原神删除ck1',
+    '#星铁绑定uid 200000001', '#绝区零绑定 100000001', '#绝区零删除uid 2', '#星铁解绑sk1']) {
     check(`带游戏名仍命中：${msg}`, accepts(msg), '')
   }
-  for (const msg of ['#绑定uid 123456789', '#星铁绑定uid 123456789', '#星铁uid 1', '#删除uid 1']) {
+  for (const msg of ['#绑定uid 12345', '#绑定uid abc', '#绑定 12345', '#星铁uid 1', '#删除uid abc']) {
     check(`不该命中的不命中：${msg}`, !accepts(msg), '')
   }
+}
+
+console.log('=== 删 sk 不越界销毁别人名下的 CK ===')
+{
+  // QQ-A 持有 CK；QQ-B 只有同一个账号的 sk 条目（双绑 / 扫码后 CK 绑定被拒都会留下这种状态）
+  const LT = '96000016'
+  await bindCk({ user_id: '60011' }, ckOf(LT))
+  await stokenStore.saveBingStoken('60012', {
+    [uidOf('1', LT)]: skEntry(LT, uidOf('1', LT), 'cn_gf01')
+  })
+  const b = await NoteUser.create('60012')
+  const viewB = await buildAccountView(b)
+  const row = viewB.rows.find(r => r.uid === uidOf('1', LT))
+  check('B 的视图里这一行来自 sk', row?.source === 'sk', JSON.stringify(row))
+  await deleteSk(b, row)
+  check('B 自己的 sk 条目被删掉', Object.keys(await stokenStore.getUserStoken('60012')).length === 0,
+    JSON.stringify(Object.keys(await stokenStore.getUserStoken('60012'))))
+  // 读库断言：NoteUser / MysUser 有实例缓存，看内存对象会掩盖「行被 destroy」
+  const { MysUserDB } = await importMod('model/db/index.js')
+  const aRow = await MysUserDB.find(LT)
+  check('A 名下的 CK 记录还在', aRow && aRow.ck === ckOf(LT), JSON.stringify(aRow && aRow.ck))
+}
+
+console.log('=== #绑定uid：只登记、不建 CK ===')
+{
+  const { accountManager } = await importMod('apps/account.js')
+  const app = new accountManager()
+  const replies = []
+  const mkEvent = msg => ({ user_id: '60021', msg, isPrivate: true, isGroup: false, reply: async m => replies.push(String(m)) })
+
+  await app.bindUid(mkEvent('#绑定uid 123456789'))
+  const u1 = await NoteUser.create('60021')
+  check('UID 登记到原神分区', u1.getUid('gs') === '123456789', u1.getUid('gs'))
+  check('没有任何 CK（只绑定不等于登录）', u1.hasCk === false)
+  check('回执引导扫码而不是只说成功', replies.join(' ').includes('#扫码登录'), replies.join(' '))
+
+  await app.bindUid(mkEvent('#星铁绑定uid 200000001'))
+  const u2 = await NoteUser.create('60021')
+  check('星铁前缀登记到星铁分区', u2.getUid('sr') === '200000001', u2.getUid('sr'))
+
+  replies.length = 0
+  await app.bindUid(mkEvent('#绑定uid 1234567'))
+  check('位数不对给提示且不写库', replies.join(' ').includes('8~10 位数字') && (await NoteUser.create('60021')).getUid('gs') === '123456789',
+    replies.join(' '))
 }
 
 console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')

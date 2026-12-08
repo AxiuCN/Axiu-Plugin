@@ -342,7 +342,11 @@ export default class NoteUser extends BaseModel {
         if ((db.ltuids || '').split(',').includes(String(ltuid))) owners.push(String(db.id))
       }
     } catch (err) {
-      logger?.error(`[Axiu-Plugin][NoteUser] 归属查询失败 ltuid:${ltuid}: ${err.message}`)
+      // fail-open（2026-12 定口径）：查不到归属就按「无归属」放行，不因为数据库抖动卡死正常绑定。
+      // 代价是「一 CK 一 QQ」可能漏拦，所以日志必须写明「已放行」，别让人以为拦截生效了。
+      logger?.error(
+        `[Axiu-Plugin][NoteUser] 归属查询失败 ltuid:${ltuid}，已按「无归属」放行（该账号可能被两个 QQ 绑定）: ${err.message}`
+      )
     }
     return owners
   }

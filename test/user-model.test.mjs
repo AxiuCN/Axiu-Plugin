@@ -117,6 +117,26 @@ console.log('=== 归属校验（一个 CK 只能对应一个 QQ）===')
   check('第二个用户的 ltuids 仍为空', !otherRow.ltuids, otherRow.ltuids)
 }
 
+console.log('=== 归属查询失败：放行但要写明（fail-open 口径）===')
+{
+  // 口径（2026-12）：查不到归属就按「无归属」放行，不因为数据库抖动卡死正常绑定；
+  // 代价是双绑可能漏拦，所以日志必须写明「已放行」
+  const errors = []
+  const origError = globalThis.logger.error
+  globalThis.logger.error = (...a) => errors.push(a.join(' '))
+  // 先把用户与账号建好再打桩：sequelize 的 findOne 内部会调 findAll，桩早了连建号都会炸
+  // 用独立 QQ：10003 给 bindCk 用、10004 是「被拒」用例、10005/10006 是失败分支
+  const third = await NoteUser.create('10007')
+  const sameCk = await MysUser.create('90000001')
+  const realFindAll = UserDB.findAll
+  UserDB.findAll = async () => { throw new Error('SQLITE_BUSY') }
+  await third.addMysUser(sameCk)
+  UserDB.findAll = realFindAll
+  globalThis.logger.error = origError
+  check('查询失败时仍然挂载（不卡死正常绑定）', third.hasCk === true, String(third.hasCk))
+  check('日志写明「已放行」而不是只报失败', errors.some(t => /归属查询失败/.test(t) && /放行/.test(t)), errors.join(' | '))
+}
+
 console.log('=== reqMysUid：一个 CK 多角色 ===')
 const mys2 = await MysUser.create('90000002')
 {

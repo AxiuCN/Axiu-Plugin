@@ -2,6 +2,7 @@
  *  视图：仅私聊（#我的ck / #我的sk），凭据泄漏警告
  *  列表：#uid 一张图（含来源标记；序号按游戏分区，每个分区从 1 起）
  *  删除：#删除uidN / #删除ckN / #删除skN（删除后重发 #uid 图）
+ *  绑定：#绑定uid 123456789（只登记 UID，不建 CK；不鼓励只绑定）
  *
  *  游戏分区由命令前缀决定，与 genshin 原版一致：不带前缀 = 原神，
  *  `*`（框架改写为 `#星铁`）= 星铁，`%`（`#绝区零`）= 绝区零。
@@ -12,6 +13,7 @@ import NoteUser from '../model/mys/NoteUser.js'
 import { buildAccountView, resolveRow, resolveCurrentRow, listSkAccounts, toUidListView } from '../model/mys/accountView.js'
 import { deleteUid, deleteCk, deleteSk } from '../model/mys/accountOps.js'
 import { checkCkStatus } from '../model/mys/checkCkStatus.js'
+import { isValidUid } from '../components/mysFields.js'
 import { render } from '../components/render.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
@@ -22,8 +24,10 @@ const GAME_NAME = { gs: '原神', sr: '星穹铁道', zzz: '绝区零' }
 const GAME_OF = { 原神: 'gs', 星铁: 'sr', 绝区零: 'zzz' }
 /** #uid / #uidN */
 const RE_UID = /^#(原神|星铁|绝区零)?uid(\d*)$/i
-/** #删除uidN / #删除ckN / #删除skN */
-const RE_DEL = /^#(原神|星铁|绝区零)?删除(uid|ck|sk|stoken)(\d*)$/i
+/** #删除uidN / #删除ckN / #删除skN（兼容原版的空格/加号写法与「解绑」别名） */
+const RE_DEL = /^#(原神|星铁|绝区零)?(删除|解绑)(uid|ck|sk|stoken)[\s+]*(\d*)$/i
+/** #绑定uid 123456789 / #绑定 123456789（uid 可省，数字位数放宽到 6~12 是为了给格式提示而不是静默） */
+const RE_BIND = /^#(原神|星铁|绝区零)?绑定(uid)?[\s+]*(\d{6,12})$/i
 
 /**
  * 账号命令的游戏分区：显式游戏名 > 框架按前缀设的 `e.game` > 原神
@@ -48,6 +52,7 @@ export class accountManager extends plugin {
         { reg: /^#(原神|星铁|绝区零)?(我的|查看)(sk|stoken)$/i, fnc: 'mySk', permission: 'all', log: true },
         { reg: RE_UID, fnc: 'uidCmd', permission: 'all', log: true },
         { reg: RE_DEL, fnc: 'delCmd', permission: 'all', log: true },
+        { reg: RE_BIND, fnc: 'bindUid', permission: 'all', log: true },
         { reg: /^#(原神|星铁|绝区零)?检查\s*c(oo)?k(ie)?\s*(状态)?$/i, fnc: 'checkCk', permission: 'all', log: true }
       ]
     })
@@ -142,6 +147,35 @@ export class accountManager extends plugin {
     return true
   }
 
+  // ==================== 绑定 UID ====================
+
+  /**
+   * #绑定uid 123456789 / *绑定uid 123456789 / #绑定 123456789
+   *
+   * 只登记 UID（`type: 'reg'`），不建立 CK——原版就有这条命令；
+   * 但口径仍是「不鼓励只绑定」：能查多少取决于有没有登录状态，回执要说明并引导扫码。
+   * @param {object} e 事件
+   * @returns {Promise<boolean>}
+   */
+  async bindUid (e) {
+    const match = e.msg.match(RE_BIND)
+    const uid = String(match?.[3] || '')
+    const game = cmdGame(e, match?.[1] || '')
+    if (!isValidUid(uid)) {
+      await e.reply('UID 格式不对（应为 8~10 位数字），例如 #绑定uid 123456789')
+      return true
+    }
+    const user = await NoteUser.create(e)
+    user.addRegUid(uid, game)
+    logger?.info(`${LOG_PREFIX}[账号管理] 登记 UID=${uid} game=${game} qq=${e.user_id}`)
+    await e.reply([
+      `已登记${GAME_NAME[game]} UID ${uid}`,
+      '这是「只绑定 UID」，不含登录状态',
+      `要查角色、体力、探索等自己的数据，请${QR_TIP}`
+    ].join('\n'))
+    return true
+  }
+
   // ==================== 删除 ====================
 
   /** #删除uidN / #删除ckN / #删除skN（序号指该游戏分区内的第 N 条） */
@@ -149,8 +183,8 @@ export class accountManager extends plugin {
     const match = e.msg.match(RE_DEL)
     if (!match) return false
     const namedGame = GAME_OF[match[1]] || ''
-    const kind = match[2].toLowerCase() === 'stoken' ? 'sk' : match[2].toLowerCase()
-    const index = Number(match[3] || 0)
+    const kind = match[3].toLowerCase() === 'stoken' ? 'sk' : match[3].toLowerCase()
+    const index = Number(match[4] || 0)
 
     // 注册 UID 必须点名：不带序号推不出「所属账号」
     if (!index && kind === 'uid') {

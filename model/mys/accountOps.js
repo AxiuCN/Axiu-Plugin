@@ -6,6 +6,7 @@
  */
 import stokenStore from '../stokenStore.js'
 import { buildAccountView } from './accountView.js'
+import { LOG_PREFIX } from '../../components/constants.js'
 
 /**
  * 删除手动注册的 UID
@@ -51,12 +52,13 @@ export async function deleteSk (user, row) {
   // 删 sk：同一 stoken 的多个角色条目会一并删除
   stokenStore.deleteStokenEntry(view.qq, anyUid)
 
-  // 连带删 CK（存在才删）
-  const { default: MysUser } = await import('./MysUser.js')
-  const mys = user.mysUsers?.[stuid] || await MysUser.create(stuid)
-  if (mys) {
-    user.mysUsers[stuid] = mys
+  // 连带删 CK：只删「自己名下」那份记录。
+  // QQ 有 sk 条目不等于该账号的 CK 记在自己名下（双绑、或扫码后 CK 绑定被拒都会留下这种状态），
+  // 这种情况下只删 sk，不去销毁别人名下的账号记录。
+  if (user.mysUsers?.[stuid]) {
     await user.delMysUser(stuid)
+  } else {
+    logger?.warn(`${LOG_PREFIX}[账号管理] ltuid:${stuid} 的 CK 不在当前 QQ 名下，只删 sk 条目`)
   }
 }
 
