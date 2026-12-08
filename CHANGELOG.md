@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.11.2
+
+- **修 `*uid` / `%uid` 等带游戏前缀的账号命令全部「没反应」**：框架在派发前会把 `*` / `%` / `星铁` / `绝区零` 改写成 `#星铁` / `#绝区零` 字面量并设好 `e.game`，而 `apps/account.js` 的 5 条规则是 `^#uid(\d*)$` 这种**不带游戏组**的写法，改写后一条都匹配不上——`*uid` / `*删除uid1` / `*删除ck` / `*我的ck` / `#星铁检查ck状态` 全部静默失败（原版 genshin 的正则里有 `(原神|星铁|绝区零|…)?`，所以原版没这问题）。5 条规则统一补可选游戏组，新增 `cmdGame()` 按「显式游戏名 > `e.game` > 原神」取分区。
+- **`#uid` 回退原版的分区序号**：此前为让三件删除命令共用一个号，把行号改成了全图连续（`rows.length + 1`）。代价是①与原版/生态习惯不一致（`*uid1` 本应是星铁第 1 条）②某个游戏新增一条会让后面所有游戏的号整体位移。现在**每个分区各自从 1 起**（与原版模板 `{{idx+1}}` 同口径）：`#uidN` / `#删除…N` 指该分区第 N 条，不带前缀 = 原神、`*` = 星铁、`%` = 绝区零；删除不带序号时，写了游戏名就只认该分区、不跨区兜底。**语义断代**：`#删除ck2` 由「全图第 2 行」变为「原神第 2 行」。`account-model` 48 → 81 条（分区序号、跨区不串、5 条规则的正/负例）；变异验证：序号退回全局 → 2 条转红，`RE_UID` 去掉游戏组 → 5 条转红。e2e 新增 `09-uid-prefix`：真实框架下发 `*uid` / `*我的ck`，验改写后仍被接住。
+
 ## 2.11.1
 
 - **修主人汇总从没发出去（路径深度）**：`modules/signin/batch.js` 与 `modules/startup/tasks/genshinGate.js` 里 `import('../../../lib/config/config.js')` 用的是搬迁前的深度——`modules/` 下要到 bot 根需 4 层、`modules/startup/tasks/` 下需 5 层，实际解析到不存在的 `plugins/lib/config/config.js` 与 `Axiu-Plugin/lib/config/config.js`，异常被 catch 成一行 warn。后果：定时签到的「开始今日签到（N 个账号）」与 master 私聊汇总自 `6a707c3`（抽出启动层）起**一次都没发出**（群报告走插件自己的 `signin.reportGroups`，所以群里看起来一切正常），genshin 版本提示同样发不出去。两处深度改正，并新增 `test/config-import-paths.test.mjs`（11 条）：按文件真实位置静态解析全部 `lib/config/config.js` 相对引用，必须一致落在 `<bot根>/lib/config/config.js`；变异验证：把 genshinGate 退回旧深度 → 2 条转红。

@@ -1,8 +1,8 @@
 /**
  * 账号视图 — 把 sk / ck / uid 三层合成一份「当前 QQ 的账号全貌」
  *
- * 视图与删除命令共用同一份数据与**全局序号**（`#uid` 图的行号），
- * 保证「图上第 N 行」与「#删除xx N」始终指同一条。
+ * 视图与删除命令共用同一份数据与**分区序号**（`#uid` 图里每个游戏分区各自从 1 开始），
+ * 与 genshin 原版一致：不带前缀的命令指原神分区，`*` / `%` 指星铁 / 绝区零分区。
  */
 import stokenStore from '../stokenStore.js'
 import { isValidUid } from '../../components/mysFields.js'
@@ -107,13 +107,15 @@ export async function buildAccountView (user) {
     const push = ds => {
       if (seen.has(ds.uid)) return
       seen.add(ds.uid)
+      const game = gameMap.get(g.key)
       const item = {
         ...ds,
-        no: rows.length + 1,
+        // 分区序号：每个游戏从 1 开始（原版模板的 {{idx+1}} 口径），前缀决定命令落在哪个分区
+        no: game.uidList.length + 1,
         current: String(ds.uid) === g.currentUid
       }
       rows.push(item)
-      gameMap.get(g.key).uidList.push(item)
+      game.uidList.push(item)
     }
     for (const ds of ckRows) if (ds.game === g.key) push(ds)
     for (const ds of skRows) if (ds.game === g.key) push(ds)
@@ -126,7 +128,7 @@ export async function buildAccountView (user) {
 /**
  * 视图映射 — 转成 genshin 原版 `html/user/uid-list` 的模板数据
  *
- * 该模板按游戏分组（`uids[].uidList`）渲染头像条，行号与本视图的全局序号一致；
+ * 该模板按游戏分组（`uids[].uidList`）渲染头像条，行号是该分区内的序号（从 1 开始）；
  * `type` 对应模板的 CSS class（`ck` / `reg`），`zzz_*` 标记绝区零没有面板数据、
  * 头像与背景改用插件自带的通用图。
  *
@@ -154,7 +156,7 @@ export function toUidListView (view) {
     uid: game.currentUid,
     uidList: (game.uidList || []).map(row => ({
       uid: row.uid,
-      // 行号沿用全局序号：图上第 N 行就是 #删除uidN 的第 N 行
+      // 分区序号：本游戏第 N 行对应 #xxxN（原神不带前缀，星铁 *、绝区零 %）
       no: row.no,
       type: row.source === 'ck' ? 'ck' : 'reg',
       name: row.name || '',
@@ -172,31 +174,36 @@ export function toUidListView (view) {
 }
 
 /**
- * 按视图序号取行
+ * 按「分区序号」取行
  * @param {object} user NoteUser 实例
- * @param {number|string} index 序号（1 起）
+ * @param {number|string} index 序号（1 起，指该游戏分区内的第几条）
+ * @param {'gs'|'sr'|'zzz'} [game] 分区（命令前缀决定，默认原神）
  * @returns {Promise<{view: object, row: object}|null>}
  */
-export async function resolveRow (user, index) {
+export async function resolveRow (user, index, game = 'gs') {
   const view = await buildAccountView(user)
-  const row = view.rows[Number(index) - 1]
+  const list = view.games.find(g => g.key === game)?.uidList || []
+  const row = list[Number(index) - 1]
   return row ? { view, row } : null
 }
 
 /**
  * 取「当前生效 UID」所在行（无序号删除用）
  *
- * 生效 UID 是各游戏各自的主 UID（`NoteUser.getUid(game)`），这里按
- * 原神 → 星铁 → 绝区零 的顺序取第一个有主 UID 的游戏，命中的行就是
- * `#删除ck` / `#删除sk` 不带序号时要删的那个账号。
+ * 生效 UID 是各游戏各自的主 UID（`NoteUser.getUid(game)`）：
+ * - 带游戏前缀（`*删除sk` / `%删除ck`）：只认那个分区，没有主 UID 就返回 null
+ *   （用户已明确指定游戏，跨区兜底会删错账号）
+ * - 不带前缀：沿用原神 → 星铁 → 绝区零 的顺序取第一个有主 UID 的游戏
  *
  * @param {object} user NoteUser 实例
- * @returns {Promise<{view: object, row: object}|null>} 没有主 UID 时返回 null
+ * @param {'gs'|'sr'|'zzz'} [game] 前缀指定的分区；空串表示不限
+ * @returns {Promise<{view: object, row: object}|null>} 找不到时返回 null
  */
-export async function resolveCurrentRow (user) {
+export async function resolveCurrentRow (user, game = '') {
   const view = await buildAccountView(user)
-  for (const g of GAMES) {
-    const row = view.rows.find(r => r.game === g.key && r.current)
+  const order = game ? [game] : GAMES.map(g => g.key)
+  for (const key of order) {
+    const row = view.games.find(g => g.key === key)?.uidList.find(r => r.current)
     if (row) return { view, row }
   }
   return null

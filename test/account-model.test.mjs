@@ -2,7 +2,7 @@
  * 账号视图与删除级联（model/mys/accountView.js、accountOps.js、checkCkStatus.js）
  *
  * 覆盖：
- * - 视图：ck / sk / 手动注册三类来源、全局序号、当前 UID 标记
+ * - 视图：ck / sk / 手动注册三类来源、分区序号（每个游戏从 1 起）、当前 UID 标记
  * - 级联：删 ck 保留 sk；删 sk 连带 CK；删 uid 只删注册
  * - CK 状态：正常 / 只能查角色 / 只能查体力 / 失效 四档
  */
@@ -61,7 +61,7 @@ const { check, finish } = checker()
 
 const { default: NoteUser } = await importMod('model/mys/NoteUser.js')
 const { bindCk } = await importMod('model/mys/ckBind.js')
-const { buildAccountView, resolveCurrentRow } = await importMod('model/mys/accountView.js')
+const { buildAccountView, resolveRow, resolveCurrentRow } = await importMod('model/mys/accountView.js')
 const { deleteUid, deleteCk, deleteSk } = await importMod('model/mys/accountOps.js')
 const { checkCkStatus } = await importMod('model/mys/checkCkStatus.js')
 const { default: stokenStore } = await importMod('model/stokenStore.js')
@@ -94,7 +94,19 @@ const view0 = await buildAccountView(viewUser)
   check('sk 来源被识别（只有 sk 的账号）', sourceOf(view0, uidOf('1', '96000019')) === 'sk')
   check('注册来源被识别', sourceOf(view0, '123456789') === 'reg')
   check('同账号多角色按 stuid 聚合', view0.skAccounts.length === 1 && view0.skAccounts[0].uids.length === 2, JSON.stringify(view0.skAccounts))
-  check('序号与行序一致', view0.rows.every((r, i) => r.no === i + 1))
+  check('每个分区内序号从 1 连续', view0.games.every(g => g.uidList.every((r, i) => r.no === i + 1)),
+    JSON.stringify(view0.games.map(g => [g.key, g.uidList.map(r => r.no)])))
+  check('分区序号跨游戏重置（不是全图连续）',
+    view0.games.map(g => g.uidList.length).join(',') === '4,3,1' &&
+    view0.games[1].uidList[0].no === 1 && view0.games[2].uidList[0].no === 1,
+    JSON.stringify(view0.games.map(g => [g.key, g.uidList.length])))
+  check('按分区序号取行', (await resolveRow(viewUser, 1, 'gs'))?.row?.uid === uidOf('1', '96000001'),
+    JSON.stringify((await resolveRow(viewUser, 1, 'gs'))?.row))
+  check('同一序号在不同分区是不同行',
+    (await resolveRow(viewUser, 1, 'sr'))?.row?.uid === uidOf('2', '96000001'),
+    JSON.stringify((await resolveRow(viewUser, 1, 'sr'))?.row))
+  check('超出该分区条数时取不到（不会串到下一个游戏）',
+    (await resolveRow(viewUser, 4, 'sr')) === null && (await resolveRow(viewUser, 5, 'gs')) === null)
   check('当前 UID 被标记', view0.rows.find(r => r.current)?.uid === String(viewUser.getUid('gs')))
 }
 
@@ -193,6 +205,14 @@ console.log('=== 无序号删除：当前生效账号 ===')
   const hit2 = await resolveCurrentRow(user)
   check('原神优先于星铁', hit2?.row?.uid === gsRow && hit2.row.game === 'gs')
 
+  check('写了星铁前缀就只认星铁分区', (await resolveCurrentRow(user, 'sr'))?.row?.game === 'sr')
+
+  // 只有原神主 UID 的用户：不写前缀仍能取到；写了星铁前缀不许跨区兜底
+  const gsOnly = await NoteUser.create('60097')
+  gsOnly.addRegUid('123456780', 'gs')
+  check('只有原神主 UID 时不写前缀仍取原神', (await resolveCurrentRow(gsOnly))?.row?.uid === '123456780')
+  check('该分区没有主 UID 时返回 null（不跨区兜底）', (await resolveCurrentRow(gsOnly, 'sr')) === null)
+
   const empty = await NoteUser.create('60099')
   check('没有生效账号时返回 null', (await resolveCurrentRow(empty)) === null)
 }
@@ -200,10 +220,40 @@ console.log('=== 无序号删除：当前生效账号 ===')
 console.log('=== 删除命令的接线（静态约束） ===')
 {
   const appSrc = fs.readFileSync(path.join(pluginRoot, 'apps/account.js'), 'utf8')
-  check('ck/sk 不带序号走当前生效行', appSrc.includes('index ? await resolveRow(user, index) : await resolveCurrentRow(user)'))
+  check('带序号按分区取行', appSrc.includes("await resolveRow(user, index, cmdGame(e, match[1] || ''))"))
+  check('ck/sk 不带序号走当前生效行', appSrc.includes('await resolveCurrentRow(user, namedGame)'))
   check('uid 不带序号仍然提示', appSrc.includes('请带上序号，例如 #删除uid1'))
   check('删 sk 放行下游插件清副本', appSrc.includes('if (kind === \'sk\') return false'))
   check('删 uid/ck 不放行（避免误触其它插件的同名命令）', !appSrc.includes('if (kind !== \'sk\')'))
+}
+
+console.log('=== 命令规则认游戏前缀（*uid / %uid 靠框架改写成 #星铁uid）===')
+{
+  // 框架把 * / % / 星铁 / 绝区零 一律改写成 #星铁 / #绝区零 开头的字面量，
+  // 所以规则里必须有可选游戏组；漏了就会「命令没反应」（2026-12 现场问题）
+  const appSrc = fs.readFileSync(path.join(pluginRoot, 'apps/account.js'), 'utf8')
+  const rules = []
+  for (const line of appSrc.split('\n')) {
+    const m = line.match(/^\s*\{?\s*reg: \/(.+?)\/([a-z]*),/) ||
+      line.match(/^\s*const RE_[A-Z_]+ = \/(.+?)\/([a-z]*)$/)
+    if (m) rules.push(new RegExp(m[1], m[2]))
+  }
+  /** 规则里出现了 `RE_xxx` 常量时上面只抓到常量本身，这里把引用也算上 */
+  const accepts = msg => rules.some(re => re.test(msg))
+
+  check('抓到 5 条规则（3 条内联 + 2 条常量）', rules.length === 5, String(rules.length))
+  for (const msg of ['#uid', '#uid1', '#我的ck', '#我的sk', '#检查ck状态',
+    '#删除uid1', '#删除ck1', '#删除sk1', '#删除stoken2']) {
+    check(`无前缀仍命中：${msg}`, accepts(msg), '')
+  }
+  for (const msg of ['#星铁uid', '#星铁uid1', '#绝区零uid', '#绝区零uid1',
+    '#星铁删除uid1', '#绝区零删除sk1', '#星铁我的ck', '#星铁我的sk', '#绝区零检查ck状态',
+    '#原神uid2', '#原神删除ck1']) {
+    check(`带游戏名仍命中：${msg}`, accepts(msg), '')
+  }
+  for (const msg of ['#绑定uid 123456789', '#星铁绑定uid 123456789', '#星铁uid 1', '#删除uid 1']) {
+    check(`不该命中的不命中：${msg}`, !accepts(msg), '')
+  }
 }
 
 console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
@@ -243,14 +293,14 @@ console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
         ]
       },
       { key: 'sr', name: '星穹铁道', currentUid: '', uidList: [] },
-      { key: 'zzz', name: '绝区零', currentUid: '', uidList: [{ uid: '200000001', no: 3, source: 'sk' }] }
+      { key: 'zzz', name: '绝区零', currentUid: '', uidList: [{ uid: '200000001', no: 1, source: 'sk' }] }
     ]
   })
   check('按游戏分组', view.uids.length === 3 && view.uids[0].key === 'gs', JSON.stringify(view.uids.map(g => g.key)))
   check('当前 uid 透传给模板', view.uids[0].uid === '100000001', view.uids[0].uid)
   check('CK 行标记 ck', view.uids[0].uidList[0].type === 'ck')
   check('注册行标记 reg', view.uids[0].uidList[1].type === 'reg')
-  check('行号沿用全局序号（与 #删除uidN 对齐）', view.uids[0].uidList[1].no === 2 && view.uids[2].uidList[0].no === 3)
+  check('行号是分区序号（各区从 1 起，星铁/绝区零不接原神的号）', view.uids[0].uidList[1].no === 2 && view.uids[2].uidList[0].no === 1)
   check('绝区零仍用通用背景标记', view.uids[2].uidList[0].zzz_banner === true)
   check('面板信息透传', view.uids[0].uidList[0].name === '阿修' && view.uids[0].uidList[0].level === 60 && view.uids[0].uidList[0].face.endsWith('f.png'))
   check('头像给的是绝对路径（模板直接进 CSS url）', path.isAbsolute(view.uids[0].uidList[0].face), view.uids[0].uidList[0].face)

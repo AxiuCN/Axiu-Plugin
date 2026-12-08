@@ -61,7 +61,7 @@ node test/srGacha-merge.test.mjs  # 单跑（任意 cwd 均可）
 | `ledger.test.mjs` | 札记月度页（`model/mys/ledger.js` 的 `parseMonth` / `ledgerView`）：月份解析（数字/中文/默认/最近三个月/跨年 YYYYMM）、抽数换算、万位缩写、来源配色（含未知 action 兜底）、`group_by`/`color` JSON 串、星铁来源名截断与配色映射、日期文案、快照原文不被改写 | 无（纯函数 + 合成数据） |
 | `role-index.test.mjs` | 数据总览（`model/mys/roleIndex.js`）：上限防呆（超上限只显示已获得 + `num`/`extra` 拆分）、宝箱获取率等级与超限、家园行、探索地区跳过/合并（层岩地下、沉玉谷三处、声望、供奉）、七圣卡片、上限表读取；`splitNumUnit()` 拆分规则（纯数字 / 百分比 / 「N级」/ 中文整段 / `12-3` 与超上限文案不拆）；`exploreView()` 到原版 `role-explore` 模板字段的映射（`lable`/`num`/`unit`/`text`/`extra`/`color`、`explor[].line`、`basicInfo` 透传、页头底图序号） | 无（纯函数 + 合成数据） |
 | `note.test.mjs` | 体力页（`model/mys/note.js` + `noteView.js`）：时长/百分比工具、原神与星铁字段映射、恢复时间文案、派遣状态与进度、超上限夹取、星铁角色 id → miao 头像/占位图、失败文案（登录失效/验证码/retcode） | 无（纯函数 + 合成数据；miao 头像断言在缺 miao-plugin 时跳过） |
-| `account-model.test.mjs` | 账号视图与级联删除（`model/mys/accountView.js` / `accountOps.js` / `checkCkStatus.js`）：ck / sk / 注册三类来源、全局序号与当前 UID、删 ck 保留 sk、删 sk 连带 CK、无序号删除取当前生效账号（原神优先、无主 UID 返回 null）与 sk 删完放行下游的接线、删 uid 只删注册、CK 状态四档（0/1/2/3）；`toUidListView()` 到原版 `uid-list` 模板字段的映射（分组、行号、`ck`/`reg` 标记、绝区零通用图、无真实头像时洗牌发牌（原神/星铁→miao 角色头像、绝区零→ZZZ-Plugin 方形头像；一张图内不重复、跨图会换；跳过 1 字节占位文件；插件缺失时留白））；`buildAccountView()` 过滤空串/半截 uid（`isValidUid`，8~10 位纯数字） | 无（`AXIU_DB_STORAGE` + `AXIU_STOKEN_DIR` 临时目录 + stub fetch） |
+| `account-model.test.mjs` | 账号视图与级联删除（`model/mys/accountView.js` / `accountOps.js` / `checkCkStatus.js`）：ck / sk / 注册三类来源、**分区序号**（每个游戏从 1 起、跨区不串）与当前 UID、五条命令规则认游戏前缀（`#星铁uid` / `#绝区零删除sk1` / `#星铁我的ck` 命中，`#绑定uid` 与带空格的写法不命中）、删 ck 保留 sk、删 sk 连带 CK、无序号删除取当前生效账号（原神优先、无主 UID 返回 null）与 sk 删完放行下游的接线、删 uid 只删注册、CK 状态四档（0/1/2/3）；`toUidListView()` 到原版 `uid-list` 模板字段的映射（分组、分区行号、`ck`/`reg` 标记、绝区零通用图、无真实头像时洗牌发牌（原神/星铁→miao 角色头像、绝区零→ZZZ-Plugin 方形头像；一张图内不重复、跨图会换；跳过 1 字节占位文件；插件缺失时留白））；`buildAccountView()` 过滤空串/半截 uid（`isValidUid`，8~10 位纯数字） | 无（`AXIU_DB_STORAGE` + `AXIU_STOKEN_DIR` 临时目录 + stub fetch） |
 | `mys-user-pool.test.mjs` | 查询池兜底（`model/mys/MysUser.js` 的 `getByQueryUid` / `findCkByDb`）：池空（跨日 / 重启 / 缓存被清）时按账号表取本人 CK、命中后回填池子、池子命中不再扫表、无归属与 CK 为空不凑数、`onlySelfCk=false` 的分配路径不扫表、归属按游戏判定（sr 的 UID 不能当 gs 用） | 无（内存 Redis + 打桩 `MysUserDB`） |
 | `gacha-store.test.mjs` | 抽卡存储（`model/mys/gachaStore.js`）：路径与 Redis 键和 genshin 一致、制表符缩进 JSON 读写往返、翻页命中本地 id 即停且新记录前插不重复、接口报错不写文件、链接校验成功缓存 authkey / 失败给可读原因 | 无（`AXIU_GACHA_DIR` 临时目录 + stub fetch） |
 | `compat-contract.test.mjs` | compat 契约（`compat/**`）：4 个转发模块与自有类**同一性**、NoteUser/MysUser/DailyCache 的方法与 getter 表、base 渲染降级抛错、User 的 `uidKey`/`user()`/账号维护（P2）、GachaLog 的路径/读写/合并/`checkUrl` 布尔语义/统计与更新（P2）、MysInfo 静态入口/`checkCode` 过码/公共 CK、GsCfg 默认值与同步角色名 | 无（`AXIU_DB_STORAGE` + `AXIU_GACHA_DIR` 临时目录 + stub fetch） |
@@ -108,12 +108,13 @@ node test/srGacha-merge.test.mjs  # 单跑（任意 cwd 均可）
 | `06-proxy-master` | 主人 `#代` | `用法：#代`（真实框架下 master 放行） |
 | `07-help-image` | `#Axiu帮助` | 有 image 段 |
 | `08-record-help-image` | `#记录帮助` | 有 image 段（第二套模板 `help/record`） |
+| `09-uid-prefix` | `*uid` → `*我的ck` | 框架把 `*` 改写成 `#星铁` 后仍被账号管理接住：`当前没有绑定账号或 UID`、`请私聊查看`（规则漏游戏组时这两条会「没反应」） |
 
 口径与边界：
 
 - **全部离线**：不联网、不用任何真实凭据，只走本地库与渲染；签到 / 扫码 / 抽卡这些要打米游社接口的命令**不在**基础矩阵里。
 - **只断言有没有图**，不断言像素、字体、颜色——ubuntu runner 缺中文字体照样出图，那是环境差异不是缺陷。
-- **文件名排序即执行顺序**（`00` → `08`），场景之间共用同一个 bot 进程；这 9 条都不改状态，新增场景若要改状态请往后排并自己收尾。
+- **文件名排序即执行顺序**（`00` → `09`），场景之间共用同一个 bot 进程；这 10 条都不改状态，新增场景若要改状态请往后排并自己收尾。
 - `08` 不能证明是本插件答的：genshin 的 `gcLog` 也注册 `#记录帮助`，两边都出图。优先级归属由 `command-conflict.test.mjs` 在单测里钉死。
 - 失败先看 job 的 artifact：`runner.log`（编排）、`bot.log`（框架与插件日志）、`peer-frames.jsonl`（OneBot 帧）、`unit.log`（单测全量输出）。
 

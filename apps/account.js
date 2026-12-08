@@ -1,7 +1,11 @@
 /** 账号管理 — sk / ck / uid 三层
  *  视图：仅私聊（#我的ck / #我的sk），凭据泄漏警告
- *  列表：#uid 一张图（含来源标记与全局序号）
+ *  列表：#uid 一张图（含来源标记；序号按游戏分区，每个分区从 1 起）
  *  删除：#删除uidN / #删除ckN / #删除skN（删除后重发 #uid 图）
+ *
+ *  游戏分区由命令前缀决定，与 genshin 原版一致：不带前缀 = 原神，
+ *  `*`（框架改写为 `#星铁`）= 星铁，`%`（`#绝区零`）= 绝区零。
+ *  所以规则里必须带可选游戏组，否则 `*uid` 之类会被框架改写后全部落空。
  */
 import plugin from '../../../lib/plugins/plugin.js'
 import NoteUser from '../model/mys/NoteUser.js'
@@ -14,6 +18,23 @@ import { LOG_PREFIX } from '../components/constants.js'
 const QR_TIP = '请「#扫码登录」'
 const WARN = '⚠️ 以下内容包含账号凭据，请勿截图或转发；泄漏可能导致账号被盗。'
 const GAME_NAME = { gs: '原神', sr: '星穹铁道', zzz: '绝区零' }
+/** 命令里写出的游戏名 → 分区 */
+const GAME_OF = { 原神: 'gs', 星铁: 'sr', 绝区零: 'zzz' }
+/** #uid / #uidN */
+const RE_UID = /^#(原神|星铁|绝区零)?uid(\d*)$/i
+/** #删除uidN / #删除ckN / #删除skN */
+const RE_DEL = /^#(原神|星铁|绝区零)?删除(uid|ck|sk|stoken)(\d*)$/i
+
+/**
+ * 账号命令的游戏分区：显式游戏名 > 框架按前缀设的 `e.game` > 原神
+ * @param {object} e 事件
+ * @param {string} [prefix] 正则里命中到的游戏名
+ * @returns {'gs'|'sr'|'zzz'}
+ */
+function cmdGame (e, prefix = '') {
+  if (GAME_OF[prefix]) return GAME_OF[prefix]
+  return e?.game === 'sr' || e?.game === 'zzz' ? e.game : 'gs'
+}
 
 export class accountManager extends plugin {
   constructor () {
@@ -23,11 +44,11 @@ export class accountManager extends plugin {
       event: 'message',
       priority: -10000,
       rule: [
-        { reg: /^#(我的|查看)(ck|cookie)$/i, fnc: 'myCk', permission: 'all', log: true },
-        { reg: /^#(我的|查看)(sk|stoken)$/i, fnc: 'mySk', permission: 'all', log: true },
-        { reg: /^#uid(\d*)$/i, fnc: 'uidCmd', permission: 'all', log: true },
-        { reg: /^#删除(uid|ck|sk|stoken)(\d*)$/i, fnc: 'delCmd', permission: 'all', log: true },
-        { reg: /^#检查\s*c(oo)?k(ie)?\s*(状态)?$/i, fnc: 'checkCk', permission: 'all', log: true }
+        { reg: /^#(原神|星铁|绝区零)?(我的|查看)(ck|cookie)$/i, fnc: 'myCk', permission: 'all', log: true },
+        { reg: /^#(原神|星铁|绝区零)?(我的|查看)(sk|stoken)$/i, fnc: 'mySk', permission: 'all', log: true },
+        { reg: RE_UID, fnc: 'uidCmd', permission: 'all', log: true },
+        { reg: RE_DEL, fnc: 'delCmd', permission: 'all', log: true },
+        { reg: /^#(原神|星铁|绝区零)?检查\s*c(oo)?k(ie)?\s*(状态)?$/i, fnc: 'checkCk', permission: 'all', log: true }
       ]
     })
   }
@@ -80,13 +101,16 @@ export class accountManager extends plugin {
 
   // ==================== 列表与切换 ====================
 
-  /** #uid / #uidN */
+  /** #uid / #uidN（*uid / %uid 由框架改写为 #星铁uid / #绝区零uid） */
   async uidCmd (e) {
-    const match = e.msg.match(/^#uid(\d*)$/i)
-    const index = Number(match?.[1] || 0)
+    const match = e.msg.match(RE_UID)
+    const index = Number(match?.[2] || 0)
+    /** 序号落在哪个分区：不带前缀是原神 */
+    const game = cmdGame(e, match?.[1] || '')
     const user = await NoteUser.create(e)
 
     if (!index) {
+      // 不带序号：三种前缀出同一张全图（原版行为），序号按各分区从 1 起
       const view = await buildAccountView(user)
       if (!view.rows.length) {
         await e.reply(`当前没有绑定账号或 UID，${QR_TIP}`)
@@ -96,9 +120,9 @@ export class accountManager extends plugin {
       return true
     }
 
-    const found = await resolveRow(user, index)
+    const found = await resolveRow(user, index, game)
     if (!found) {
-      await e.reply('序号不存在，发送 #uid 查看当前列表')
+      await e.reply(`${GAME_NAME[game]}分区没有第 ${index} 个 UID，发送 #uid 查看当前列表`)
       return true
     }
     user.setMainUid(found.row.uid, found.row.game)
@@ -120,12 +144,13 @@ export class accountManager extends plugin {
 
   // ==================== 删除 ====================
 
-  /** #删除uidN / #删除ckN / #删除skN */
+  /** #删除uidN / #删除ckN / #删除skN（序号指该游戏分区内的第 N 条） */
   async delCmd (e) {
-    const match = e.msg.match(/^#删除(uid|ck|sk|stoken)(\d*)$/i)
+    const match = e.msg.match(RE_DEL)
     if (!match) return false
-    const kind = match[1].toLowerCase() === 'stoken' ? 'sk' : match[1].toLowerCase()
-    const index = Number(match[2] || 0)
+    const namedGame = GAME_OF[match[1]] || ''
+    const kind = match[2].toLowerCase() === 'stoken' ? 'sk' : match[2].toLowerCase()
+    const index = Number(match[3] || 0)
 
     // 注册 UID 必须点名：不带序号推不出「所属账号」
     if (!index && kind === 'uid') {
@@ -134,10 +159,15 @@ export class accountManager extends plugin {
     }
 
     const user = await NoteUser.create(e)
-    // 不带序号 = 删「当前生效 UID 所属账号」（原神 → 星铁 → 绝区零，取第一个有主 UID 的）
-    const found = index ? await resolveRow(user, index) : await resolveCurrentRow(user)
+    // 带序号：删该分区第 N 条；不带序号：删「当前生效 UID 所属账号」——
+    // 写了游戏名就只认这个分区，没写则按 原神 → 星铁 → 绝区零 取第一个有主 UID 的
+    const found = index
+      ? await resolveRow(user, index, cmdGame(e, match[1] || ''))
+      : await resolveCurrentRow(user, namedGame)
     if (!found) {
-      await e.reply(index ? '序号不存在，发送 #uid 查看当前列表' : `当前没有生效账号，${QR_TIP}`)
+      await e.reply(index
+        ? `${GAME_NAME[cmdGame(e, match[1] || '')]}分区序号不存在，发送 #uid 查看当前列表`
+        : `当前没有生效账号，${QR_TIP}`)
       return true
     }
 
