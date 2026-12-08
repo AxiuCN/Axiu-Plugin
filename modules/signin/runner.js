@@ -127,12 +127,14 @@ export async function signUser ({ qq, user = null, config = {} }) {
       await pause()
       // App 头认 stoken，网页头（任务列表）认账号 cookie
       const stoken = (await findStokenByLtuid(source.ltuid))?.stoken || null
+      // 社区没有游戏 UID：用该账号任一游戏 UID 兜底（设备指纹与日志都要一个身份）
+      const bbsUid = owner.getUid('gs') || owner.getUid('sr') || owner.getUid('zzz') || ''
       const runOnce = (ck) => runBbs({
         ck,
         stoken,
         pace,
         deviceId: source.device || '',
-        solve: ({ gt, challenge }) => solveGeetest({ gt, challenge, ck, game: 'gs', retries }),
+        solve: ({ gt, challenge }) => solveGeetest({ gt, challenge, ck, uid: bbsUid, game: 'gs', retries }),
         options: {
           gids: String(bbsConfig.gids || '5,2').split(/[,，s]+/).filter(Boolean),
           read: bbsConfig.read === true,
@@ -155,6 +157,12 @@ export async function signUser ({ qq, user = null, config = {} }) {
         } else {
           broken.add(String(source.ltuid))
         }
+      }
+      // 验证码失败：换新挑战再来（runOnce 会重新 createVerification）
+      const captchaRounds = Math.max(1, Number(retries) || 1)
+      for (let attempt = 1; ret.status === 'captcha' && attempt < captchaRounds; attempt++) {
+        await pause()
+        ret = await runOnce(source.ck)
       }
       const rescan = ret.status === 'ckExpired'
       if (rescan) broken.add(String(source.ltuid))

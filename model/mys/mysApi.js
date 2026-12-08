@@ -236,11 +236,11 @@ export default class MysApi {
     }
 
     if (!response.ok) {
-      logger?.error(`[米游社接口][${type}][${this.uid}] ${response.status} ${response.statusText}`)
+      logger?.error(`[米游社接口][${type}][${this.uid || '-'}] ${response.status} ${response.statusText}`)
       return false
     }
     if (this.option.log) {
-      logger?.mark(`[米游社接口][${type}][${this.uid}] ${Date.now() - start}ms`)
+      logger?.mark(`[米游社接口][${type}][${this.uid || '-'}] ${Date.now() - start}ms`)
     }
     const res = await response.json()
     if (!res) {

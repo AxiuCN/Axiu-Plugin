@@ -220,7 +220,9 @@ console.log('=== 接线：runner 传 stoken / solve / pace ===')
   check('区服按游戏取（zzz 要 prod_*）', /game === 'gs' \? getServer\(uid\) : getSrServer\(uid\)/.test(src), '')
 
   const loveMys = fs.readFileSync(mod('model/loveMys.js'), 'utf8')
-  check('求解同一挑战最多 3 次', /tnAttempt < 3/.test(loveMys) && /common\.sleep\(1500\)/.test(loveMys), '')
+  const solveBlock = loveMys.slice(loveMys.indexOf('async solveGeetest'))
+  check('一个挑战只解一次（重试交给调用方换新挑战）', !/tnAttempt/.test(solveBlock) && solveBlock.includes('一个挑战只解一次'), '')
+  check('求解失败记录通道原始响应', solveBlock.includes('describeSolve('), '')
   check('失败类型写进日志', loveMys.includes('请求失败'), '')
 }
 

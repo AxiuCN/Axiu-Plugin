@@ -145,6 +145,20 @@ export function summarize (results = []) {
   return agg
 }
 
+/**
+ * 云原神专用分段：加时长 / 不加时长 / 失败
+ *
+ * 云游戏没有「签到成功」这个概念——每日免费时长是登录即发，我们只能观察「时长有没有增加」。
+ * 所以这里不写「已签/成功」，只写观测到的事实。
+ */
+function cloudParts (item) {
+  const parts = []
+  if (item.signed) parts.push(`加时长 ${item.signed}`)
+  if (item.already) parts.push(`不加时长 ${item.already}`)
+  if (item.failed) parts.push(`失败 ${item.failed}`)
+  return parts.length ? parts.join('、') : '不加时长 0'
+}
+
 /** 「成功 1、已签 2、失败 3」这种分段文案（为 0 的段一律省略；全 0 时兜底写成功 0） */
 function partsText (item) {
   const parts = []
@@ -168,7 +182,7 @@ export function chainLines (agg, { withCloud = true } = {}) {
     lines.push(`${GAME_INFO[game].name} ${item.total} 个UID：${partsText(item)}`)
   }
   if (agg.bbs.total) lines.push(`社区 ${agg.bbs.total} 个Stoken：${partsText(agg.bbs)}`)
-  if (withCloud && agg.cloud.total) lines.push(`云原神 ${agg.cloud.total} 个UID：${partsText(agg.cloud)}`)
+  if (withCloud && agg.cloud.total) lines.push(`云原神 ${agg.cloud.total} 个UID：${cloudParts(agg.cloud)}`)
   return lines
 }
 
@@ -249,8 +263,19 @@ export function buildPersonalReport (result = {}, { date = '', cloudEnabled = fa
   }
 
   pushChain('社区', result.bbs)
-  if (result.cloud && result.cloud.status === 'skipped' && cloudEnabled) lines.push(`云原神：未授权（#云游戏扫码登陆）`)
-  else pushChain('云原神', result.cloud)
+  if (result.cloud && result.cloud.status === 'skipped' && cloudEnabled) {
+    lines.push('云原神：未授权（#云游戏扫码登陆）')
+  } else if (result.cloud && result.cloud.status !== 'skipped') {
+    const c = result.cloud
+    if (c.status === 'ok') {
+      const minutes = Number(c.freeMinutes)
+      lines.push(`云原神：加时长${minutes > 0 ? ` ${minutes} 分钟` : ''}`)
+    } else if (c.status === 'already') {
+      lines.push('云原神：不加时长')
+    } else {
+      lines.push('云原神：失败')
+    }
+  }
   return lines.join('\n')
 }
 
