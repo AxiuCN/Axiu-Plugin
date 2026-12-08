@@ -82,7 +82,7 @@ export function randomSrFace () {
 }
 
 /** 头像候选池（懒建）：miao 的 meta-gs / meta-sr 角色头像 */
-let facePool = null
+let facePoolList = null
 
 /**
  * 收集可用的头像路径（相对 miao resources）
@@ -119,16 +119,43 @@ function collectFaces () {
  * @param {string|number} [seed] 种子（一般传 uid）
  * @returns {string} 形如 `/meta-gs/character/胡桃/imgs/face.webp`；无可用头像时为空串
  */
-export function randomFace (seed = '') {
-  if (!facePool) facePool = collectFaces()
-  if (!facePool.length) return ''
-  let hash = 0
-  for (const ch of String(seed ?? '')) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
-  return facePool[hash % facePool.length]
+export function facePool () {
+  if (!facePoolList) facePoolList = collectFaces()
+  return facePoolList
+}
+
+/** 绝区零头像池（相对 ZZZ-Plugin 资源的绝对路径） */
+export function zzzFacePool () {
+  if (!zzzFacePoolList) zzzFacePoolList = collectZzzFaces()
+  return zzzFacePoolList
+}
+
+/**
+ * 造一个「洗牌发牌」的取图器：先整池洗一遍，逐个发完再洗第二遍
+ *
+ * 这样同一张图里不会出现两个账号顶同一张脸（池子比行数少时才会重复），
+ * 每次渲染又是新的顺序——即「每次都不一样，且一张图内不重复」。
+ * @param {string[]} pool
+ * @param {() => number} [random] 注入用（测试固定随机源）
+ * @returns {() => string}
+ */
+export function createFacePicker (pool = [], random = Math.random) {
+  let bag = []
+  return () => {
+    if (!pool.length) return ''
+    if (!bag.length) {
+      bag = [...pool]
+      for (let i = bag.length - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1))
+        ;[bag[i], bag[j]] = [bag[j], bag[i]]
+      }
+    }
+    return bag.pop()
+  }
 }
 
 /** 绝区零头像池（懒建）：ZZZ-Plugin 下载的方形头像 */
-let zzzFacePool = null
+let zzzFacePoolList = null
 
 /**
  * 收集绝区零头像（绝对路径）
@@ -171,10 +198,4 @@ function collectZzzFaces () {
  * @param {string|number} [seed]
  * @returns {string} 绝对路径；没有可用头像时为空串
  */
-export function zzzFace (seed = '') {
-  if (!zzzFacePool) zzzFacePool = collectZzzFaces()
-  if (!zzzFacePool.length) return ''
-  let hash = 0
-  for (const ch of String(seed ?? '')) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
-  return zzzFacePool[hash % zzzFacePool.length]
-}
+

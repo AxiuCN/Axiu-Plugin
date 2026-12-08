@@ -60,9 +60,9 @@
 - **`#切换genshin`**：整目录备份到 `plugins/genshin.bak/genshin`（备份里的 `index.js` 在第二层，框架不会加载），再 `--depth 1` 浅克隆我们的 main 换位；克隆/换位失败一律回滚，不留空的 `plugins/genshin`；已有旧备份直接拒绝。`#关闭genshin切换提示` 写同一个标记文件（三种来源共用，避免两份文件语义冲突）。
 - **移除 index.js 里的内联版本告警**：检测逻辑整体进启动任务 `genshinGate`，`index.js` 只保留加载与编排。
 - 测试：新增 `genshin-gate` 32 条、`genshin-switch` 23 条（含克隆失败回滚、文案整串比对）；`startup-orchestration` 改为四条任务。全量 **53 套全绿**。
-- **`#uid` 头像不再空白**：视图层从来没给 `face` 赋值（`toUidListView` 只转 `row.face`，而行数据里没有这个字段），模板对非绝区零行拼出来的是目录本身。现在按 uid 取一张固定头像：原神/星铁用 miao 的 `meta-gs` / `meta-sr` 角色头像（`randomFace(uid)`），绝区零用 ZZZ-Plugin 下载的 `images/nanoka/square_avatar`（`zzzFace(uid)`，跳过 1 字节占位文件）；对应插件没装时留白。不再为头像逐个 UID 打 `index` 接口，省掉每行一次请求与过码风险。模板改成直接吃绝对路径，去掉 `zzz_face` 特判。
+- **`#uid` 头像不再空白**：视图层从来没给 `face` 赋值（`toUidListView` 只转 `row.face`，而行数据里没有这个字段），模板对非绝区零行拼出来的是目录本身。现在每次出图重新洗牌发牌：原神/星铁用 miao 的 `meta-gs` / `meta-sr` 角色头像，绝区零用 ZZZ-Plugin 下载的 `images/nanoka/square_avatar`（跳过 1 字节占位文件）；同一张图内不重复、每次渲染顺序不同，对应插件没装时留白。不再为头像逐个 UID 打 `index` 接口，省掉每行一次请求与过码风险。模板改成直接吃绝对路径，去掉 `zzz_face` 特判。
 - **修数据总览「部分字掉进系统字体」**：`tttgbnumber` 只含数字/拉丁，而 `{{item.num}}` / `{{line.text}}` 里混着「级」「未解锁」「第12幕」这类中文，汉字单独回落系统字体。新增 `splitNumUnit()` 把「纯数字 / 数字+级或%」拆成 `{num, unit}`，其余整串当文本；模板把单位与文本放进 `.unit` / 文本节点用正文字体渲染，数字仍走数字字体。
-- 测试：`role-index` 32 → 42 条（拆分规则 7 条 + 视图字段口径）、`account-model` 41 → 42 条（无真实头像时取 miao 头像、同 uid 稳定）。
+- 测试：`role-index` 32 → 42 条（拆分规则 7 条 + 视图字段口径）、`account-model` 41 → 48 条（发牌器不重复/池空留白、占位文件过滤、绝对路径、绝区零行头像）。
 - **版本停在 2.11.0，不进 3.0.0**：B 层是结构变更（minor），但产品侧还有一批待修 bug，未到能用的程度；3.0.0 等这批修完再评估。
 
 ## 2.10.4

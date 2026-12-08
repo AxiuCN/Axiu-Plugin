@@ -6,7 +6,7 @@
  */
 import stokenStore from '../stokenStore.js'
 import { isValidUid } from '../../components/mysFields.js'
-import { randomFace, miaoAssetUrl, zzzFace } from '../../components/miaoAssets.js'
+import { facePool, zzzFacePool, createFacePicker, miaoAssetUrl } from '../../components/miaoAssets.js'
 
 export const GAMES = [
   { key: 'gs', name: '原神', mark: '#' },
@@ -144,13 +144,10 @@ export async function buildAccountView (user) {
  * @param {string} game 游戏标识
  * @returns {string}
  */
-function rowFace (row, game) {
-  if (row.face) return miaoAssetUrl(row.face)
-  if (game === 'zzz') return zzzFace(row.uid)
-  return miaoAssetUrl(randomFace(row.uid))
-}
-
 export function toUidListView (view) {
+  // 每次出图重新洗牌：同一张图里不重复，两次渲染顺序不同（池子比行数少时才会重复）
+  const pickMiao = createFacePicker(facePool().map(miaoAssetUrl))
+  const pickZzz = createFacePicker(zzzFacePool())
   const uids = (view?.games || []).map(game => ({
     key: game.key,
     name: game.name,
@@ -165,7 +162,8 @@ export function toUidListView (view) {
       // 真实游戏头像要走 index 接口（每个 UID 一次，风控不划算）：
       // 原神/星铁取 miao 的角色头像，绝区零取 ZZZ-Plugin 下载的方形头像；都按 uid 稳定，
       // 两个插件都没装时为空串（页面留白）
-      face: rowFace(row, game.key),
+      // 行上自带 face（历史数据）优先；否则原神/星铁取 miao 头像、绝区零取 ZZZ-Plugin 头像
+      face: row.face ? miaoAssetUrl(row.face) : (game.key === 'zzz' ? pickZzz() : pickMiao()),
       banner: row.banner || '',
       zzz_banner: game.key === 'zzz'
     }))

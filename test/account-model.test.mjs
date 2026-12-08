@@ -209,7 +209,7 @@ console.log('=== 删除命令的接线（静态约束） ===')
 console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
 {
   const { toUidListView } = await importMod('model/mys/accountView.js')
-  const { zzzFace } = await importMod('components/miaoAssets.js')
+  const { createFacePicker, zzzFacePool } = await importMod('components/miaoAssets.js')
 
   // 绝区零头像池：临时目录里放一张正常图 + 一张 1 字节占位，验证只收正常文件
   const zzzDir = path.join(tmpDir, 'zzz-faces')
@@ -218,8 +218,18 @@ console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
   fs.writeFileSync(path.join(zzzDir, 'IconRoleCrop01.webp'), Buffer.alloc(2048))
   fs.writeFileSync(path.join(zzzDir, 'IconRoleCrop02.webp'), Buffer.alloc(8))
   process.env.AXIU_ZZZ_FACE_DIR = zzzDir
-  check('绝区零头像跳过 1 字节占位文件', zzzFace('200000001').endsWith('IconRoleCrop01.webp'), zzzFace('200000001'))
-  check('绝区零头像同 uid 稳定', zzzFace('200000001') === zzzFace('200000001'))
+  check('绝区零头像跳过 1 字节占位文件', zzzFacePool().length === 1 && zzzFacePool()[0].endsWith('IconRoleCrop01.webp'), JSON.stringify(zzzFacePool()))
+
+  // 发牌器：一张图内不重复，发完一轮才重新洗牌
+  {
+    const pool = ['a.webp', 'b.webp', 'c.webp', 'd.webp']
+    const pick = createFacePicker(pool, () => 0)
+    const got = [pick(), pick(), pick(), pick()]
+    check('发牌一轮内不重复', new Set(got).size === 4, got.join(','))
+    check('发完一轮后还能继续发（重新洗牌）', pool.includes(pick()), '')
+    const empty = createFacePicker([], () => 0)
+    check('池子为空时返回空串（留白）', empty() === '', '')
+  }
 
   const view = toUidListView({
     games: [
@@ -250,9 +260,19 @@ console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
     miaoOn ? /meta-(gs|sr)\/character\/.+\/imgs\/face\.(webp|png)$/.test(view.uids[0].uidList[1].face) : view.uids[0].uidList[1].face === '',
     view.uids[0].uidList[1].face)
   check('绝区零行用 ZZZ-Plugin 的方形头像', /IconRoleCrop01\.webp$/.test(view.uids[2].uidList[0].face), view.uids[2].uidList[0].face)
-  check('同一 uid 每次拿同一张（不闪脸）', view.uids[0].uidList[1].face === toUidListView({
-    games: [{ key: 'gs', name: '原神', currentUid: '', uidList: [{ uid: '100000002', no: 1, source: 'reg' }] }]
-  }).uids[0].uidList[0].face)
+  // 一张图里多行不重复（池子够大时）
+  if (miaoOn) {
+    const multi = toUidListView({
+      games: [{
+        key: 'gs',
+        name: '原神',
+        currentUid: '',
+        uidList: [1, 2, 3, 4].map((n, i) => ({ uid: '10000000' + n, no: i + 1, source: 'reg' }))
+      }]
+    })
+    const faces = multi.uids[0].uidList.map(r => r.face)
+    check('同一张图内头像不重复', new Set(faces).size === faces.length, JSON.stringify(faces))
+  }
   check('命令层改用原版模板', fs.readFileSync(path.join(pluginRoot, 'apps/account.js'), 'utf8').includes("render('html/user', 'uid-list'"))
 }
 
