@@ -229,10 +229,13 @@ console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
   check('CK 行标记 ck', view.uids[0].uidList[0].type === 'ck')
   check('注册行标记 reg', view.uids[0].uidList[1].type === 'reg')
   check('行号沿用全局序号（与 #删除uidN 对齐）', view.uids[0].uidList[1].no === 2 && view.uids[2].uidList[0].no === 3)
-  check('绝区零走通用图标记', view.uids[2].uidList[0].zzz_face === true && view.uids[2].uidList[0].zzz_banner === true)
+  check('绝区零仍用通用背景标记', view.uids[2].uidList[0].zzz_banner === true)
   check('面板信息透传', view.uids[0].uidList[0].name === '阿修' && view.uids[0].uidList[0].level === 60 && view.uids[0].uidList[0].face === 'f.png')
   check('无面板信息时给空串', view.uids[0].uidList[1].name === '' && view.uids[0].uidList[1].level === '')
-  check('非绝区零不带通用图标记', !view.uids[0].uidList[0].zzz_face)
+  check('没有真实头像时按 uid 取一张 miao 头像', /^\/meta-(gs|sr)\/character\/.+\/imgs\/face\.(webp|png)$/.test(view.uids[0].uidList[1].face), view.uids[0].uidList[1].face)
+  check('同一 uid 每次拿同一张（不闪脸）', view.uids[0].uidList[1].face === toUidListView({
+    games: [{ key: 'gs', name: '原神', currentUid: '', uidList: [{ uid: '100000002', no: 1, source: 'reg' }] }]
+  }).uids[0].uidList[0].face)
   check('命令层改用原版模板', fs.readFileSync(path.join(pluginRoot, 'apps/account.js'), 'utf8').includes("render('html/user', 'uid-list'"))
 }
 

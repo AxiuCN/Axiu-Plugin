@@ -170,6 +170,11 @@ body {
   font-family: tttgbnumber;
   font-size: 12px;
 }
+/* 数字用 tttgbnumber（没有汉字字形），汉字/单位单独走正文字体，避免半个字掉进系统字体 */
+.num .unit,
+.num .txt {
+  font-family: system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+}
 .lable {
   font-size: 14px;
   color: #7f858a;

@@ -7,7 +7,7 @@ import { importMod, installFrameworkStubs, checker } from './_helper.mjs'
 
 installFrameworkStubs()
 const { check, finish } = checker()
-const { shapeExplore, exploreView, limitDisplay, loadLimits } = await importMod('model/mys/roleIndex.js')
+const { shapeExplore, exploreView, limitDisplay, loadLimits, splitNumUnit } = await importMod('model/mys/roleIndex.js')
 
 console.log('=== 上限防呆 ===')
 {
@@ -119,15 +119,30 @@ console.log('=== 宝箱超上限 ===')
   check('七圣缺失时不渲染卡片', out.cards === false)
 }
 
+console.log('=== 数字与单位拆分（数字字体 / 正文字体）===')
+{
+  check('纯数字拆成 num', splitNumUnit('1234').num === '1234' && splitNumUnit('1234').unit === '')
+  check('百分比拆出 %', splitNumUnit('87.5%').num === '87.5' && splitNumUnit('87.5%').unit === '%')
+  check('等级拆出「级」', splitNumUnit('12级').num === '12' && splitNumUnit('12级').unit === '级')
+  check('中文整段走 text', splitNumUnit('未解锁').text === '未解锁' && splitNumUnit('未解锁').num === '')
+  check('「第12幕 圣牌3」不拆', splitNumUnit('第12幕 圣牌3').text === '第12幕 圣牌3')
+  check('「12-3」不拆（别把后半截数字丢进正文字体）', splitNumUnit('12-3').text === '12-3')
+  check('带说明的超上限不拆', splitNumUnit('1850（上限待更新）').text === '1850（上限待更新）')
+}
+
 console.log('=== 模板视图（genshin 原版 role-explore 字段）===')
+
 {
   const basic = { level: 10, avatar_card_num_gained: 26, avatar_card_num_total: 148, action_card_num_gained: 207, action_card_num_total: 953 }
   const view = exploreView('100000001', indexData, basic, limits)
   check('头部字段对齐模板', view.gamename === '阿修' && view.gamelevel === 60 && view.gamefwq === '天空岛' && view.avatar === 'https://x/head.png', JSON.stringify([view.gamename, view.gamelevel, view.gamefwq]))
-  check('行数据用 lable/num/extra/color', view.line[0][1].lable === '深境螺旋' && view.line[0][1].num === '12-3', JSON.stringify(view.line[0][1]))
+  check('行数据用 lable/num/extra/color', view.line[0][1].lable === '深境螺旋' && view.line[0][1].text === '12-3', JSON.stringify(view.line[0][1]))
   check('上限拆成 num/extra', view.line[1][0].num === '79' && view.line[1][0].extra === '121', JSON.stringify(view.line[1][0]))
-  check('超上限整段落在 num 里', view.line[1][4].num === '1850（上限待更新）' && view.line[1][4].extra === '', JSON.stringify(view.line[1][4]))
+  check('超上限整段落在 text 里（含中文不进数字字体）', view.line[1][4].text === '1850（上限待更新）' && view.line[1][4].num === '', JSON.stringify(view.line[1][4]))
+  check('纯数字行走 num、不带 text', /^\d+$/.test(view.line[2][3].num) && view.line[2][3].text === '', JSON.stringify(view.line[2][3]))
+  check('地图探索度拆成数字 + 单位', view.explor[0].line.every(l => l.unit === '%' || l.unit === '级' || l.text === ''), JSON.stringify(view.explor[0].line))
   check('宝箱获取率带颜色', /^#[0-9a-f]{6}$/i.test(view.line[2][1].color), view.line[2][1].color)
+  check('带中文的评级整段走 text', view.line[2][1].text !== '' && view.line[2][1].num === '', JSON.stringify(view.line[2][1]))
   check('地图区块用 line 字段', Array.isArray(view.explor) && view.explor[0].line.length > 0 && view.explor[0].name === '纳塔', JSON.stringify(view.explor.map(e => e.name)))
   check('七圣召唤原样透传', view.basicInfo === basic)
   check('页头底图序号在 1~8', Number.isInteger(view.namecard) && view.namecard >= 1 && view.namecard <= 8, String(view.namecard))

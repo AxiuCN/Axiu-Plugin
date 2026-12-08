@@ -80,3 +80,49 @@ export function randomSrFace () {
   if (!pool.length) return ''
   return pool[Math.floor(Math.random() * pool.length)]
 }
+
+/** 头像候选池（懒建）：miao 的 meta-gs / meta-sr 角色头像 */
+let facePool = null
+
+/**
+ * 收集可用的头像路径（相对 miao resources）
+ * @returns {string[]}
+ */
+function collectFaces () {
+  const list = []
+  for (const dir of ['meta-gs', 'meta-sr']) {
+    const base = path.join(MIAO_ROOT, dir, 'character')
+    let names = []
+    try {
+      names = fs.readdirSync(base)
+    } catch {
+      continue
+    }
+    for (const name of names) {
+      for (const ext of ['webp', 'png']) {
+        const rel = `/${dir}/character/${name}/imgs/face.${ext}`
+        if (fs.existsSync(path.join(MIAO_ROOT, rel))) {
+          list.push(rel)
+          break
+        }
+      }
+    }
+  }
+  return list
+}
+
+/**
+ * 按种子取一张头像（同一 uid 每次拿同一张，避免每次出图都变脸）
+ *
+ * 不调接口、不 import miao 的 model：只为列表页给一张「像样」的头像；
+ * 真实游戏头像要等 `#探索` 缓存（另说）。miao 缺失时返回空串（页面留白）。
+ * @param {string|number} [seed] 种子（一般传 uid）
+ * @returns {string} 形如 `/meta-gs/character/胡桃/imgs/face.webp`；无可用头像时为空串
+ */
+export function randomFace (seed = '') {
+  if (!facePool) facePool = collectFaces()
+  if (!facePool.length) return ''
+  let hash = 0
+  for (const ch of String(seed ?? '')) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
+  return facePool[hash % facePool.length]
+}

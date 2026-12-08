@@ -6,6 +6,7 @@
  */
 import stokenStore from '../stokenStore.js'
 import { isValidUid } from '../../components/mysFields.js'
+import { randomFace } from '../../components/miaoAssets.js'
 
 export const GAMES = [
   { key: 'gs', name: '原神', mark: '#' },
@@ -144,9 +145,10 @@ export function toUidListView (view) {
       type: row.source === 'ck' ? 'ck' : 'reg',
       name: row.name || '',
       level: row.level || '',
-      face: row.face || '',
+      // 真实游戏头像要走 index 接口（每个 UID 一次，风控不划算），列表页按 uid 取一张 miao 头像；
+      // miao 缺失时为空串，页面留白
+      face: row.face || randomFace(row.uid),
       banner: row.banner || '',
-      zzz_face: game.key === 'zzz',
       zzz_banner: game.key === 'zzz'
     }))
   }))

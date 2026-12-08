@@ -85,6 +85,21 @@ export function limitDisplay (current, total) {
   }
 }
 
+/**
+ * 把「数字 + 单位」拆成两段，供模板分别用数字字体与正文字体渲染
+ *
+ * `tttgbnumber` 只有数字/拉丁字形，混进中文会回落到系统字体、和数字不是一套。
+ * 这里只认「纯数字，或数字 + 级/%」，其余整串当文本（含「未解锁」「第12幕」这类）。
+ * @param {string|number} [text]
+ * @returns {{num: string, unit: string, text: string}} 三者互斥：要么 num(+unit)，要么 text
+ */
+export function splitNumUnit (text = '') {
+  const raw = String(text ?? '')
+  const m = /^([\d.,]+)\s*(级|%|％)?$/.exec(raw)
+  if (!m) return { num: '', unit: '', text: raw }
+  return { num: m[1], unit: m[2] || '', text: '' }
+}
+
 /** 宝箱获取率等级 */
 function chestGrade (obtained, total) {
   if (!total) return { text: '—', color: '' }
@@ -268,14 +283,23 @@ export function exploreView (uid, indexData = {}, basicInfoData = null, limits =
     gamelevel: shape.level,
     gamefwq: shape.gamefwq,
     namecard: 1 + Math.floor(Math.random() * 8),
-    line: shape.lines.map(row => row.map(item => ({
-      lable: item.label,
-      num: item.num ?? item.text ?? '',
-      extra: item.extra || '',
-      color: item.color || ''
-    }))),
+    line: shape.lines.map(row => row.map(item => {
+      // 上限防呆已经把「当前值 / 上限」拆成 num/extra，直接透传；含中文的（如「1850（上限待更新）」）走 text
+      if (item.num !== undefined && item.num !== null && !/[^\x00-\x7F]/.test(String(item.num))) {
+        return {
+          lable: item.label,
+          num: String(item.num),
+          unit: '',
+          text: '',
+          extra: item.extra ? String(item.extra) : '',
+          color: item.color || ''
+        }
+      }
+      const cell = splitNumUnit(item.text ?? item.num)
+      return { lable: item.label, ...cell, extra: item.extra ? String(item.extra) : '', color: item.color || '' }
+    })),
     // 模板字段是 `explor[].line`，内部整形用的是 `areas[].lines`
-    explor: shape.areas.map(area => ({ name: area.name, line: area.lines })),
+    explor: shape.areas.map(area => ({ name: area.name, line: area.lines.map(l => ({ name: l.name, ...splitNumUnit(l.text) })) })),
     basicInfo: basicInfoData || {}
   }
 }

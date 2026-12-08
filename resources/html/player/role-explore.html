@@ -32,7 +32,7 @@
   <div class="data_line">
     {{each val item}}
     <div class="data_line_item">
-      <div style="color:{{ item.color }};font-size:15px" class="num">{{item.num}}
+      <div style="color:{{ item.color }};font-size:15px" class="num">{{if item.text}}{{item.text}}{{else}}{{item.num}}{{if item.unit}}<span class="unit">{{item.unit}}</span>{{/if}}{{/if}}
         {{ if item.extra}}<span style="font-size:11px;color:#757575;margin-left: -4px">/{{item.extra}}</span>{{/if}}
       </div>
       <div class="lable">{{item.lable}}</div>
@@ -68,7 +68,7 @@
     <img class="icon" src="{{_res_path}}img/other/{{val.name}}.png"/>
     <div class="content">
       {{each val.line line}}
-      <p class="name">{{line.name}}：<span class="num">{{line.text}}</span></p>
+      <p class="name">{{line.name}}：<span class="num">{{if line.text}}{{line.text}}{{else}}{{line.num}}{{if line.unit}}<span class="unit">{{line.unit}}</span>{{/if}}{{/if}}</span></p>
       {{/each}}
     </div>
   </div>
