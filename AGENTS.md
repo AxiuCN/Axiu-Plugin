@@ -82,7 +82,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
     凡是从角色列表/接口响应里取 `uid`、昵称，一律用 `components/mysFields.js` 的 `pickUid()` / `pickNickname()`，
     **禁止**直接 `v.game_uid`。视图层合并接口数据时，显式字段（`uid` / `saveId`）必须写在 `...data` **之后**，
     否则接口给的空值会把我们的值顶掉（体力页踩过，见 `docs/模块-账号管理.md`）。
-15. **genshin 原版页搬迁口径** — 体力（`html/player/daily-note-*`）、数据总览（`html/player/role-explore`）、账号列表（`html/user/uid-list`）、札记（`html/ledger/*`）四组页面是 **genshin 原版模板原样搬入**，版式不重新设计；数据层按原版函数移植（字段名与模板一一对应，别自造结构）。字体一律用插件自有的 `common/font/*.woff`；装饰图（角色头像、页头立绘）走 `components/miaoAssets.js`，缺 miao 时返回空串、不许阻断出图。改动这类页面先按模板字段写断言（`test/`），再渲染出图核对。
+15. **genshin 原版页搬迁口径** — 体力（`html/player/daily-note-*`）、数据总览（`html/player/role-explore`）、账号列表（`html/user/uid-list`）、札记（`html/ledger/*`）四组页面是 **genshin 原版模板原样搬入**，版式不重新设计；数据层按原版函数移植（字段名与模板一一对应，别自造结构）。字体一律用插件自有的 `common/font/*.woff`；装饰图（角色头像、页头立绘）走 `components/miaoAssets.js`，缺 miao 时返回空串、不许阻断出图。改动这类页面先按模板字段写断言（`test/`），再渲染出图核对。**render 调用只传模板名与数据**：`_miao_path` / `headImg` / 两套 layout 由 `components/render.js` 统一注入，调用方再传就会出现「常量已删、调用处还在用」的运行期 ReferenceError（`test/render-assets` 第 7 节会拦）。
 
 
 ## 配置写入口径（改锅巴写入路径前先读）

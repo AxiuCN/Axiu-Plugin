@@ -10,6 +10,15 @@
 const UID_RE = /^\d{8,10}$/
 
 /**
+ * 校验一个 uid 是否合法（8~10 位纯数字）
+ * @param {*} value 待校验的值
+ * @returns {boolean}
+ */
+export function isValidUid (value) {
+  return UID_RE.test(String(value ?? '').trim())
+}
+
+/**
  * 从角色列表条目里取 UID（多字段名兜底 + 形态校验）
  * @param {object} obj 接口返回的单条角色数据
  * @returns {string} 合法 UID；取不到返回空串

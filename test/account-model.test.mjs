@@ -236,4 +236,25 @@ console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
   check('命令层改用原版模板', fs.readFileSync(path.join(pluginRoot, 'apps/account.js'), 'utf8').includes("render('html/user', 'uid-list'"))
 }
 
+console.log('=== 非法 uid 行被过滤（库里残留的空串/半截 uid）===')
+{
+  const { buildAccountView, toUidListView } = await importMod('model/mys/accountView.js')
+  const fakeUser = {
+    qq: '40001',
+    mysUsers: {
+      90000001: { uids: { gs: ['', '100000001'], sr: ['200000001'] } }
+    },
+    _games: { gs: { data: { '': {}, '100000002': {} } } },
+    getUid: game => (game === 'gs' ? '100000001' : '')
+  }
+  const view = await buildAccountView(fakeUser)
+  check('空串 uid 不进入行列表', view.rows.every(row => row.uid !== ''), JSON.stringify(view.rows.map(r => r.uid)))
+  check('非法 uid 的注册行也不进', !view.rows.some(row => row.uid === ''), JSON.stringify(view.rows.map(r => r.uid)))
+  check('合法 uid 一个不少', view.rows.map(row => row.uid).sort().join(',') === '100000001,100000002,200000001', JSON.stringify(view.rows.map(r => r.uid)))
+  const list = toUidListView(view)
+  check('模板数据里没有空 uid（#uid 图不再出现空白行）',
+    list.uids.every(g => g.uidList.every(item => /^\d{8,10}$/.test(item.uid))),
+    JSON.stringify(list.uids.map(g => g.uidList.map(i => i.uid))))
+}
+
 finish()

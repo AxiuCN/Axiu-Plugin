@@ -5,6 +5,7 @@
  * 保证「图上第 N 行」与「#删除xx N」始终指同一条。
  */
 import stokenStore from '../stokenStore.js'
+import { isValidUid } from '../../components/mysFields.js'
 
 export const GAMES = [
   { key: 'gs', name: '原神', mark: '#' },
@@ -74,6 +75,8 @@ export async function buildAccountView (user) {
     if (!mys) continue
     for (const g of GAMES) {
       for (const uid of mys.uids?.[g.key] || []) {
+        // 库里的历史数据可能留着空串 / 半截 uid（接口给过 game_uid: ''），这类行渲染出来就是空白行
+        if (!isValidUid(uid)) continue
         ckRows.push({ uid: String(uid), game: g.key, source: 'ck', ltuid: String(ltuid) })
       }
     }
@@ -82,13 +85,17 @@ export async function buildAccountView (user) {
   // sk 带来、且 CK 未覆盖的 UID
   const skRows = []
   for (const acc of skAccounts) {
-    for (const u of acc.uids) skRows.push({ uid: u.uid, game: u.game, source: 'sk', stuid: acc.stuid })
+    for (const u of acc.uids) {
+      if (!isValidUid(u.uid)) continue
+      skRows.push({ uid: u.uid, game: u.game, source: 'sk', stuid: acc.stuid })
+    }
   }
 
   // 手动注册的 UID
   const regRows = []
   for (const g of GAMES) {
     for (const uid of Object.keys(user._games?.[g.key]?.data || {})) {
+      if (!isValidUid(uid)) continue
       regRows.push({ uid: String(uid), game: g.key, source: 'reg' })
     }
   }

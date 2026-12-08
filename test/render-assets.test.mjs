@@ -146,4 +146,52 @@ for (const [label, rel, scene] of [['原神', 'challenge/GS/rank.html', 'challen
     html.indexOf('challenge/rank-base.css') > 0 && html.indexOf(scene) > html.indexOf('challenge/rank-base.css'))
 }
 
+/* ==================== 【7】render 调用口径 ==================== */
+
+// 页面渲染统一走 components/render.js：_res_path / _miao_path / headImg / 两套 layout 都在那里注入。
+// 调用方再传一堆路径变量，一旦某个变量没定义，运行期就是 ReferenceError（#体力 踩过：
+// 模板换版时把常量删了，调用处还在用，单测与渲染探针都没经过命令层，直到线上才炸）。
+console.log('\n【7】render 调用：不传已被收口的路径变量，模板名必须存在')
+const srcFiles = [
+  ...walk(path.join(pluginRoot, 'apps')),
+  ...walk(path.join(pluginRoot, 'modules'))
+].filter(f => f.endsWith('.js'))
+
+const callSites = []
+for (const file of srcFiles) {
+  const src = fs.readFileSync(file, 'utf8')
+  for (const m of src.matchAll(/render\(\s*'([^']+)'\s*,\s*(?:'([^']+)'|`([^`]+)`)([\s\S]{0,200})/g)) {
+    callSites.push({ file, dir: m[1], tpl: m[2] || m[3], rest: m[4] || '' })
+  }
+}
+check('扫描到足够多的 render 调用', callSites.length >= 8, `${callSites.length} 处`)
+
+const passPath = callSites.filter(c => /_miao_path\s*:/.test(c.rest))
+check('调用方不再传 _miao_path（render 统一注入）', passPath.length === 0,
+  passPath.map(c => `${path.relative(pluginRoot, c.file)} -> ${c.tpl}`).join(' | '))
+
+const undefinedMiao = []
+for (const file of srcFiles) {
+  const src = fs.readFileSync(file, 'utf8')
+  if (!/\bMIAO_RESOURCE\b/.test(src)) continue
+  if (!/const\s+MIAO_RESOURCE\s*=/.test(src)) undefinedMiao.push(path.relative(pluginRoot, file))
+}
+check('使用 MIAO_RESOURCE 的文件都自己定义了它（否则运行期 ReferenceError）', undefinedMiao.length === 0, undefinedMiao.join(', '))
+
+const missingTpl = []
+for (const call of callSites) {
+  const dir = path.join(resRoot, call.dir)
+  if (!fs.existsSync(dir)) { missingTpl.push(`${path.relative(pluginRoot, call.file)} -> ${call.dir}/${call.tpl}`); continue }
+  if (call.tpl.includes('${')) {
+    // 动态模板：`ledger-${game}` → 目录里必须存在 ledger-* 前缀的文件
+    const prefix = call.tpl.slice(0, call.tpl.indexOf('${'))
+    if (!fs.readdirSync(dir).some(name => name.startsWith(prefix))) {
+      missingTpl.push(`${path.relative(pluginRoot, call.file)} -> ${call.dir}/${call.tpl}（无 ${prefix}* 模板）`)
+    }
+  } else if (!fs.existsSync(path.join(dir, `${call.tpl}.html`))) {
+    missingTpl.push(`${path.relative(pluginRoot, call.file)} -> ${call.dir}/${call.tpl}.html`)
+  }
+}
+check('render 的模板文件都存在', missingTpl.length === 0, missingTpl.slice(0, 6).join(' | '))
+
 finish()

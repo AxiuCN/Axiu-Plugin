@@ -4,14 +4,11 @@
  */
 
 import plugin from '../../../lib/plugins/plugin.js'
-import path from 'node:path'
 import { render } from '../components/render.js'
 import { getUidFromNoteUser } from '../components/gachaUtils.js'
 import { resolveGachaUid } from '../model/mys/gachaTransfer.js'
 import { buildAllLog } from '../model/mys/gachaAll.js'
 import { LOG_PREFIX } from '../components/constants.js'
-
-const MIAO_RESOURCE = path.resolve('plugins/miao-plugin/resources').replace(/\\/g, '/') + '/'
 
 export class gachaAllLog extends plugin {
   constructor () {
@@ -48,10 +45,8 @@ export class gachaAllLog extends plugin {
     }
 
     try {
-      const img = await render('gacha', 'all-log', {
-        ...data,
-        _miao_path: MIAO_RESOURCE
-      }, 'jpeg')
+      // _miao_path 由 components/render.js 统一注入
+      const img = await render('gacha', 'all-log', data, 'jpeg')
       if (!img) {
         await e.reply('[Axiu-Plugin] 抽卡记录出图失败，请重试。')
         return true
