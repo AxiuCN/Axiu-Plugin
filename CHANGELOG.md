@@ -52,6 +52,10 @@
 - **批量链路抽到 `modules/signin/batch.js`**：锁 → 随机延迟 → 开始通知 → 报告 → 运行标记合成 `runBatchSignin({ reason, silent, lock, onStart })`，定时 / `#全部签到` / 启动补跑共用；`apps/signin.js` 退回命令层。`test/signin-report` 与 `test/review-b-fixes` 的源码断言随之改读新文件。
 - **临时清理进启动层**：`model/LegacyCleanup.js` → `modules/startup/tasks/legacyCleanup.js`（仍是**整份文件临时**，2026-12-31 到期整体删除），调用点只剩 `TASKS` 里的一行。
 - 测试：新增 `startup-orchestration` 9 条、`signin-resume` 19 条、`signin-batch` 8 条、`legacy-cleanup` 7 条；变异验证——去掉 done 判定 / 去掉失败隔离 / 漏清 `.git/config` 分别让对应断言转红。全量 **51 套全绿**。
+- **断点续跑：每人一条结果落 Redis**。此前 `logResults()` 只在整轮结尾调用一次，崩溃即整轮明细一起消失，也说不清断在谁。现在每人开始前写游标 `Axiu:signin:cursor:<日期>`、完成后写结果 `Axiu:signin:results:<日期>`（Hash，field=qq，只存 `{qq, games, bbs, cloud}`）；续跑读出已完成的人交给 `signAllUsers({ skipQq })` 跳过，报告按**当日累计**合并（`mergeSigninResults`，同一个人以后写的为准）。`skipped`（无 CK / 云游戏未授权）算完成；残留游标不做超时判断，只用于日志「上次断在谁」。
+- **`#全部签到` 保持「本轮」口径**：不读已完成、不跳过、不合并、也不写当日结果，避免手工补签污染定时口径。
+- **锁改挂 `globalThis[Symbol.for('axiu.signin.lock')]`**：热重载会重新 import `lock.js`，模块级锁被重置会让新实例以为没人在跑，出现双跑。
+- 测试：`signin-batch` 8 → 19 条（崩溃后已完成的落盘、续跑跳过、当日累计合并、手动本轮口径、合并规则）；变异验证——去掉 `skipQq` 传递 / 去掉合并分别让对应断言转红。
 - **版本停在 2.11.0，不进 3.0.0**：B 层是结构变更（minor），但产品侧还有一批待修 bug，未到能用的程度；3.0.0 等这批修完再评估。
 
 ## 2.10.4

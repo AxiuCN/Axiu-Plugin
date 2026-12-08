@@ -164,6 +164,10 @@ export function installFrameworkStubs (options = {}) {
       const h = hashes.get(k)
       return h?.has(String(f)) ? h.get(String(f)) : null
     },
+    hGetAll: async (k) => {
+      const h = hashes.get(k)
+      return h ? Object.fromEntries(h) : {}
+    },
     hSet: async (k, f, v) => {
       if (!hashes.has(k)) hashes.set(k, new Map())
       hashes.get(k).set(String(f), String(v))

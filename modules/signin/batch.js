@@ -21,7 +21,7 @@ import { buildCopyrightText } from '../../components/pluginVersion.js'
 import { tryAcquireBatch, releaseBatch, acquireBatchWaiting } from './lock.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 import { cstParts } from '../../components/cst.js'
-import { signinDay, markDone } from './state.js'
+import { signinDay, markDone, readResults, saveResult, setCursor, readCursor } from './state.js'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const pad2 = v => String(v).padStart(2, '0')
@@ -171,6 +171,19 @@ export async function sendReports (results, cfg = {}) {
 }
 
 /**
+ * 合并「本次新跑」与「当日已完成」（断点续跑用；同 qq 以后写的为准）
+ * @param {object[]} prior 之前几轮的结果
+ * @param {object[]} fresh 本次的结果
+ * @returns {object[]}
+ */
+export function mergeSigninResults (prior = [], fresh = []) {
+  const map = new Map()
+  for (const item of prior) if (item?.qq) map.set(String(item.qq), item)
+  for (const item of fresh) if (item?.qq) map.set(String(item.qq), item)
+  return [...map.values()]
+}
+
+/**
  * 跑一轮批量签到
  * @param {object} options
  * @param {object} [options.config] signin 配置
@@ -178,14 +191,19 @@ export async function sendReports (results, cfg = {}) {
  * @param {boolean} [options.silent] 静默：不发任何消息，只写日志与运行标记
  * @param {'wait'|'try'} [options.lock] 拿不到锁时排队等还是直接放弃
  * @param {(count: number) => Promise<void>} [options.onStart] 开始文案回调（manual 用）
- * @returns {Promise<{ok: boolean, count: number, results: object[], skipped?: string, error?: string}>}
+ * @param {boolean} [options.cumulative] 当日累计口径：读已完成的人、跳过他们、报告是全量。
+ *   cron / resume 默认开；\`#全部签到\` 是「本轮」口径，默认关
+ * @param {Function} [options.signAllUsers] 注入用（测试替身）
+ * @returns {Promise<{ok: boolean, count: number, results: object[], fresh?: number, skipped?: string, error?: string}>}
  */
 export async function runBatchSignin ({
   config = {},
   reason = 'cron',
   silent = false,
   lock = 'wait',
-  onStart = null
+  onStart = null,
+  cumulative = reason !== 'manual',
+  signAllUsers: runAll = signAllUsers
 } = {}) {
   const name = NAMES[reason] || reason
   if (config.enable === false) {
@@ -207,11 +225,31 @@ export async function runBatchSignin ({
       await sleep(delay)
     }
 
+    // 当日累计口径（定时 / 补跑）：把已完成的读出来，跳过他们，报告按全量出
+    const day = signinDay()
+    let prior = []
+    let skipQq = null
+    if (cumulative) {
+      prior = await readResults(day).catch(() => [])
+      if (prior.length) {
+        skipQq = new Set(prior.map(r => String(r.qq)))
+        const cursor = await readCursor(day).catch(() => '')
+        logger?.info(`${LOG_PREFIX}[签到] ${name}续跑：跳过已完成 ${prior.length} 人${cursor ? `（上次断在 ${cursor}）` : ''}`)
+      }
+    }
+
     logger?.info(`${LOG_PREFIX}[签到] ${name}开始`)
     let count = 0
     let warned = false
-    const results = await signAllUsers({
+    const results = await runAll({
       config,
+      skipQq,
+      onUserStart: cumulative
+        ? qq => setCursor(day, qq).catch(() => {})
+        : null,
+      onUser: cumulative
+        ? r => saveResult(day, r).catch(err => logger?.warn(`${LOG_PREFIX}[签到] 结果落盘失败 qq=${r?.qq}: ${err.message}`))
+        : null,
       onStart: async total => {
         count = total
         if (!total || silent) return
@@ -223,15 +261,21 @@ export async function runBatchSignin ({
       }
     })
 
-    if (!count) logger?.info(`${LOG_PREFIX}[签到] 没有可签到的账号（无 CK），本次结束`)
+    if (!count) logger?.info(`${LOG_PREFIX}[签到] 没有可签到的账号（无 CK 或已完成），本次结束`)
     else if (!silent && !onStart && !warned) logger?.warn(`${LOG_PREFIX}[签到] 开始通知未发出（目标不可用）`)
 
-    if (silent) logResults(results)
-    else if (results.length) await sendReports(results, config)
+    // 断点续跑：报告用「当日累计」，这次只跑了剩下的人
+    const merged = cumulative ? mergeSigninResults(prior, results) : results
+    if (cumulative && results.length) {
+      logger?.info(`${LOG_PREFIX}[签到] ${name}：本次新跑 ${results.length} 人，当日累计 ${merged.length} 人`)
+    }
 
-    await markDone(signinDay(), { reason, count, users: results.length })
-    logger?.info(`${LOG_PREFIX}[签到] ${name}结束：${count} 个账号`)
-    return { ok: true, count, results }
+    if (silent) logResults(merged)
+    else if (merged.length) await sendReports(merged, config)
+
+    await markDone(signinDay(), { reason, count, total: merged.length })
+    logger?.info(`${LOG_PREFIX}[签到] ${name}结束：本次 ${count} 个账号，累计 ${merged.length} 人`)
+    return { ok: true, count, fresh: results.length, results: merged }
   } catch (err) {
     logger?.error(`${LOG_PREFIX}[签到] ${name}异常: ${err.message}`)
     return { ok: false, count: 0, results: [], error: err.message }

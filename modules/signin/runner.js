@@ -209,11 +209,14 @@ export async function signUser ({ qq, user = null, config = {} }) {
  * 先按用户表筛出「有 CK 的人」再开签：① 开始通知要报人数，② 避免把无 CK 用户也算进流程。
  * 筛人阶段只读一遍用户（后续复用同一 NoteUser 实例，不重复建）。
  *
- * @param {{config?: object, delayMs?: number, onUser?: Function, onStart?: Function}} p
- *   onStart - 拿到参与人数后、开始签之前调用（发「开始今日签到（N 个账号）」）
+ * @param {{config?: object, delayMs?: number, onUser?: Function, onStart?: Function,
+ *          skipQq?: Set<string>, onUserStart?: Function}} p
+ *   onStart     - 拿到参与人数后、开始签之前调用（发「开始今日签到（N 个账号）」）
+ *   skipQq      - 已完成的人（断点续跑时跳过）
+ *   onUserStart - 每个人开始前调用（记断点游标）
  * @returns {Promise<object[]>}
  */
-export async function signAllUsers ({ config = {}, delayMs = 1500, onUser = null, onStart = null } = {}) {
+export async function signAllUsers ({ config = {}, delayMs = 1500, onUser = null, onStart = null, skipQq = null, onUserStart = null } = {}) {
   const list = []
   let rows = []
   try {
@@ -227,6 +230,7 @@ export async function signAllUsers ({ config = {}, delayMs = 1500, onUser = null
   const queue = []
   for (const row of rows) {
     const qq = String(row.id)
+    if (skipQq?.has(qq)) continue
     const user = await NoteUser.create(qq)
     if (!hasAnyCk(user)) continue
     queue.push({ qq, user })
@@ -234,6 +238,7 @@ export async function signAllUsers ({ config = {}, delayMs = 1500, onUser = null
   if (onStart) await onStart(queue.length)
 
   for (const { qq, user } of queue) {
+    if (onUserStart) await onUserStart(qq)
     const result = await signUser({ qq, user, config })
     if (result.skipped) continue
     list.push(result)

@@ -4,7 +4,9 @@
  * 批量任务（定时 / #全部签到）跑着时，单用户命令直接提示稍后再试；
  * 单用户命令跑着时**不阻塞**批量任务。定时任务拿不到批量锁时排队等待。
  */
-const state = {
+// 锁挂在 globalThis 上：插件热重载会重新 import 本模块，模块级的锁会被重置，
+// 而老实例可能还在跑一轮批量——那样新实例会以为没人跑，出现双跑。
+const state = globalThis[Symbol.for('axiu.signin.lock')] ||= {
   batch: null,
   users: new Set()
 }
