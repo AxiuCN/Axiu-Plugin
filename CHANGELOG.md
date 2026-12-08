@@ -21,6 +21,8 @@
 - 测试：`ledger` / `ledger-stats` 重写为新视图契约（25 / 28 条），`role-index` 21 → 32、`note` 38 → 40、`account-model` 27 → 37；全量 **45 套全绿**。
 - **修 `#体力` 崩在 `MIAO_RESOURCE is not defined`**：模板换版时把 `apps/dailyNote.js` 里的 `MIAO_RESOURCE` 常量删了，调用处还在传 `{ ...result.view, _miao_path: MIAO_RESOURCE }`，于是命令一进渲染就 `ReferenceError`（`_miao_path` 早已由 `components/render.js` 统一注入）。改为直接传 `result.view`；`apps/gachaAllLog.js` 同款冗余一并去掉。新增 `test/render-assets.test.mjs` 第 7 节做**调用口径巡检**：render 实参里不许出现 `_miao_path`、`MIAO_RESOURCE` 必须自己定义、静态模板名必须存在（动态模板按前缀查）。变异验证：把这一行改回旧写法，该节转红。
 - **修 `#uid` 图里的空白行**：库里残留着接口给过的空串 / 半截 uid（`game_uid` 为空串那阵写进去的），`buildAccountView` 照单全收，渲染出来就是「有行、UID 空」的空白行。新增 `components/mysFields.js` 的 `isValidUid()`（8~10 位纯数字），ck / sk / 注册三类来源都过滤非法 uid。这是**显示层兜底**：写入端（`reqMysUid`）已在上一批改为告警跳过，历史脏数据仍需重绑或 `#刷新ck` 才会被覆盖。`account-model` 27 → 41 条（新增 4 条空 uid 过滤断言）。
+- **云原神判定补「已读弹窗」**：每日 15 分钟发过之后弹窗会变已读，只查未读永远判「未获得」。新增 `findGrantToday()` 按 `created_at`（东八区）比对今天，并把它接进 `signCloudGame`；报告仍只写「加时长 / 不加时长 / 失败」。真机探测（授权账号）确认：`wallet/get` 与 `gamer/api/login` 都**不会**触发发放，云原神没有可自动化的签到接口，15 分钟只能由用户真正登录云游戏获得——结论与实测写进 `docs/模块-签到.md` 8.6.1。
+- **数据总览失败不再只说「未取到数据」**：`index` 失败时日志带 `retcode` 与 `message`，回执按类型区分（登录失效提示重新扫码、验证码提示过码、其余带 retcode）。真机复现：`index` 返回 1034，`createVerification` 正常，说明卡在过码求解而不是接口本身。
 - **长任务加开始通知**：单人 `#签到` 先回「正在签到，请稍候…」；`#全部签到` 先回「开始今日签到（N 个账号）...」；定时任务向 master 私聊与各 `reportGroups` 发同一句。人数取「筛出有 CK 的用户之后」的真实参与数（0 人则不发通知、只记日志），不再让用户对着几十秒到一小时的静默猜。
 - **修过码链：一个 challenge 只解一次，重试换新挑战**。`model/loveMys.js` 的 `solveGeetest` 原来会在求解器内部拿同一个 `gt/challenge` 重试 3 次——challenge 是一次性的，第 2 次开始 geetest 只返回错误体，本地 test_nine 服务 `crack.py` 解析 `["data"]` 直接 `KeyError` → 500；线上 00:04 那次社区签到就是这么丢的。现在求解只做一次，重试交给调用方：游戏由 `signOne` 下一轮 `sign` 拿新 gt/challenge，社区由 runner 重新 `runBbs`（重新 `createVerification`）。用授权账号实测：连发两次 `createVerification` 得到两个**不同**的 challenge，证明这是唯一正确的重试方式。
 - **过码失败日志带原始响应**：通道返回 200 但没解出来时（`status=success / data.result=fail / msg=unknown exception`），日志不再只写 `retcode=?`；另外把「识别完成[]（模型没识别出目标）」与「同挑战重复提交导致的 500」两种情形写进 `docs/模块-过码.md`，排查先看服务端 `test_nine` 日志。
@@ -190,7 +192,3 @@
 - 签到失败文案在 stoken 失效时补上「重新扫码 + 重新注册」的行动提示。
 - 子模块 MihoyoBBSTools 指针更新到 `c767381`（Python 侧支持 v2 换票）；初始化只检出本仓库钉住的 commit，`#初始化签到环境` 不再 `--remote` 跟随上游 master。
 - `package.json` 补上此前未声明的依赖（`lodash` / `md5` / `node-fetch` / `yaml`），并去掉未使用的 `qrcode`。
-- 星铁抽卡取凭据与星铁 CK 自动刷新也改走换票接口（原来还在调已废弃的 `getCookieAccountInfoBySToken`，必然 `-464`）；非 `v2_` 或缺少 `mid` 的老条目不再发无效请求，直接回落账号 CK 或提示重新扫码。
-- v2 cookie 的拼装收拢到 `components/mysCookie.js`（扫码 / `#刷新ck` / 签到刷新 / 星铁刷新共用一份）；`passportApi` 的 App 版本号与 `app_id` 提为常量，跟版本只改一处。
-
-## 2.6.0

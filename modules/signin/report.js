@@ -268,7 +268,7 @@ export function buildPersonalReport (result = {}, { date = '', cloudEnabled = fa
   } else if (result.cloud && result.cloud.status !== 'skipped') {
     const c = result.cloud
     if (c.status === 'ok') {
-      const minutes = Number(c.freeMinutes)
+      const minutes = Number(c.gainMinutes || 0)
       lines.push(`云原神：加时长${minutes > 0 ? ` ${minutes} 分钟` : ''}`)
     } else if (c.status === 'already') {
       lines.push('云原神：不加时长')

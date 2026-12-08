@@ -184,11 +184,38 @@ export async function getWallet ({ comboToken, deviceId = '', gameKey = 'genshin
  * @param {{comboToken: string, deviceId?: string, gameKey?: string}} p
  * @returns {Promise<{retcode: number, list: object[]}>}
  */
-export async function getNotifications ({ comboToken, deviceId = '', gameKey = 'genshin' }) {
+export async function getNotifications ({ comboToken, deviceId = '', gameKey = 'genshin', status = 'NotificationStatusUnread' }) {
   const game = resolveCloudGame(gameKey)
-  const res = await requestJson(game.notifyUrl, { headers: game.walletHeaders(comboToken, deviceId) })
+  const url = game.notifyUrl.replace(/status=[^&]*/, 'status=' + status)
+  const res = await requestJson(url, { headers: game.walletHeaders(comboToken, deviceId) })
   const json = res.json || {}
   return { retcode: Number(json.retcode ?? -1), list: json?.data?.list || [] }
+}
+
+/**
+ * 在通知列表里找「今天（东八区）已经发放过」的每日登陆奖励
+ *
+ * 云原神的每日 15 分钟是登录云游戏时发的；发过之后弹窗就变成**已读**，
+ * 只查未读永远看不到——必须再查一遍已读列表，按 created_at 判断是不是今天。
+ *
+ * @param {object[]} list 通知列表（已读/未读都行）
+ * @param {Date} [now] 当前时间
+ * @returns {{granted: boolean, num: number}}
+ */
+export function findGrantToday (list = [], now = new Date()) {
+  const today = new Date(now.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10)
+  for (const item of list) {
+    let msg = item?.msg
+    if (typeof msg === 'string') {
+      try { msg = JSON.parse(msg) } catch { continue }
+    }
+    if (Number(msg?.func_type) !== 9) continue
+    const at = Number(item?.created_at) * 1000
+    if (!at) continue
+    const day = new Date(at + 8 * 3600 * 1000).toISOString().slice(0, 10)
+    if (day === today) return { granted: true, num: Number(msg.num) || 0 }
+  }
+  return { granted: false, num: 0 }
 }
 
 /**
@@ -310,10 +337,23 @@ export async function signCloudGame ({ gameKey = 'genshin', ck, stoken = null, d
   if (reward.kind === 'granted' || reward.kind === 'capped') {
     const parts = ['获得 ' + reward.num + ' 分钟免费时长']
     if (reward.over > 0) parts.push('其中 ' + reward.over + ' 分钟因超出上限未到账')
-    return { status: 'signed', message: '签到成功：' + parts.join('，'), ...base }
+    return { status: 'signed', message: '签到成功：' + parts.join('，'), gainMinutes: reward.num, ...base }
   }
   if (sendFree > 0) {
-    return { status: 'signed', message: '签到成功：获得 ' + sendFree + ' 分钟免费时长', ...base }
+    return { status: 'signed', message: '签到成功：获得 ' + sendFree + ' 分钟免费时长', gainMinutes: sendFree, ...base }
+  }
+
+  // 未读弹窗为空不代表没发：发放后弹窗会变「已读」，必须查一遍已读列表
+  const readList = await getNotifications({ comboToken, deviceId: device, gameKey: game.key, status: 'NotificationStatusRead' })
+  const todayGrant = readList.retcode === 0 ? findGrantToday(readList.list) : { granted: false, num: 0 }
+  if (todayGrant.granted) {
+    logger?.info('[Axiu-Plugin][签到] ' + game.name + '今日已发放（已读列表）' + todayGrant.num + ' 分钟')
+    return {
+      status: 'signed',
+      message: '今天已发放 ' + todayGrant.num + ' 分钟免费时长（已领取）',
+      gainMinutes: todayGrant.num,
+      ...base
+    }
   }
 
   if (freeTime < 600 && pace) await sleep(randomInt(3000, 6000))
@@ -323,9 +363,9 @@ export async function signCloudGame ({ gameKey = 'genshin', ck, stoken = null, d
     const gained = Math.max(latest - freeTime, 0)
     logger?.info('[Axiu-Plugin][签到] ' + game.name + '二次读 free_time=' + latest + ' 增量=' + gained)
     if (again.retcode === 0 && gained > 0) {
-      return { status: 'signed', message: '签到成功：获得 ' + gained + ' 分钟免费时长', freeMinutes: latest, playCard, coin, credential }
+      return { status: 'signed', message: '签到成功：获得 ' + gained + ' 分钟免费时长', gainMinutes: gained, freeMinutes: latest, playCard, coin, credential }
     }
   }
 
-  return { status: 'none', message: '未获得免费时长（今天已签或已达上限）', ...base }
+  return { status: 'none', message: '今天未观测到免费时长发放（需在云游戏中登录一次）', ...base }
 }

@@ -285,7 +285,7 @@ export function exploreView (uid, indexData = {}, basicInfoData = null, limits =
  * @param {object} e 事件对象（过码回执用）
  * @param {string} uid 游戏 UID
  * @param {string} ck 对应 cookie
- * @returns {Promise<{indexData: object, basicInfo: object|null}|false>}
+ * @returns {Promise<{ok: boolean, indexData?: object, basicInfo?: object|null, retcode?: number|null, message?: string}>}
  */
 export async function fetchExplore (e, uid, ck) {
   const api = new MysApi(uid, ck, { game: 'gs', log: false })
@@ -293,8 +293,13 @@ export async function fetchExplore (e, uid, ck) {
     queryWithCaptcha(e, api, 'index'),
     queryWithCaptcha(e, api, 'basicInfo')
   ])
-  if (indexRes?.retcode !== 0 || !indexRes?.data) return false
+  if (indexRes?.retcode !== 0 || !indexRes?.data) {
+    // 具体失败原因只会在日志里出现：1034（过码未过）、-100（CK 失效）、接口报错各自处理方式不同
+    logger?.warn(`[Axiu-Plugin][数据总览] index 失败 uid=${uid} retcode=${indexRes?.retcode ?? '-'} message=${String(indexRes?.message || '').slice(0, 80)}`)
+    return { ok: false, retcode: indexRes?.retcode ?? null, message: indexRes?.message || '' }
+  }
   return {
+    ok: true,
     indexData: indexRes.data,
     basicInfo: cardRes?.retcode === 0 ? cardRes.data : null
   }

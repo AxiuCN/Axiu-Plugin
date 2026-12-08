@@ -150,7 +150,10 @@ export function ledgerView (game, uid, raw = {}, { month, year, now = new Date()
 export async function fetchLedgerRaw (uid, ck, game, apiMonth) {
   const api = new MysApi(uid, ck, { game, log: false })
   const res = await api.getData('ys_ledger', { month: apiMonth })
-  if (res?.retcode !== 0 || !res?.data) return false
+  if (res?.retcode !== 0 || !res?.data) {
+    logger?.warn(`[Axiu-Plugin][札记] ys_ledger 失败 uid=${uid} month=${apiMonth} retcode=${res?.retcode ?? '-'} message=${String(res?.message || '').slice(0, 80)}`)
+    return false
+  }
   return res.data
 }
 
@@ -304,4 +307,3 @@ export function ledgerCountView (game, uid, snapshot = {}, { year = null, now = 
     color: JSON.stringify(pieData.map(item => COLORS[item.action_id] || COLORS[0]))
   }
 }
-

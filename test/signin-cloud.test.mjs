@@ -305,4 +305,18 @@ console.log('=== 设备号：同一账号稳定、UUID 形态 ===')
   check('钱包请求沿用同一设备号', wallets.length === 2 && wallets.every(id => id === ids[0]), wallets.join(' / '))
 }
 
+console.log('=== 已读弹窗：判断今天是否已发放 ===')
+{
+  const { findGrantToday } = await importMod('model/signin/cloudGame.js')
+  const msg = JSON.stringify({ num: 15, over_num: 0, over_gifted: 0, type: 2, is_converted: false, msg: '每日登陆奖励', func_type: 9 })
+  const now = new Date('2026-12-09T12:00:00+08:00')
+  const ts = (iso) => String(Math.floor(new Date(iso).getTime() / 1000))
+  const today = { msg, created_at: ts('2026-12-09T04:42:57+08:00') }
+  const yesterday = { msg, created_at: ts('2026-12-08T04:42:57+08:00') }
+  check('今天的发放记录 → 已发放', findGrantToday([today], now).granted === true && findGrantToday([today], now).num === 15)
+  check('只有昨天的记录 → 今天未发放', findGrantToday([yesterday], now).granted === false)
+  check('空列表 → 未发放', findGrantToday([], now).granted === false)
+  check('非每日登陆奖励的通知不算', findGrantToday([{ msg: JSON.stringify({ num: 1, func_type: 2 }), created_at: today.created_at }], now).granted === false)
+}
+
 finish()

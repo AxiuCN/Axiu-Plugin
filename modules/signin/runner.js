@@ -193,7 +193,8 @@ export async function signUser ({ qq, user = null, config = {} }) {
           status: ret.status === 'signed' ? 'ok' : (ret.status === 'none' ? 'already' : 'failed'),
           message: ret.message,
           retcode: ret.retcode ?? null,
-          freeMinutes: ret.freeMinutes ?? null
+          freeMinutes: ret.freeMinutes ?? null,
+          gainMinutes: ret.gainMinutes ?? null
         }
       }
     }

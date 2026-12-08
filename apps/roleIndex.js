@@ -5,6 +5,7 @@ import plugin from '../../../lib/plugins/plugin.js'
 import NoteUser from '../model/mys/NoteUser.js'
 import { checkUidBing } from '../model/mys/userAuth.js'
 import { fetchExplore, exploreView } from '../model/mys/roleIndex.js'
+import { noteFailureText } from '../model/mys/note.js'
 import { render } from '../components/render.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
@@ -45,7 +46,11 @@ export class roleIndex extends plugin {
       if (!auth?.ck) continue
 
       const data = await fetchExplore(e, uid, auth.ck)
-      if (!data) continue
+      if (!data.ok) {
+        // 把「登录失效 / 触发验证码 / 接口报错」分开说，别一律「未获取到数据」
+        await e.reply(noteFailureText({ game: 'gs', uid, retcode: data.retcode, message: data.message }))
+        continue
+      }
 
       const img = await render('html/player', 'role-explore', exploreView(uid, data.indexData, data.basicInfo))
       if (!img) continue
