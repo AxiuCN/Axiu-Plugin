@@ -96,6 +96,11 @@ export async function resumeMissedSignin (deps = {}) {
     log?.info?.(`[Axiu-Plugin][启动] 补跑未执行（${res.skipped}）`)
     return { skipped: res.skipped, day }
   }
+  if (res && res.ok === false) {
+    // 失败不写 done：批量层只在这轮真的跑完时才写标记，所以下次启动还会再试一次
+    log?.warn?.(`[Axiu-Plugin][启动] 补跑失败：${res.error || '未知原因'}；今天仍算未完成，下次启动会再试`)
+    return { ok: false, error: res.error || '', day }
+  }
   log?.info?.(`[Axiu-Plugin][启动] 补跑结束：${res?.count ?? 0} 个账号`)
   return { ok: true, count: res?.count ?? 0, day }
 }

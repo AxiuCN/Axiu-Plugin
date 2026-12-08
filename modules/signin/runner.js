@@ -209,11 +209,16 @@ export async function signUser ({ qq, user = null, config = {} }) {
  * 先按用户表筛出「有 CK 的人」再开签：① 开始通知要报人数，② 避免把无 CK 用户也算进流程。
  * 筛人阶段只读一遍用户（后续复用同一 NoteUser 实例，不重复建）。
  *
+ * **读库失败要抛出去**：空用户表是正常结果（真的没人有 CK），读库失败不是。
+ * 两者混在一起会让批量层以为「今天没人要签」并写下完成标记，当天再也补不跑
+ * （启动补跑只认这个标记）。
+ *
  * @param {{config?: object, delayMs?: number, onUser?: Function, onStart?: Function,
  *          skipQq?: Set<string>, onUserStart?: Function}} p
  *   onStart     - 拿到参与人数后、开始签之前调用（发「开始今日签到（N 个账号）」）
  *   skipQq      - 已完成的人（断点续跑时跳过）
  *   onUserStart - 每个人开始前调用（记断点游标）
+ * @throws {Error} 用户表读不出来（数据库异常，不是「空表」）
  * @returns {Promise<object[]>}
  */
 export async function signAllUsers ({ config = {}, delayMs = 1500, onUser = null, onStart = null, skipQq = null, onUserStart = null } = {}) {
@@ -223,8 +228,8 @@ export async function signAllUsers ({ config = {}, delayMs = 1500, onUser = null
     const { UserDB } = await import('../../model/db/index.js')
     rows = await UserDB.findAll({ where: { type: 'qq' } })
   } catch (err) {
-    logger?.error('[Axiu-Plugin][签到] 读取用户表失败: ' + err.message)
-    return list
+    // 不在这里吞掉：调用方要能区分「读失败」与「读到 0 人」，否则当天完成标记会误写
+    throw new Error('读取用户表失败: ' + (err?.message ?? err))
   }
 
   const queue = []

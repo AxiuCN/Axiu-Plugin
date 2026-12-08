@@ -69,7 +69,7 @@ export async function notifyStart (count, cfg = {}) {
   let sent = false
   let masterTargets = []
   try {
-    masterTargets = numericIds((await import('../../../lib/config/config.js')).default?.masterQQ)
+    masterTargets = numericIds((await import('../../../../lib/config/config.js')).default?.masterQQ)
   } catch (err) {
     logger?.warn(`${LOG_PREFIX}[签到] 读取 master 失败: ${err.message}`)
   }
@@ -111,7 +111,7 @@ export async function sendReports (results, cfg = {}) {
   const masterText = `${buildMasterReport(agg, { date, logHint: logHint(), cloudEnabled })}\n\n${buildCopyrightText()}`
   let masterTargets = []
   try {
-    masterTargets = numericIds((await import('../../../lib/config/config.js')).default?.masterQQ)
+    masterTargets = numericIds((await import('../../../../lib/config/config.js')).default?.masterQQ)
   } catch (err) {
     logger?.warn(`${LOG_PREFIX}[签到] 读取 master 失败: ${err.message}`)
   }

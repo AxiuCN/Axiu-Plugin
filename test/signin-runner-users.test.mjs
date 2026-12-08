@@ -4,6 +4,7 @@
  * 覆盖：
  * - 空用户表：返回空数组、**不产生 logger.error**（曾因 `{ default: UserDB }` 取到 undefined，
  *   定时签到永远「用户 0 人」，且只留一行 error 日志）
+ *   注意「空表」与「读库失败」现在分得很开：读失败一律抛错，见 `signin-db-failure.test.mjs`
  * - 有 CK 的用户：从框架用户库读出来并进入编排（游戏全关、社区与云游戏关闭时不发请求）
  */
 import fs from 'node:fs'

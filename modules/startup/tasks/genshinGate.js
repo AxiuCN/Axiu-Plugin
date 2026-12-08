@@ -24,7 +24,8 @@ const STATE = globalThis[Symbol.for('axiu.genshinGate')] ||= { notified: false }
 async function notifyMaster (text) {
   let targets = []
   try {
-    const { default: cfg } = await import('../../../lib/config/config.js')
+    // 本文件在 modules/startup/tasks/，到 bot 根（app/）是 5 层
+    const { default: cfg } = await import('../../../../../lib/config/config.js')
     targets = numericIds(cfg?.masterQQ)
   } catch (err) {
     logger?.warn(`[Axiu-Plugin][启动] 读取 master 失败: ${err.message}`)

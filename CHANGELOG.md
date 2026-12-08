@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.11.1
+
+- **修主人汇总从没发出去（路径深度）**：`modules/signin/batch.js` 与 `modules/startup/tasks/genshinGate.js` 里 `import('../../../lib/config/config.js')` 用的是搬迁前的深度——`modules/` 下要到 bot 根需 4 层、`modules/startup/tasks/` 下需 5 层，实际解析到不存在的 `plugins/lib/config/config.js` 与 `Axiu-Plugin/lib/config/config.js`，异常被 catch 成一行 warn。后果：定时签到的「开始今日签到（N 个账号）」与 master 私聊汇总自 `6a707c3`（抽出启动层）起**一次都没发出**（群报告走插件自己的 `signin.reportGroups`，所以群里看起来一切正常），genshin 版本提示同样发不出去。两处深度改正，并新增 `test/config-import-paths.test.mjs`（11 条）：按文件真实位置静态解析全部 `lib/config/config.js` 相对引用，必须一致落在 `<bot根>/lib/config/config.js`；变异验证：把 genshinGate 退回旧深度 → 2 条转红。
+- **修数据库故障被当成「今天没人签」**：`signAllUsers()` 读用户表失败时原先把异常吞成空数组，批量层无法区分「空库」与「读失败」，照样写当日 `done`，于是当天再也不会补跑（启动补跑只认这个标记）。现在读库失败直接抛出，批量层记 `ok:false`、不写 done、不发报告；启动补跑失败记 warn 并返回 `ok:false`（原来还会打「补跑结束：0 个账号」）。新增 `test/signin-db-failure.test.mjs` 13 条，含对照组「真空表仍正常结束并写 done」；变异验证：把 runner 退回 `return list` → 9 条转红。
+
 ## 2.11.0
 
 - **B 层落地：Genshin-Plugin 退化为模型转发门面**。它的 `model/` 只留 9 个转发桩（`gsCfg` / `user` / `gachaLog` / `base` + `mys/{NoteUser,MysUser,MysApi,MysInfo,DailyCache}`），实现全部在 Axiu `compat/`；`apps/`（19 个文件）与其余 27 个 `model/` 文件删除。命令不再由 genshin 提供，全部归 Axiu（分档见 `docs/命令归属与B层删除范围.md` 第 5 节：`#十连`/`#定轨` 放弃，`#充值记录`/`#公告` 暂不做，随之消失）。
