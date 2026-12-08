@@ -74,9 +74,15 @@ export class ledger extends plugin {
     }
 
     let sent = 0
+    /** 没有 CK 的 UID：静默跳过会让日志只剩一句「未取到数据」，看不出卡在哪一步 */
+    const noCk = []
     for (const uid of uids) {
       const auth = await checkUidBing(uid, game)
-      if (!auth?.ck) continue
+      if (!auth?.ck) {
+        noCk.push(uid)
+        logger?.warn(`${LOG_PREFIX}[札记] 无可用 CK uid=${uid}`)
+        continue
+      }
 
       const raw = await fetchLedgerRaw(uid, auth.ck, game, month.apiMonth)
       if (!raw) continue
@@ -92,8 +98,10 @@ export class ledger extends plugin {
     }
 
     if (!sent) {
-      logger?.warn(`${LOG_PREFIX}[札记] 未取到数据 game=${game} month=${month.label} uids=${uids.join(',')}`)
-      await e.reply(`未获取到札记数据，${QR_TIP}`)
+      logger?.warn(`${LOG_PREFIX}[札记] 未取到数据 game=${game} month=${month.label} uids=${uids.join(',')} 无CK=${noCk.length}/${uids.length}`)
+      await e.reply(noCk.length === uids.length
+        ? `未找到与 UID ${uids.join('、')} 绑定的 CK，${QR_TIP}`
+        : `未获取到札记数据，${QR_TIP}`)
     }
     return true
   }

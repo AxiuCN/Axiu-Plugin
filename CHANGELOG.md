@@ -43,7 +43,11 @@
 - **社区米游币进报告**：`model/signin/bbsSign.js` 的 `runBbs()` 返回 `points`（来自 `can_get_points`），供报告显示。
 - 测试：`signin-report` 更新到 45 条（分组报告、`@` 判据、目标过滤、切条、接线约束），新增 `signin-runner-users` 7 条；全量 **46 套全绿**。
 - 验证：`pnpm test` 46 套全绿（含依赖 genshin 的 `sr-device-timeout`）；9 个转发桩逐个 import 冒烟通过；四个新页面用离线渲染探针实际出图核对（原神/星铁各一张）。**未验证**：真实 bot 启动与命令回归（开发机无 Redis）。
-- **版本停在 2.11.0，不进 3.0.0**：B 层是结构变更（minor），但产品侧还有一批待修 bug（含 CI 当前两个已知失败：私聊消息不进分发、导出时间按宿主时区），未到能用的程度；3.0.0 等这批修完再评估。
+- **修跨日后「没有 CK」的假性失败（关键）**：查询池（哪条 CK 查过哪个 UID）落在按日过期的 Redis 键 `Yz:cache:<game>:<serv>-MM-DD:query-detail`，只有扫码登录 / `#刷新ck` 会写，插件启动时也没重建。跨日之后池子是空的，而 `checkUidBing()` 走 `getByQueryUid(uid, game, true)`（只认 UID 本人的 CK），未命中就直接 false —— `#体力` / `#探索` / `#原石` 一起回「未获取到数据」，账号与 CK 其实都在库里。真机证据：CK 12-08 23:21 刷新（写进 12-08 的键），12-09 00:15 起三条命令全部失败，00:54 的提交之前就已发生。现在 `onlySelfCk` 未命中时由新增的 `MysUser.findCkByDb()` 扫账号表兜底并回填池子（不联网），`index.js` 启动时另跑一次 `MysInfo.initUserCk()` 预热；`onlySelfCk=false` 的分配语义不变。
+- **失败口径分清「没 CK」与「没数据」**：`#探索` / `#原石` 在 UID 有绑定但没 CK 时改为打日志 `无可用 CK uid=…`（此前静默 `continue`，日志只剩一句「未取到数据」，这次排查绕了远路）并回执 `未找到与 UID xxx 绑定的 CK，请「#扫码登录」`。
+- **修 CI 红**：`signin.cloud.genshin` 默认改 true 之后，e2e `01-signin-status` 仍在断言「云游戏：关闭」，四个 job 全挂在同一条；断言改为「云游戏：云原神 开启」+「#云游戏扫码登陆」（CI 无授权 → 未授权），`test/README.md` 的场景表同步。
+- 测试：新增 `test/mys-user-pool.test.mjs` 11 条（池空兜底、回填后不再扫表、无归属/CK 为空不凑数、分配路径不扫表、跨游戏 UID 不认）；变异验证：把兜底改回 `return false` 会让 6 条转红。全量 **47 套全绿**。
+- **版本停在 2.11.0，不进 3.0.0**：B 层是结构变更（minor），但产品侧还有一批待修 bug，未到能用的程度；3.0.0 等这批修完再评估。
 
 ## 2.10.4
 

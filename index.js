@@ -59,6 +59,14 @@ for (let i in appFiles) {
   apps[name] = ret[i].value[Object.keys(ret[i].value)[0]];
 }
 
+// ---- 查询池重建 ----
+// 「哪条 CK 查过哪个 UID」的池子是按日过期的 Redis 键，重启后必然是空的；
+// 不重建的话，只认本人 CK 的查询（#体力 / #探索 / #原石）会误判成「没有 CK」。
+// 异步执行、只写 Redis 不联网，不阻塞插件加载。
+import('./compat/mys/mysInfo.js')
+  .then(({ default: MysInfo }) => MysInfo.initUserCk())
+  .catch((err) => logger.warn(`[Axiu-Plugin] 查询池重建失败：${err?.message ?? err}`))
+
 logger.info('Axiu-Plugin载入成功 owo');
 logger.info('----Axiu-Plugin----');
 

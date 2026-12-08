@@ -62,6 +62,7 @@ node test/srGacha-merge.test.mjs  # 单跑（任意 cwd 均可）
 | `role-index.test.mjs` | 数据总览（`model/mys/roleIndex.js`）：上限防呆（超上限只显示已获得 + `num`/`extra` 拆分）、宝箱获取率等级与超限、家园行、探索地区跳过/合并（层岩地下、沉玉谷三处、声望、供奉）、七圣卡片、上限表读取；`exploreView()` 到原版 `role-explore` 模板字段的映射（`lable`/`num`/`extra`/`color`、`explor[].line`、`basicInfo` 透传、页头底图序号） | 无（纯函数 + 合成数据） |
 | `note.test.mjs` | 体力页（`model/mys/note.js` + `noteView.js`）：时长/百分比工具、原神与星铁字段映射、恢复时间文案、派遣状态与进度、超上限夹取、星铁角色 id → miao 头像/占位图、失败文案（登录失效/验证码/retcode） | 无（纯函数 + 合成数据；miao 头像断言在缺 miao-plugin 时跳过） |
 | `account-model.test.mjs` | 账号视图与级联删除（`model/mys/accountView.js` / `accountOps.js` / `checkCkStatus.js`）：ck / sk / 注册三类来源、全局序号与当前 UID、删 ck 保留 sk、删 sk 连带 CK、无序号删除取当前生效账号（原神优先、无主 UID 返回 null）与 sk 删完放行下游的接线、删 uid 只删注册、CK 状态四档（0/1/2/3）；`toUidListView()` 到原版 `uid-list` 模板字段的映射（分组、行号、`ck`/`reg` 标记、绝区零通用图）；`buildAccountView()` 过滤空串/半截 uid（`isValidUid`，8~10 位纯数字） | 无（`AXIU_DB_STORAGE` + `AXIU_STOKEN_DIR` 临时目录 + stub fetch） |
+| `mys-user-pool.test.mjs` | 查询池兜底（`model/mys/MysUser.js` 的 `getByQueryUid` / `findCkByDb`）：池空（跨日 / 重启 / 缓存被清）时按账号表取本人 CK、命中后回填池子、池子命中不再扫表、无归属与 CK 为空不凑数、`onlySelfCk=false` 的分配路径不扫表、归属按游戏判定（sr 的 UID 不能当 gs 用） | 无（内存 Redis + 打桩 `MysUserDB`） |
 | `gacha-store.test.mjs` | 抽卡存储（`model/mys/gachaStore.js`）：路径与 Redis 键和 genshin 一致、制表符缩进 JSON 读写往返、翻页命中本地 id 即停且新记录前插不重复、接口报错不写文件、链接校验成功缓存 authkey / 失败给可读原因 | 无（`AXIU_GACHA_DIR` 临时目录 + stub fetch） |
 | `compat-contract.test.mjs` | compat 契约（`compat/**`）：4 个转发模块与自有类**同一性**、NoteUser/MysUser/DailyCache 的方法与 getter 表、base 渲染降级抛错、User 的 `uidKey`/`user()`/账号维护（P2）、GachaLog 的路径/读写/合并/`checkUrl` 布尔语义/统计与更新（P2）、MysInfo 静态入口/`checkCode` 过码/公共 CK、GsCfg 默认值与同步角色名 | 无（`AXIU_DB_STORAGE` + `AXIU_GACHA_DIR` 临时目录 + stub fetch） |
 | `exchange.test.mjs` | 兑换码（`model/exchange.js` + `apps/exchange.js`）：游戏判定（原神/星铁/崩三/绝区零）、act_id 官方号动态与导航栏兜底、过期时间四种来源（官方文案 / 跨年 / 直播结束 + 各游戏兜底 / code.to_get_time / 未知）、坏 template 不炸、列表五种异常、兑换的国服拦截与国际服成功/失败、命令正则与端到端回执 | 无（stub fetch + 内存 Redis，不联网） |
@@ -91,7 +92,7 @@ node test/srGacha-merge.test.mjs  # 单跑（任意 cwd 均可）
 | 场景 | 命令 | 断言 |
 |------|------|------|
 | `00-load` | （不发命令） | 日志出现 `Axiu-Plugin载入成功`，且 `apps/` 下每个 app 都**没有** `载入插件错误：<name>` |
-| `01-signin-status` | `#签到状态` | `云游戏：关闭`（默认 `signin.cloud.genshin=false`）、`社区签到：`、`定时：` |
+| `01-signin-status` | `#签到状态` | `云游戏：云原神 开启` + `#云游戏扫码登陆`（默认 `signin.cloud.genshin=true`，CI 无授权 → 未授权）、`社区签到：`、`定时：` |
 | `02-account-group` | 群 `#我的ck` | `请私聊查看`（凭据不进群） |
 | `03-account-private` | 私聊 `#我的sk` → `#我的cookie` | `当前未绑定 sk`、`当前未绑定 CK`（**不用 `#我的ck`**：与 02 场景同文本会被框架的 1 秒节流丢弃，见场景注释） |
 | `04-uid-empty` | `#uid` | `当前没有绑定账号或 UID`（空库出文本，不出空图） |

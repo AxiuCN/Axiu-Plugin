@@ -99,14 +99,46 @@ export default class MysUser extends BaseModel {
     let ret = await create(await servCache.zKey(tables.detail, uid))
     if (ret) return ret
 
-    // 2. 只取自身 CK → 不走分配
-    if (onlySelfCk) return false
+    // 2. 只取自身 CK → 不走分配；池子为空时按账号表兜底
+    if (onlySelfCk) return await MysUser.findCkByDb(uid, game, create)
 
     // 3. 分配查询次数最少的 CK
     ret = await create(await servCache.zMinKey(tables.detail))
     if (ret) return ret
 
     return false
+  }
+
+  /**
+   * 当日查询池未命中时，按账号表找「UID 本人」的 CK
+   *
+   * 查询池是按日过期的 Redis 键（`Yz:cache:<game>:<serv>-MM-DD:query-detail`），
+   * 只有扫码登录 / 刷新 CK 时才会由 `initCache()` 写入。跨日、重启、缓存被清之后
+   * 池子是空的，只信池子会把「账号明明还在」误判成「没有 CK」（2026-12-09 实测：
+   * 跨日后 #体力 / #探索 / #原石 全部回「未获取到数据」）。
+   *
+   * 这里按账号表兜底，命中后顺手回填池子，后续查询仍走快路径；不联网。
+   * @param {string} uid 游戏 UID
+   * @param {string} game 游戏标识
+   * @param {(ltuid: string|number) => Promise<MysUser|false>} create 实例化并校验归属
+   * @returns {Promise<MysUser|false>}
+   */
+  static async findCkByDb (uid, game = 'gs', create) {
+    let dbs = []
+    try {
+      dbs = await MysUserDB.findAll()
+    } catch (err) {
+      logger?.warn(`[Axiu-Plugin][MysUser] 兜底查账号失败 uid=${uid}：${err?.message ?? err}`)
+      return false
+    }
+
+    const own = dbs.find(db => db?.ck && (db.uids?.[game] || []).includes(String(uid)))
+    if (!own) return false
+
+    const ckUser = await create(own.ltuid)
+    if (!ckUser) return false
+    await ckUser.initCache().catch(() => {})
+    return ckUser
   }
 
   /**
