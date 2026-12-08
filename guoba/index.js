@@ -211,7 +211,7 @@ export function supportGuoba () {
           'signin.bbs.share': readField(cfg, 'signin.bbs.share') ?? false,
           'signin.bbs.readNum': readField(cfg, 'signin.bbs.readNum') ?? 3,
           'signin.bbs.likeNum': readField(cfg, 'signin.bbs.likeNum') ?? 5,
-          'signin.cloud.genshin': readField(cfg, 'signin.cloud.genshin') ?? false,
+          'signin.cloud.genshin': readField(cfg, 'signin.cloud.genshin') ?? true,
           'signin.notifyGroup': signinNotifyGroup === undefined ? true : !!signinNotifyGroup,
     'signin.randomDelayMin': Number(signinRandomDelayMin) || 0,
     'signin.reportGroups': signinReportGroups ? String(signinReportGroups).split(/[,，\s]+/).filter(Boolean) : [],

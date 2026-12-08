@@ -122,7 +122,7 @@ console.log('=== 每日登录奖励弹窗（发放凭据） ===')
     'webVerifyForGame': { retcode: 0, data: {} },
     'webLogin': { retcode: 0, data: { open_id: '1', combo_token: 'v2_abc' } },
     'wallet/get': { retcode: 0, data: { free_time: { free_time: 60, send_freetime: 0 }, play_card: { short_msg: '' }, coin: { coin_num: 0 } } },
-    'listNotifications': { retcode: 0, data: { list: [{ msg: JSON.stringify({ num: 15, over_num: 0, type: 2, msg: '每日登录奖励', func_type: 1 }) }] } }
+    'listNotifications': { retcode: 0, data: { list: [{ msg: JSON.stringify({ num: 15, over_num: 0, type: 2, msg: '每日登录奖励', func_type: 1 }), created_at: String(Math.floor(Date.now() / 1000)) }] } }
   }
   const r = await signCloudGenshin({ ck: 'ck', pace: false })
   check('弹窗报 15 分钟 → signed', r.status === 'signed', JSON.stringify(r))
@@ -136,11 +136,24 @@ console.log('=== 超出上限：over_num > 0 仍算成功 ===')
     'webVerifyForGame': { retcode: 0, data: {} },
     'webLogin': { retcode: 0, data: { open_id: '1', combo_token: 'v2_abc' } },
     'wallet/get': { retcode: 0, data: { free_time: { free_time: 598, send_freetime: 0 }, play_card: { short_msg: '' }, coin: { coin_num: 0 } } },
-    'listNotifications': { retcode: 0, data: { list: [{ msg: JSON.stringify({ num: 15, over_num: 13, type: 2, msg: '每日登录奖励', func_type: 1 }) }] } }
+    'listNotifications': { retcode: 0, data: { list: [{ msg: JSON.stringify({ num: 15, over_num: 13, type: 2, msg: '每日登录奖励', func_type: 1 }), created_at: String(Math.floor(Date.now() / 1000)) }] } }
   }
   const r = await signCloudGenshin({ ck: 'ck', pace: false })
   check('已上限仍判成功', r.status === 'signed', JSON.stringify(r))
   check('文案点明超出上限', r.message.includes('超出上限'), r.message)
+}
+
+console.log('=== 只有上一周期的弹窗 → 不算本周期已发 ===')
+{
+  const yesterday = String(Math.floor((Date.now() - 26 * 3600 * 1000) / 1000))
+  routes = {
+    'webVerifyForGame': { retcode: 0, data: {} },
+    'webLogin': { retcode: 0, data: { open_id: '1', combo_token: 'v2_abc' } },
+    'wallet/get': { retcode: 0, data: { free_time: { free_time: 60, send_freetime: 0 }, play_card: { short_msg: '' }, coin: { coin_num: 0 } } },
+    'listNotifications': { retcode: 0, data: { list: [{ msg: JSON.stringify({ num: 15, over_num: 0, type: 2, msg: '每日登陆奖励', func_type: 9 }), created_at: yesterday }] } }
+  }
+  const r = await signCloudGenshin({ ck: 'ck', pace: false })
+  check('旧周期弹窗不再误判成功', r.status === 'none', JSON.stringify(r))
 }
 
 console.log('=== 弹窗为空且钱包无发放量 → none ===')
@@ -305,18 +318,42 @@ console.log('=== 设备号：同一账号稳定、UUID 形态 ===')
   check('钱包请求沿用同一设备号', wallets.length === 2 && wallets.every(id => id === ids[0]), wallets.join(' / '))
 }
 
-console.log('=== 已读弹窗：判断今天是否已发放 ===')
+console.log('=== 通知记录：按 04:00 周期判断是否已发放 ===')
 {
-  const { findGrantToday } = await importMod('model/signin/cloudGame.js')
+  const { findGrantInPeriod, periodStart } = await importMod('model/signin/cloudGame.js')
   const msg = JSON.stringify({ num: 15, over_num: 0, over_gifted: 0, type: 2, is_converted: false, msg: '每日登陆奖励', func_type: 9 })
-  const now = new Date('2026-12-09T12:00:00+08:00')
   const ts = (iso) => String(Math.floor(new Date(iso).getTime() / 1000))
-  const today = { msg, created_at: ts('2026-12-09T04:42:57+08:00') }
-  const yesterday = { msg, created_at: ts('2026-12-08T04:42:57+08:00') }
-  check('今天的发放记录 → 已发放', findGrantToday([today], now).granted === true && findGrantToday([today], now).num === 15)
-  check('只有昨天的记录 → 今天未发放', findGrantToday([yesterday], now).granted === false)
-  check('空列表 → 未发放', findGrantToday([], now).granted === false)
-  check('非每日登陆奖励的通知不算', findGrantToday([{ msg: JSON.stringify({ num: 1, func_type: 2 }), created_at: today.created_at }], now).granted === false)
+  const at = (iso, text = '每日登陆奖励', num = 15) => ({
+    msg: JSON.stringify({ num, over_num: 0, func_type: 9, msg: text }),
+    created_at: ts(iso)
+  })
+
+  // 周期起点：东八区 04:00
+  check('02:00 仍属于前一天 04:00 的周期',
+    periodStart(new Date('2026-12-09T02:00:00+08:00')).toISOString() === new Date('2026-12-08T04:00:00+08:00').toISOString(),
+    periodStart(new Date('2026-12-09T02:00:00+08:00')).toISOString())
+  check('04:00 整点进入新周期',
+    periodStart(new Date('2026-12-09T04:00:00+08:00')).toISOString() === new Date('2026-12-09T04:00:00+08:00').toISOString(),
+    periodStart(new Date('2026-12-09T04:00:00+08:00')).toISOString())
+
+  const now = new Date('2026-12-09T02:00:00+08:00')
+  check('本周期内(12-08 05:51)算已发放',
+    findGrantInPeriod([at('2026-12-08T05:51:03+08:00')], now).granted === true)
+  check('上一周期(12-08 03:59)不算',
+    findGrantInPeriod([at('2026-12-08T03:59:59+08:00')], now).granted === false)
+  check('周期边界(12-08 04:00)算本周期',
+    findGrantInPeriod([at('2026-12-08T04:00:00+08:00')], now).granted === true)
+  check('进入新周期后旧记录失效',
+    findGrantInPeriod([at('2026-12-08T05:51:03+08:00')], new Date('2026-12-09T04:00:00+08:00')).granted === false)
+  check('00:00-04:00 的发放归前一周期',
+    findGrantInPeriod([at('2026-12-08T02:30:00+08:00')], new Date('2026-12-08T03:00:00+08:00')).granted === true)
+  check('num=0 的记录不算发放',
+    findGrantInPeriod([at('2026-12-08T05:51:03+08:00', '每日登陆奖励', 0)], now).granted === false)
+  check('「登陆/登录」两种文案都认',
+    findGrantInPeriod([at('2026-12-08T05:51:03+08:00', '每日登录奖励')], now).granted === true)
+  check('未读 + 已读混合列表都能命中',
+    findGrantInPeriod([at('2026-12-07T22:44:10+08:00'), at('2026-12-08T05:51:03+08:00')], now).granted === true)
+  check('空列表 → 未发放', findGrantInPeriod([], now).granted === false)
 }
 
 finish()

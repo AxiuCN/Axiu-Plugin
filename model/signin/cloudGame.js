@@ -192,30 +192,58 @@ export async function getNotifications ({ comboToken, deviceId = '', gameKey = '
   return { retcode: Number(json.retcode ?? -1), list: json?.data?.list || [] }
 }
 
+/** 每日重置点（东八区 04:00）——米游社的「今天」从这里起算 */
+export const DAILY_RESET_HOUR = 4
+
 /**
- * 在通知列表里找「今天（东八区）已经发放过」的每日登陆奖励
+ * 当前所在的「签到周期」起点（东八区 04:00）
  *
- * 云原神的每日 15 分钟是登录云游戏时发的；发过之后弹窗就变成**已读**，
- * 只查未读永远看不到——必须再查一遍已读列表，按 created_at 判断是不是今天。
- *
- * @param {object[]} list 通知列表（已读/未读都行）
+ * 例：东八区 12-09 02:00 仍属于 12-08 04:00 开始的周期；12-09 04:00 起进入新周期。
  * @param {Date} [now] 当前时间
- * @returns {{granted: boolean, num: number}}
+ * @returns {Date} 周期起点
  */
-export function findGrantToday (list = [], now = new Date()) {
-  const today = new Date(now.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10)
+export function periodStart (now = new Date()) {
+  const shifted = new Date(now.getTime() + 8 * 3600 * 1000)
+  if (shifted.getUTCHours() < DAILY_RESET_HOUR) shifted.setUTCDate(shifted.getUTCDate() - 1)
+  const y = shifted.getUTCFullYear()
+  const m = shifted.getUTCMonth()
+  const d = shifted.getUTCDate()
+  // Date.UTC(...,4) 是 UTC 04:00，减去 8 小时即东八区 04:00
+  return new Date(Date.UTC(y, m, d, DAILY_RESET_HOUR) - 8 * 3600 * 1000)
+}
+
+/** 这条通知是不是「每日登陆奖励」（两种文案、func_type 都见过，任一命中即可） */
+function isDailyReward (msg) {
+  if (!msg || typeof msg !== 'object') return false
+  return Number(msg.func_type) === 9 || /每日登[录陆]/.test(String(msg.msg || ''))
+}
+
+/**
+ * 在通知列表（已读 + 未读）里找**本周期内**已经发放的每日登陆奖励
+ *
+ * 云原神的每日 15 分钟在周期内只发一次；发过之后弹窗会变「已读」，只查未读永远看不到，
+ * 所以要把两个列表合起来、按 04:00 周期比对 created_at。
+ *
+ * @param {object[]} list 通知列表（已读/未读混合）
+ * @param {Date} [now] 当前时间
+ * @returns {{granted: boolean, num: number, at: number|null}}
+ */
+export function findGrantInPeriod (list = [], now = new Date()) {
+  const start = periodStart(now).getTime()
+  const end = start + 24 * 3600 * 1000
   for (const item of list) {
     let msg = item?.msg
     if (typeof msg === 'string') {
       try { msg = JSON.parse(msg) } catch { continue }
     }
-    if (Number(msg?.func_type) !== 9) continue
+    if (!isDailyReward(msg)) continue
     const at = Number(item?.created_at) * 1000
-    if (!at) continue
-    const day = new Date(at + 8 * 3600 * 1000).toISOString().slice(0, 10)
-    if (day === today) return { granted: true, num: Number(msg.num) || 0 }
+    if (!at || at < start || at >= end) continue
+    const num = Number(msg.num) || 0
+    if (num <= 0) continue
+    return { granted: true, num, at }
   }
-  return { granted: false, num: 0 }
+  return { granted: false, num: 0, at: null }
 }
 
 /**
@@ -323,7 +351,12 @@ export async function signCloudGame ({ gameKey = 'genshin', ck, stoken = null, d
   const coin = Number(wallet.data?.coin?.coin_num || 0)
   const sendFree = Number(wallet.data?.free_time?.send_freetime || 0)
   const notify = await getNotifications({ comboToken, deviceId: device, gameKey: game.key })
+  const readList = await getNotifications({ comboToken, deviceId: device, gameKey: game.key, status: 'NotificationStatusRead' })
   const reward = notify.retcode === 0 ? parseDailyReward(notify.list) : { kind: 'none', num: 0, over: 0 }
+  // 未读弹窗为空不代表没发：发过之后弹窗会变「已读」，必须两个列表合起来按 04:00 周期判断
+  const periodGrant = notify.retcode === 0
+    ? findGrantInPeriod([...(notify.list || []), ...(readList.list || [])])
+    : { granted: false, num: 0, at: null }
   const base = { freeMinutes: freeTime, playCard, coin, credential }
 
   logger?.info('[Axiu-Plugin][签到] ' + game.name + '钱包 free_time=' + freeTime + ' send_freetime=' + sendFree +
@@ -334,27 +367,17 @@ export async function signCloudGame ({ gameKey = 'genshin', ck, stoken = null, d
     logger?.info('[Axiu-Plugin][签到] ' + game.name + '未识别通知: ' + text.slice(0, 80))
   }
 
-  if (reward.kind === 'granted' || reward.kind === 'capped') {
-    const parts = ['获得 ' + reward.num + ' 分钟免费时长']
-    if (reward.over > 0) parts.push('其中 ' + reward.over + ' 分钟因超出上限未到账')
-    return { status: 'signed', message: '签到成功：' + parts.join('，'), gainMinutes: reward.num, ...base }
+  if (periodGrant.granted) {
+    const over = Number(reward.over) || 0
+    const parts = ['获得 ' + periodGrant.num + ' 分钟免费时长']
+    if (over > 0) parts.push('其中 ' + over + ' 分钟因超出上限未到账')
+    logger?.info('[Axiu-Plugin][签到] ' + game.name + '本周期已发放 ' + periodGrant.num + ' 分钟（通知记录）')
+    return { status: 'signed', message: '签到成功：' + parts.join('，'), gainMinutes: periodGrant.num, ...base }
   }
   if (sendFree > 0) {
     return { status: 'signed', message: '签到成功：获得 ' + sendFree + ' 分钟免费时长', gainMinutes: sendFree, ...base }
   }
 
-  // 未读弹窗为空不代表没发：发放后弹窗会变「已读」，必须查一遍已读列表
-  const readList = await getNotifications({ comboToken, deviceId: device, gameKey: game.key, status: 'NotificationStatusRead' })
-  const todayGrant = readList.retcode === 0 ? findGrantToday(readList.list) : { granted: false, num: 0 }
-  if (todayGrant.granted) {
-    logger?.info('[Axiu-Plugin][签到] ' + game.name + '今日已发放（已读列表）' + todayGrant.num + ' 分钟')
-    return {
-      status: 'signed',
-      message: '今天已发放 ' + todayGrant.num + ' 分钟免费时长（已领取）',
-      gainMinutes: todayGrant.num,
-      ...base
-    }
-  }
 
   if (freeTime < 600 && pace) await sleep(randomInt(3000, 6000))
   if (freeTime < 600) {

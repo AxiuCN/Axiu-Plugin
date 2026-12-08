@@ -21,6 +21,9 @@
 - 测试：`ledger` / `ledger-stats` 重写为新视图契约（25 / 28 条），`role-index` 21 → 32、`note` 38 → 40、`account-model` 27 → 37；全量 **45 套全绿**。
 - **修 `#体力` 崩在 `MIAO_RESOURCE is not defined`**：模板换版时把 `apps/dailyNote.js` 里的 `MIAO_RESOURCE` 常量删了，调用处还在传 `{ ...result.view, _miao_path: MIAO_RESOURCE }`，于是命令一进渲染就 `ReferenceError`（`_miao_path` 早已由 `components/render.js` 统一注入）。改为直接传 `result.view`；`apps/gachaAllLog.js` 同款冗余一并去掉。新增 `test/render-assets.test.mjs` 第 7 节做**调用口径巡检**：render 实参里不许出现 `_miao_path`、`MIAO_RESOURCE` 必须自己定义、静态模板名必须存在（动态模板按前缀查）。变异验证：把这一行改回旧写法，该节转红。
 - **修 `#uid` 图里的空白行**：库里残留着接口给过的空串 / 半截 uid（`game_uid` 为空串那阵写进去的），`buildAccountView` 照单全收，渲染出来就是「有行、UID 空」的空白行。新增 `components/mysFields.js` 的 `isValidUid()`（8~10 位纯数字），ck / sk / 注册三类来源都过滤非法 uid。这是**显示层兜底**：写入端（`reqMysUid`）已在上一批改为告警跳过，历史脏数据仍需重绑或 `#刷新ck` 才会被覆盖。`account-model` 27 → 41 条（新增 4 条空 uid 过滤断言）。
+- **云原神判定改按 04:00 周期（关键修正）**：米游社的「今天」从东八区 04:00 起算，原先按自然日比对会把 04:00 前的发放算到前一天、也会把「本周期已发」误判成「没发」。新增 `periodStart()` / `findGrantInPeriod()`，把**未读 + 已读**两个列表合起来按周期比对 `created_at`。真机验证：87849947 的两条未读记录（12-07 22:44、12-08 05:51）在 12-09 02:00 应判「本周期已发放 15 分钟」，修复前判「不加时长」。
+- **确认发放由 `wallet/get` 触发**：12-08 05:51 的发放正落在当天 `#全部签到`（05:48–07:08）窗口内，此前「wallet 不触发发放」的结论作废；同周期重复请求无增量属正常。
+- **云原神默认开启**：`signin.cloud.genshin` 默认值 false → true（授权即参与，没授权的账号算未参与、不进分母、不 @）。
 - **云原神判定补「已读弹窗」**：每日 15 分钟发过之后弹窗会变已读，只查未读永远判「未获得」。新增 `findGrantToday()` 按 `created_at`（东八区）比对今天，并把它接进 `signCloudGame`；报告仍只写「加时长 / 不加时长 / 失败」。真机探测（授权账号）确认：`wallet/get` 与 `gamer/api/login` 都**不会**触发发放，云原神没有可自动化的签到接口，15 分钟只能由用户真正登录云游戏获得——结论与实测写进 `docs/模块-签到.md` 8.6.1。
 - **数据总览失败不再只说「未取到数据」**：`index` 失败时日志带 `retcode` 与 `message`，回执按类型区分（登录失效提示重新扫码、验证码提示过码、其余带 retcode）。真机复现：`index` 返回 1034，`createVerification` 正常，说明卡在过码求解而不是接口本身。
 - **长任务加开始通知**：单人 `#签到` 先回「正在签到，请稍候…」；`#全部签到` 先回「开始今日签到（N 个账号）...」；定时任务向 master 私聊与各 `reportGroups` 发同一句。人数取「筛出有 CK 的用户之后」的真实参与数（0 人则不发通知、只记日志），不再让用户对着几十秒到一小时的静默猜。
@@ -186,9 +189,3 @@
 - 移除 2.6.1 新增的 `dependencies`（`lodash` / `md5` / `node-fetch` / `yaml`）：这些包由宿主框架提供（`app/package.json` 以 `link:lib/modules/...` 链接，`node-fetch` 是指向 `global.fetch` 的 shim）。插件自行声明后，包管理器会在 `plugins/Axiu-Plugin/node_modules` 装一份真包，**就近命中并旁路框架 shim**——插件内所有请求改用真 `node-fetch` v3 而非 undici，且以 `globalThis.fetch` 打桩的套件会失效。升级后如仍残留 `plugins/Axiu-Plugin/node_modules`，请手动删除。
 
 ## 2.6.1
-
-- 扫码登录、`#刷新ck`、签到刷新改用米游社换票接口（`POST /account/ma-cn-session/app/exchange`）：官方的 `getLTokenBySToken` / `getCookieAccountInfoBySToken` 已废弃（返回 `-464「请使用最新版本产品/链接」`），现在用 v2 stoken 换 `ltoken_v2` + `cookie_token_v2`，cookie 保留 `ltuid` / `account_id` 等旧别名。非 `v2_` 开头的老 stoken 换不了票，会提示重新 `#扫码登录`。
-- 签到 cookie 默认改为**按需刷新**：签到命中 cookie/stoken 失效时才换票刷新并重跑一次；`signin.refreshMode = scheduled` 才按 `refreshSchedule` 定时全量刷新。**老配置没有这个键，升级后按 `onDemand` 读——4:30 的定时刷新默认不再执行**，需要保留请显式改成 `scheduled`。
-- 签到失败文案在 stoken 失效时补上「重新扫码 + 重新注册」的行动提示。
-- 子模块 MihoyoBBSTools 指针更新到 `c767381`（Python 侧支持 v2 换票）；初始化只检出本仓库钉住的 commit，`#初始化签到环境` 不再 `--remote` 跟随上游 master。
-- `package.json` 补上此前未声明的依赖（`lodash` / `md5` / `node-fetch` / `yaml`），并去掉未使用的 `qrcode`。
