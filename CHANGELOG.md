@@ -21,6 +21,7 @@
 - 测试：`ledger` / `ledger-stats` 重写为新视图契约（25 / 28 条），`role-index` 21 → 32、`note` 38 → 40、`account-model` 27 → 37；全量 **45 套全绿**。
 - **修 `#体力` 崩在 `MIAO_RESOURCE is not defined`**：模板换版时把 `apps/dailyNote.js` 里的 `MIAO_RESOURCE` 常量删了，调用处还在传 `{ ...result.view, _miao_path: MIAO_RESOURCE }`，于是命令一进渲染就 `ReferenceError`（`_miao_path` 早已由 `components/render.js` 统一注入）。改为直接传 `result.view`；`apps/gachaAllLog.js` 同款冗余一并去掉。新增 `test/render-assets.test.mjs` 第 7 节做**调用口径巡检**：render 实参里不许出现 `_miao_path`、`MIAO_RESOURCE` 必须自己定义、静态模板名必须存在（动态模板按前缀查）。变异验证：把这一行改回旧写法，该节转红。
 - **修 `#uid` 图里的空白行**：库里残留着接口给过的空串 / 半截 uid（`game_uid` 为空串那阵写进去的），`buildAccountView` 照单全收，渲染出来就是「有行、UID 空」的空白行。新增 `components/mysFields.js` 的 `isValidUid()`（8~10 位纯数字），ck / sk / 注册三类来源都过滤非法 uid。这是**显示层兜底**：写入端（`reqMysUid`）已在上一批改为告警跳过，历史脏数据仍需重绑或 `#刷新ck` 才会被覆盖。`account-model` 27 → 41 条（新增 4 条空 uid 过滤断言）。
+- **长任务加开始通知**：单人 `#签到` 先回「正在签到，请稍候…」；`#全部签到` 先回「开始今日签到（N 个账号）...」；定时任务向 master 私聊与各 `reportGroups` 发同一句。人数取「筛出有 CK 的用户之后」的真实参与数（0 人则不发通知、只记日志），不再让用户对着几十秒到一小时的静默猜。
 - **修过码链：一个 challenge 只解一次，重试换新挑战**。`model/loveMys.js` 的 `solveGeetest` 原来会在求解器内部拿同一个 `gt/challenge` 重试 3 次——challenge 是一次性的，第 2 次开始 geetest 只返回错误体，本地 test_nine 服务 `crack.py` 解析 `["data"]` 直接 `KeyError` → 500；线上 00:04 那次社区签到就是这么丢的。现在求解只做一次，重试交给调用方：游戏由 `signOne` 下一轮 `sign` 拿新 gt/challenge，社区由 runner 重新 `runBbs`（重新 `createVerification`）。用授权账号实测：连发两次 `createVerification` 得到两个**不同**的 challenge，证明这是唯一正确的重试方式。
 - **过码失败日志带原始响应**：通道返回 200 但没解出来时（`status=success / data.result=fail / msg=unknown exception`），日志不再只写 `retcode=?`；另外把「识别完成[]（模型没识别出目标）」与「同挑战重复提交导致的 500」两种情形写进 `docs/模块-过码.md`，排查先看服务端 `test_nine` 日志。
 - **云原神报告改成只写观测到的事实**：`加时长 / 不加时长 / 失败`，不再断言「今天已签」（日志里只有 `free_time` 未增加这一条证据，无法区分已签、未触发与风控拦截）。
@@ -193,11 +194,3 @@
 - v2 cookie 的拼装收拢到 `components/mysCookie.js`（扫码 / `#刷新ck` / 签到刷新 / 星铁刷新共用一份）；`passportApi` 的 App 版本号与 `app_id` 提为常量，跟版本只改一处。
 
 ## 2.6.0
-
-- 原神终局三页（深境螺旋 / 幻想真境剧诗 / 幽境危战）出图改用米游社官方版式：结构与 class 直接取官方模板、样式改由官方编译 CSS 的子集（`*-official.css`）生成，修正了此前的角色卡比例、星级图标、房间底纹、挑战回顾面板等偏差。
-- 幽境危战：按官方详情页重做 boss 卡与赋光区；剧诗：按官方详情页重做演出回顾、参演名单与逐幕卡，并补上此前缺失的「奇妙助益」区块。
-- 终局排行榜：底图改为按玩法取各终局页的页面底图（深渊 / 剧诗 / 危战 / 星铁末日·虚构·忘却·仲裁），画布统一为 750，行改为半透明玻璃条，前三名保留金 / 银 / 铜。
-- 字体统一：终局页与排行榜正文改用 `YS`（HYWH-65W）、数字改用 `Number`（tttgbnumber），页头与排行榜大标题用 `NZBZ`；移除原神字体 `hk4e_zh-cn.ttf`，字体文件只保留 woff（体积约减 19 MB，字形不变）。
-- 修复 `#剧诗` 战斗统计前三项没有角色头像（接口只给角色 ID 时未回落到头像表）。
-- 修复 `#多人危战` 在多人没有成绩时，图中出现本该只属于单人模式的「赋光之人」。
-- 修复 `@某人 #危战` 这类查询图内昵称显示成发命令的人：现在按被 @ 的人取名，取不到就留空而不是显示错的人。

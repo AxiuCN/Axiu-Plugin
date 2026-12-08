@@ -37,8 +37,10 @@ const quietConfig = {
 console.log('=== 空用户表 ===')
 {
   errors.length = 0
-  const list = await signAllUsers({ config: quietConfig, delayMs: 0 })
+  let started = null
+  const list = await signAllUsers({ config: quietConfig, delayMs: 0, onStart: async n => { started = n } })
   check('返回空数组而不是抛错', Array.isArray(list) && list.length === 0, JSON.stringify(list))
+  check('开始通知拿到的参与人数为 0', started === 0, String(started))
   check('不产生 error 日志（UserDB 取到 undefined 时会打「读取用户表失败」）', errors.length === 0, errors.join(' | '))
 }
 
@@ -56,7 +58,9 @@ console.log('=== 有 CK 的用户 ===')
   check('Users 表里能按 qq 查到', (await UserDB.findAll({ where: { type: 'qq' } })).some(row => row.id === '30001'))
 
   errors.length = 0
-  const list = await signAllUsers({ config: quietConfig, delayMs: 0 })
+  let started = null
+  const list = await signAllUsers({ config: quietConfig, delayMs: 0, onStart: async n => { started = n } })
+  check('开始通知拿到的参与人数正确', started === 1, String(started))
   check('批量签到读到该用户', list.length === 1 && list[0].qq === '30001', JSON.stringify(list.map(r => r.qq)))
   check('没有可取数的链路时不算失败', list[0] && Object.keys(list[0].games).length === 0, JSON.stringify(list[0]))
   check('读取用户表全程无错误', errors.length === 0, errors.join(' | '))

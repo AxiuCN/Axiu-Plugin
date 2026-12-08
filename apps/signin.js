@@ -88,6 +88,7 @@ export class SigninApp extends plugin {
         await e.reply('当前没有可签到的账号，请「#扫码登录」')
         return true
       }
+      await e.reply('正在签到，请稍候…')
       const result = await signUser({ qq, user, config: cfg })
       this._logResults([result])
       await e.reply(buildPersonalReport(result, { date: today(), cloudEnabled: cfg.cloud?.genshin === true }))
@@ -114,9 +115,17 @@ export class SigninApp extends plugin {
       return true
     }
     try {
-      await e.reply('开始全部签到，请稍候…')
-      const results = await signAllUsers({ config: cfg })
-      await this._sendReport(results, cfg)
+      let announced = false
+      const results = await signAllUsers({
+        config: cfg,
+        onStart: async count => {
+          announced = true
+          if (!count) return
+          await e.reply(`开始今日签到（${count} 个账号）...`)
+        }
+      })
+      if (!announced) await e.reply('没有可签到的账号，请「#扫码登录」')
+      if (results.length) await this._sendReport(results, cfg)
       return true
     } finally {
       releaseBatch()
@@ -142,13 +151,64 @@ export class SigninApp extends plugin {
         await sleep(delay)
       }
       logger?.info(`${LOG_PREFIX}[签到] 自动签到开始`)
-      const results = await signAllUsers({ config: cfg })
-      await this._sendReport(results, cfg)
+      let count = 0
+      let warned = false
+      const results = await signAllUsers({
+        config: cfg,
+        onStart: async total => {
+          count = total
+          if (!total) return
+          warned = await this._notifyStart(total, cfg)
+        }
+      })
+      if (!count) logger?.info(`${LOG_PREFIX}[签到] 没有可签到的账号（无 CK），本次结束`)
+      else if (!warned) logger?.warn(`${LOG_PREFIX}[签到] 开始通知未发出（目标不可用）`)
+      if (results.length) await this._sendReport(results, cfg)
     } catch (err) {
       logger?.error(`${LOG_PREFIX}[签到] 自动签到异常: ${err.message}`)
     } finally {
       releaseBatch()
     }
+  }
+
+  /**
+   * 开始通知：master 私聊 + 各配置群（定时任务用；不带 @、不带明细）
+   *
+   * 只发一句「开始今日签到（N 个账号）...」：群里凌晨看到的是「今天在跑」，不是结果。
+   * @param {number} count 参与账号数
+   * @param {object} cfg signin 配置
+   * @returns {Promise<boolean>} 是否至少发出一条
+   */
+  async _notifyStart (count, cfg = {}) {
+    const text = `开始今日签到（${count} 个账号）...`
+    let sent = false
+    let masterTargets = []
+    try {
+      masterTargets = numericIds((await import('../../../lib/config/config.js')).default?.masterQQ)
+    } catch (err) {
+      logger?.warn(`${LOG_PREFIX}[签到] 读取 master 失败: ${err.message}`)
+    }
+    for (const qq of masterTargets) {
+      try {
+        await Bot.pickFriend(Number(qq)).sendMsg(text)
+        sent = true
+      } catch (err) {
+        logger?.warn(`${LOG_PREFIX}[签到] 开始通知私聊失败 ${qq}: ${err.message}`)
+      }
+    }
+    if (cfg.notifyGroup !== false) {
+      for (const gid of numericIds(String(cfg.reportGroups || '').split(/[,，\s]+/))) {
+        try {
+          const group = Bot.pickGroup(Number(gid))
+          if (!group) continue
+          await group.sendMsg(text)
+          sent = true
+        } catch (err) {
+          logger?.warn(`${LOG_PREFIX}[签到] 开始通知群失败 ${gid}: ${err.message}`)
+        }
+      }
+    }
+    return sent
   }
 
   /**
