@@ -36,8 +36,8 @@ zzz:{mark:'%'}
                 <div class="type {{uid.type}}">{{uid.type==='ck'?'CK':'绑定'}}</div>
               </div>
               <div class="detail">
-                {{if uid.name && uid.level}}
-                <div class="name">{{uid.name}} Lv.{{uid.level}}</div>
+                {{if uid.name}}
+                <div class="name">{{uid.name}}{{if uid.level}} Lv.{{uid.level}}{{/if}}</div>
                 {{else}}
                 {{if game.key!=='zzz'}}
                 <div class="no-info">暂无uid信息，可通过更新面板获取信息</div>

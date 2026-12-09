@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.11.11
+
+- **修 `#uid` 每行都显示「暂无uid信息，可通过更新面板获取信息」（真因：import 路径多一层）**：`apps/account.js` 的 `fillProfiles()` 用 `import('../../../miao-plugin/models/index.js')`，从 `apps/` 往上三层已经到 **bot 根**，于是指向 `<bot根>/miao-plugin/…`（不存在）→ 抛错被 `catch` 吞掉 → 昵称/等级一个都没填上，模板只能走占位分支。**面板抓过也一样**，因为数据读都没读到。改成 `'../../miao-plugin/models/index.js'`（= `<plugins>/miao-plugin/…`）。顺带给这个 catch 加一条一次性 `warn`，别再无日志静默降级。
+- **模板显示条件放宽**：原来是 `{{if uid.name && uid.level}}`，而 miao 写进 `data/PlayerData/<game>/<uid>.json` 的数据里 `level` 常常为空（线上抽查：`100000000~100000003` 是 `name=极限面板/核爆面板…`、`level=""`；`101062830` 才是正常的 `name=星街彗星 level=60`）。现在只要有 `name` 就显示，`Lv.` 仅在有等级时拼接。
+- **测试**：`config-import-paths` 升级为 [`import-paths`](test/import-paths.test.mjs)，覆盖面从「框架配置」扩到「框架配置 + `miao-plugin/...`」，只认 `import()` / `from '...'` 里的相对引用（避开 `path.resolve(pluginRoot, '../x')` 这类运行时拼路径），共 18 条；变异验证：把 `apps/account.js` 的路径退回多一层的写法 → 2 条红。`account-model` 加两条模板断言（显示条件只看 `name`、`Lv.` 有条件拼接），套件 104 → 106。
+
 ## 2.11.10
 
 - **`#uid` 空态文案改为只引导扫码**：原来写「暂无uid，请发送CK或通过 `*绑定123456789` 来绑定UID」，把已不推荐（且带游戏前缀的）绑定写法当主路径。现在只说「暂无uid，请发送 「#扫码登录」 来绑定UID」——与全插件其它提示的措辞一致。

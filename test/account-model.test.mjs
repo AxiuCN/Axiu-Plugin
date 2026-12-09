@@ -379,6 +379,10 @@ console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
   const tpl = fs.readFileSync(path.join(pluginRoot, 'resources/html/user/uid-list.html'), 'utf8')
   check('空态只引导 #扫码登录（不再教 *绑定123456789）',
     tpl.includes('「#扫码登录」') && !tpl.includes('请发送CK或通过'), '')
+  check('有名字就显示（miao 数据里 level 常为空，别拿它当显示条件）',
+    tpl.includes('{{if uid.name}}') && !tpl.includes('uid.name && uid.level'), '')
+  check('等级为空时不拼 Lv.（避免出现「名字 Lv.」）',
+    tpl.includes('{{if uid.level}} Lv.{{uid.level}}{{/if}}'), '')
   check('无面板数据时的提示仍保留（miao 面板没数据时就是这个分支）',
     tpl.includes('暂无uid信息'), '')
 }

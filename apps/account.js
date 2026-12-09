@@ -251,11 +251,18 @@ export class accountManager extends plugin {
  * @param {object} view buildAccountView 的返回值
  * @returns {Promise<void>}
  */
+/** miao 不可用只提示一次，避免每张图刷一行 */
+let warnedNoMiao = false
+
 async function fillProfiles (view) {
   let Player
   try {
-    ({ Player } = await import('../../../miao-plugin/models/index.js'))
-  } catch {
+    ({ Player } = await import('../../miao-plugin/models/index.js'))
+  } catch (err) {
+    if (!warnedNoMiao) {
+      warnedNoMiao = true
+      logger?.warn(`[Axiu-Plugin][账号管理] miao 不可用，账号页不显示角色昵称/等级：${err?.message ?? err}`)
+    }
     return
   }
   if (!Player) return
