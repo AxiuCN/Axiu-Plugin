@@ -15,11 +15,16 @@ export const GAMES = [
 ]
 
 /**
- * 由 sk 条目里的 region 推断游戏（seachUid 只抓原神与星铁）
- * @param {string} region 区服标识
- * @returns {'gs'|'sr'}
+ * sk 条目归属哪个游戏
+ *
+ * 优先用条目里的 `game`（`seachUid` 写入）；没有时回退旧判据：`prod_*` 前缀算星铁、其余算原神。
+ * 只靠前缀不行——绝区零的 region 也是 `prod_*`，会被误判成星铁。
+ * @param {string} [region] 区服标识（旧数据回退用）
+ * @param {'gs'|'sr'|'zzz'} [game] 条目里显式记录的游戏
+ * @returns {'gs'|'sr'|'zzz'}
  */
-export function gameOfRegion (region = '') {
+export function gameOfRegion (region = '', game = '') {
+  if (game === 'gs' || game === 'sr' || game === 'zzz') return game
   return /^prod_/.test(String(region)) ? 'sr' : 'gs'
 }
 
@@ -41,7 +46,7 @@ export async function listSkAccounts (qq) {
     }
     acc.uids.push({
       uid: String(st?.uid || key),
-      game: gameOfRegion(st?.region),
+      game: gameOfRegion(st?.region, st?.game),
       region: st?.region || '',
       regionName: st?.region_name || ''
     })

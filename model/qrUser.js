@@ -197,24 +197,30 @@ export default class QrUser {
         v2Sk = await this.getData('getByStokenV2', { headers: { Cookie: this.cookies } }, false)
       }
 
-      // 查找原神 + 星铁角色
+      // 三个游戏都要查：只查原神/星铁时，绝区零角色永远不落盘
+      // （纯绝区零账号表现为「完全没有 stoken」，混合账号表现为「少了绝区零那条」），
+      // CK 失效时就换不出票，只能重扫码。
+      const GAME_OF_BIZ = { hk4e_cn: 'gs', hkrpg_cn: 'sr', nap_cn: 'zzz' }
       const list = []
-      for (const game of ['原神', '崩坏星穹铁道']) {
-        const result = await this.getData('userGameInfo', {
-          biz: game === '原神' ? 'hk4e_cn' : 'hkrpg_cn'
-        }, false)
+      for (const biz of ['hk4e_cn', 'hkrpg_cn', 'nap_cn']) {
+        const result = await this.getData('userGameInfo', { biz }, false)
         if (result?.retcode !== 0) continue
-        list.push(...(result?.data?.list || []))
+        for (const role of result?.data?.list || []) list.push({ ...role, game: GAME_OF_BIZ[biz] })
       }
       if (list.length === 0) {
         logger.warn(`[Axiu-Plugin] seachUid 未查到角色列表 uid=${this.e?.uid}，stoken 未保存`)
         return false
       }
-
       const uids = []
+      const missing = []
       for (const s of list) {
         const datalist = {}
-        const uid = s.game_uid
+        // uid 字段换过名也给过空串：统一走 pickUid，取不到就记下来别静默丢账号
+        const uid = pickUid(s)
+        if (!uid) {
+          missing.push(s.game || 'unknown')
+          continue
+        }
         uids.push(s.region_name + ':' + uid)
         datalist[uid] = {
           stuid: this.e?.sk?.get('stuid') || this.e.stuid,
@@ -225,11 +231,15 @@ export default class QrUser {
           userId: this.e.user_id,
           is_sign: true,
           region_name: s.region_name,
-          region: s.region
+          region: s.region,
+          // 显式记游戏：绝区零的 region 也是 prod_*，只靠前缀会被当成星铁
+          game: s.game
         }
         await gsCfg.saveBingStoken(this.e.user_id, datalist)
       }
-
+      if (missing.length) {
+        logger.warn(`[Axiu-Plugin] seachUid 角色缺 uid，已跳过 game=${missing.join(',')}`)
+      }
       const msg = `${uids.join('\n')}\nstoken绑定成功您可通过下列指令进行操作:` +
         '\n【#更新抽卡记录】更新抽卡记录' +
         '\n【#刷新ck】刷新失效cookie' +
