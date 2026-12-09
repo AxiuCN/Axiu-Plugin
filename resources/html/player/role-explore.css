@@ -1,4 +1,10 @@
 @font-face {
+  font-family: "HYWenHei-55W";
+  src: url("../../common/font/HYWH-65W.woff");
+  font-weight: normal;
+  font-style: normal;
+}
+@font-face {
   font-family: "tttgbnumber";
   src: url("../../common/font/tttgbnumber.woff");
   font-weight: normal;
@@ -11,6 +17,8 @@
   user-select: none;
 }
 body {
+  /* 正文（含表头 / 小标签 / 探险行）统一汉仪文黑；数字仍走 tttgbnumber，见 .num */
+  font-family: "HYWenHei-55W", "tttgbnumber", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
   font-size: 18px;
   color: #1e1f20;
   transform: scale(1.5);
@@ -173,7 +181,7 @@ body {
 /* 数字用 tttgbnumber（没有汉字字形），汉字/单位单独走正文字体，避免半个字掉进系统字体 */
 .num .unit,
 .num .txt {
-  font-family: system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-family: "HYWenHei-55W", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
 }
 .lable {
   font-size: 14px;

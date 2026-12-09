@@ -1,4 +1,11 @@
 @font-face {
+  font-family: "HYWenHei-55W";
+  src: url("../../common/font/HYWH-65W.woff");
+  font-weight: normal;
+  font-style: normal;
+}
+
+@font-face {
   font-family: "tttgbnumber";
   src: url("../../common/font/tttgbnumber.woff");
   font-weight: normal;
@@ -13,7 +20,7 @@
 body {
   transform: scale(1);
   transform-origin: 0 0;
-  font-family: "tttgbnumber";
+  font-family: "HYWenHei-55W", "tttgbnumber", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
   color: #28384d;
   font-size: 20px;
 }

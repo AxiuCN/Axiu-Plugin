@@ -114,4 +114,20 @@ console.log('=== 命令层不再吞失败原因（静态约束） ===')
   check('不再用 `if (!data) continue` 静默跳过', !src.includes('if (!data) continue'), '')
 }
 
+console.log('=== 字体口径（正文汉仪文黑、数字 tttgbnumber）===')
+{
+  const gsCss = fs.readFileSync(new URL('../resources/html/player/daily-note-gs.css', import.meta.url), 'utf8')
+  const srCss = fs.readFileSync(new URL('../resources/html/player/daily-note-sr.css', import.meta.url), 'utf8')
+  check('原神页注册了 HYWenHei-55W 且指向插件自有字体',
+    /@font-face\s*\{[^}]*font-family:\s*"HYWenHei-55W"[^}]*HYWH-65W\.woff/s.test(gsCss), '')
+  check('原神页 body 第一优先是 HYWenHei-55W',
+    /body\s*\{[^}]*font-family:\s*"HYWenHei-55W"/s.test(gsCss), (gsCss.match(/body \{[^}]*\}/) || [''])[0])
+  check('原神页数字列仍是 tttgbnumber（正文换字体不影响数字观感）',
+    /\.item \.right\s*\{[^}]*font-family:\s*"tttgbnumber"/s.test(gsCss), '')
+  check('星铁页 body 第一优先是 HYWenHei-55W',
+    /body\s*\{[^}]*font-family:\s*"HYWenHei-55W"/s.test(srCss), '')
+  check('星铁页不再只写缺文件的 MiSans / PingFang',
+    !/font-family:\s*(MiSans-Demibold|MiSans-Medium|PingFangSC-Medium)\s*;/.test(srCss), '')
+}
+
 finish()

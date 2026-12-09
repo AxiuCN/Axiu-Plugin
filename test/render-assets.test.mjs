@@ -194,4 +194,28 @@ for (const call of callSites) {
 }
 check('render 的模板文件都存在', missingTpl.length === 0, missingTpl.slice(0, 6).join(' | '))
 
+
+// ==================== 原版搬迁页：正文必须声明可显示中文的字体 ====================
+// 这些页面**不加载 common.css**（layout 只挂本页 CSS），漏写 body 字体时中文会静默落到
+// 浏览器默认字体；只写 tttgbnumber 更糟——那是 193 个字形、0 个汉字的数字子集（2026-12 修）。
+const migratedPages = [
+  'html/player/daily-note-gs.css',
+  'html/player/daily-note-sr.css',
+  'html/player/role-explore.css',
+  'html/ledger/ledger-gs.css',
+  'html/ledger/ledger-sr.css',
+  'html/ledger/ledger-count-gs.css',
+  'html/ledger/ledger-count-sr.css',
+  'html/user/uid-list.css'
+]
+const fontBad = []
+for (const rel of migratedPages) {
+  const css = fs.readFileSync(path.join(resRoot, rel), 'utf8')
+  const faceOk = /@font-face\s*\{[^}]*font-family:\s*"HYWenHei-55W"[^}]*HYWH-65W\.woff/s.test(css)
+  const body = (css.match(/body \{[^}]*\}/) || [''])[0]
+  const bodyOk = /font-family:\s*"HYWenHei-55W"/.test(body)
+  if (!faceOk || !bodyOk) fontBad.push(rel + (faceOk ? '' : '(缺 @font-face)') + (bodyOk ? '' : '(body 未用 HYWenHei-55W)'))
+}
+check('八个搬迁页都以 HYWenHei-55W 作正文第一优先（否则中文没有字体）', fontBad.length === 0, fontBad.join(' | '))
+
 finish()

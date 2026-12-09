@@ -17,7 +17,7 @@
 body {
   font-size: 18px;
   color: #1e1f20;
-  font-family: PingFangSC-Medium, PingFang SC, sans-serif;
+  font-family: "HYWenHei-55W", "tttgbnumber", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
   transform: scale(1.5);
   transform-origin: 0 0;
   width: 1200px;
@@ -53,7 +53,7 @@ body {
   font-size: 45px;
   height: 100px;
   border-radius: 0 12px 0 0px;
-  font-family: MiSans-Demibold;
+  font-family: "HYWenHei-55W", MiSans-Demibold, sans-serif;
 }
 
 .uid_span {
@@ -80,7 +80,7 @@ body {
   /* background-color: #595045; */
   border-radius: 0 0 12px 0px;
   font-size: 40px;
-  font-family: MiSans-Medium;
+  font-family: "HYWenHei-55W", MiSans-Medium, sans-serif;
 }
 
 .uid_text {

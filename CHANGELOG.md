@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.11.8
+
+- **把 2.11.7 的字体口径铺到全部搬迁页**：`ledger-gs.css` / `ledger-count-gs.css` / `ledger-count-sr.css` / `uid-list.css` 要么 `body` 只写 `"tttgbnumber"`（193 个字形、0 个汉字），要么压根没有 `font-family`，中文一律落到浏览器默认字体；`ledger-sr.css` 的 `body` 还是 `PingFangSC-Medium`、两块 `uid_*` 是插件里没有文件的 `MiSans-*`。现在这五份 CSS 都补上 `@font-face "HYWenHei-55W" → common/font/HYWH-65W.woff`，`body` 统一 `"HYWenHei-55W", "tttgbnumber", system-ui…`，局部 `MiSans-*` / `PingFang` 也都以 HYWH 打头（原字体名保留在后面，装了就还能用）。
+- 至此**八个 genshin 原版搬迁页**（体力 / 数据总览 / 账号列表 / 札记四组）字体口径一致：正文汉仪文黑、数字 `tttgbnumber`，且每份 CSS 自带 `@font-face`（这些页面不加载 `common.css`）。
+- 测试：`render-assets` 21 → 22，新增一条跨页断言——八份 CSS 必须都有指向 `HYWH-65W.woff` 的 `@font-face`、且 `body` 的字体栈以 `HYWenHei-55W` 打头（少一份就点名报出来）。变异验证：把三份 CSS 的 `body` 字体删掉 → 1 条红（逐个列出缺的页）。
+
+## 2.11.7
+
+- **修探索页表头 / 小标签没有字体**：`.tab_lable`（数据总览 / 七圣召唤 / 地图探险）、`.lable`、探险行这些中文既没有 `font-family`、页面也不加载 `common.css`，`body` 更没声明字体，于是全部落到浏览器默认字体（数字却是 `tttgbnumber`，两套混排）。现在 `role-explore.css` 注册 `HYWenHei-55W`（`common/font/HYWH-65W.woff`）并把它放到 `body` 第一位，数字仍走 `tttgbnumber`。**原版同样缺**（原版 CSS 无该声明、原版 layout 也无 `common.css`），这属于补齐不是回退。
+- **修体力页中文没有字体**：`daily-note-gs.css` 的 `body` 只写了 `font-family: "tttgbnumber"`（该字体 193 个字形、0 个汉字、无 fallback），所以树脂/委托/派遣等中文全是浏览器默认字体。现在 `body` 换成 `"HYWenHei-55W", "tttgbnumber", system-ui…`，纯数值列 `.item .right` 单独保留 `tttgbnumber`（数字观感不变）。
+- **星铁体力页统一到同一口径**：`*` 规则本来就是汉仪文黑，但 `body` 写的是 `PingFangSC-Medium`、两块 `uid_*` 写的是 `MiSans-*`（这两个字体插件里根本没有文件），等于局部没有字体；现在三处都以 `HYWenHei-55W` 打头。
+- 测试：`note` 40 → 45、`role-index` 42 → 46，各加一组字体静态断言（`@font-face` 指向插件自有 woff、`body` 第一优先、数字列仍是 `tttgbnumber`、不再只写缺文件的 MiSans/PingFang）。变异验证：探索页去掉 body 字体 → 1 条红；体力页退回 `tttgbnumber` → 1 条红；星铁页退回 PingFang → 1 条红；去掉数字列字体 → 1 条红。
+
 ## 2.11.6
 
 - **扫码后绝区零角色也会归档 stoken**：`seachUid()` 原来只查 `hk4e_cn` / `hkrpg_cn`，任何账号的绝区零角色都不会写进 `data/stoken/<qq>.yaml`——纯绝区零账号表现为「完全没有 stoken」，混合账号表现为「少了绝区零那条」，CK 过期后都只能重扫码。现在三个 biz 都查。

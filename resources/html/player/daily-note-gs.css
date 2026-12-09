@@ -1,5 +1,10 @@
 @font-face {
-  font-family: "tttgbnumber";
+  font-family: "HYWenHei-55W";
+  src: url("../../common/font/HYWH-65W.woff");
+  font-weight: normal;
+  font-style: normal;
+}
+@font-face {  font-family: "tttgbnumber";
   src: url("../../common/font/tttgbnumber.woff");
   font-weight: normal;
   font-style: normal;
@@ -12,7 +17,8 @@
 }
 body {
   font-size: 16px;
-  font-family: "tttgbnumber";
+  /* 正文统一汉仪文黑；数字保持 tttgbnumber（.item .right 单独声明） */
+  font-family: "HYWenHei-55W", "tttgbnumber", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
   transform: scale(1.5);
   transform-origin: 0 0;
   color: #1e1f20;
@@ -107,6 +113,7 @@ body {
   line-height: 1;
 }
 .item .right {
+  font-family: "tttgbnumber";
   display: flex;
   align-items: center;
   justify-content: center;

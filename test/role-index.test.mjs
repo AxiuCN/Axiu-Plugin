@@ -3,6 +3,7 @@
  *
  * 覆盖：上限防呆、宝箱获取率、家园行、地图探索的地区合并与跳过、七圣卡片、上限表读取。
  */
+import fs from 'node:fs'
 import { importMod, installFrameworkStubs, checker } from './_helper.mjs'
 
 installFrameworkStubs()
@@ -147,6 +148,19 @@ console.log('=== 模板视图（genshin 原版 role-explore 字段）===')
   check('七圣召唤原样透传', view.basicInfo === basic)
   check('页头底图序号在 1~8', Number.isInteger(view.namecard) && view.namecard >= 1 && view.namecard <= 8, String(view.namecard))
   check('saveId 用 uid', view.saveId === '100000001')
+}
+
+
+console.log('=== 字体口径（表头/标签走汉仪文黑，数字走 tttgbnumber）===')
+{
+  const css = fs.readFileSync(new URL('../resources/html/player/role-explore.css', import.meta.url), 'utf8')
+  check('注册了 HYWenHei-55W 且指向插件自有字体',
+    /@font-face\s*\{[^}]*font-family:\s*"HYWenHei-55W"[^}]*HYWH-65W\.woff/s.test(css), '')
+  check('body 第一优先是 HYWenHei-55W（表头不再落到浏览器默认字体）',
+    /body\s*\{[^}]*font-family:\s*"HYWenHei-55W"/s.test(css), (css.match(/body \{[^}]*\}/) || [''])[0])
+  check('数字仍走 tttgbnumber', /\.num\s*\{[^}]*font-family:\s*tttgbnumber/s.test(css), '')
+  check('单位/文字也用汉仪文黑（不再优先系统字体）',
+    /\.num \.unit[^{]*\{[^}]*font-family:\s*"HYWenHei-55W"/s.test(css), '')
 }
 
 finish()

@@ -1,3 +1,10 @@
+@font-face {
+  font-family: "HYWenHei-55W";
+  src: url("../../common/font/HYWH-65W.woff");
+  font-weight: normal;
+  font-style: normal;
+}
+
 .container {
   width: 450px;
 }
@@ -39,6 +46,7 @@ nobr {
   margin: 0 1px;
 }
 .uid-list .game-cont .cont-body {
+  font-family: "HYWenHei-55W", "tttgbnumber", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
   background: none;
   padding: 0;
 }
