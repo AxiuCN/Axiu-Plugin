@@ -376,6 +376,11 @@ console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
     check('同一张图内头像不重复', new Set(faces).size === faces.length, JSON.stringify(faces))
   }
   check('命令层改用原版模板', fs.readFileSync(path.join(pluginRoot, 'apps/account.js'), 'utf8').includes("render('html/user', 'uid-list'"))
+  const tpl = fs.readFileSync(path.join(pluginRoot, 'resources/html/user/uid-list.html'), 'utf8')
+  check('空态只引导 #扫码登录（不再教 *绑定123456789）',
+    tpl.includes('「#扫码登录」') && !tpl.includes('请发送CK或通过'), '')
+  check('无面板数据时的提示仍保留（miao 面板没数据时就是这个分支）',
+    tpl.includes('暂无uid信息'), '')
 }
 
 console.log('=== 非法 uid 行被过滤（库里残留的空串/半截 uid）===')
