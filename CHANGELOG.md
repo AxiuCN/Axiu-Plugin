@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.11.9
+
+- **修「数字也被换成了 55W」**：2.11.7 / 2.11.8 把 `body` 的汉字族排到了第一位，于是体力页标题行 `ID：2100xxxxx 12-10 01:46 星期四`、札记日期、账号 UID 这些**数字**都被 `HYWH-65W` 接走（它自带数字字形），数字体 `tttgbnumber` 完全没生效。现在改成：给 `tttgbnumber` 的 `@font-face` 加 `unicode-range`（只认数字 `0-9`、`%`、`/`、`:`、`.`、`-`、`+`、括号与全角变体），`body` 字体栈改为 `"tttgbnumber", "HYWenHei-55W", system-ui…` —— 同一行里数字走数字体、汉字走汉仪文黑，两者各取所需。八份搬迁页统一按此口径。
+- **修探索页「地区探索」百分号颜色/字号**：`%` 由 `.num span` 染成 `#7f858a` 且缩成 9px，和同一格的数字像两段文字（原版整串是同一个字体、同一个颜色）。现在 `.num .unit` 与数字同族、`color` 与 `font-size` 都 `inherit`。
+- 测试：`note` / `role-index` / `render-assets` 的字体断言改为新口径（数字族在前、`unicode-range` 必须存在、单位继承颜色字号）。变异验证：去掉 `unicode-range` → 2 条红；`body` 换回汉字族在前 → 2 条红；单位恢复灰 9px → 1 条红。
+
 ## 2.11.8
 
 - **把 2.11.7 的字体口径铺到全部搬迁页**：`ledger-gs.css` / `ledger-count-gs.css` / `ledger-count-sr.css` / `uid-list.css` 要么 `body` 只写 `"tttgbnumber"`（193 个字形、0 个汉字），要么压根没有 `font-family`，中文一律落到浏览器默认字体；`ledger-sr.css` 的 `body` 还是 `PingFangSC-Medium`、两块 `uid_*` 是插件里没有文件的 `MiSans-*`。现在这五份 CSS 都补上 `@font-face "HYWenHei-55W" → common/font/HYWH-65W.woff`，`body` 统一 `"HYWenHei-55W", "tttgbnumber", system-ui…`，局部 `MiSans-*` / `PingFang` 也都以 HYWH 打头（原字体名保留在后面，装了就还能用）。

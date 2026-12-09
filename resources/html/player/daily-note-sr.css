@@ -1,4 +1,13 @@
 @font-face {
+  font-family: "tttgbnumber";
+  src: url("../../common/font/tttgbnumber.woff");
+  font-weight: normal;
+  font-style: normal;
+  /* 只认数字与常见符号：汉字交给下一族，否则会把中文也抢成数字体 */
+  unicode-range: U+0025, U+0028-0029, U+002B-002F, U+0030-0039, U+003A, U+00B7, U+FF05, U+FF0F, U+FF10-FF19, U+FF1A;
+}
+
+@font-face {
   font-family: "HYWenHei-55W";
   src: url("../../common/font/HYWH-65W.woff");
   font-weight: normal;
@@ -15,7 +24,7 @@
 body {
   font-size: 18px;
   color: #1e1f20;
-  font-family: "HYWenHei-55W", PingFangSC-Medium, "PingFang SC", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
   transform: scale(1.5);
   transform-origin: 0 0;
   width: 1200px;

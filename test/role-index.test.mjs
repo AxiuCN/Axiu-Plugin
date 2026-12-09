@@ -156,11 +156,13 @@ console.log('=== 字体口径（表头/标签走汉仪文黑，数字走 tttgbnu
   const css = fs.readFileSync(new URL('../resources/html/player/role-explore.css', import.meta.url), 'utf8')
   check('注册了 HYWenHei-55W 且指向插件自有字体',
     /@font-face\s*\{[^}]*font-family:\s*"HYWenHei-55W"[^}]*HYWH-65W\.woff/s.test(css), '')
-  check('body 第一优先是 HYWenHei-55W（表头不再落到浏览器默认字体）',
-    /body\s*\{[^}]*font-family:\s*"HYWenHei-55W"/s.test(css), (css.match(/body \{[^}]*\}/) || [''])[0])
-  check('数字仍走 tttgbnumber', /\.num\s*\{[^}]*font-family:\s*tttgbnumber/s.test(css), '')
-  check('单位/文字也用汉仪文黑（不再优先系统字体）',
-    /\.num \.unit[^{]*\{[^}]*font-family:\s*"HYWenHei-55W"/s.test(css), '')
+  check('body：数字族在前（表头的日期/ID 仍是数字体）、汉字族兜底',
+    /body\s*\{[^}]*font-family:\s*"tttgbnumber",\s*"HYWenHei-55W"/s.test(css), (css.match(/body \{[^}]*\}/) || [''])[0])
+  check('数字族的 @font-face 带 unicode-range（否则中文被抢成数字体）',
+    /@font-face\s*\{[^}]*font-family:\s*"tttgbnumber"[^}]*unicode-range:/s.test(css), '')
+  check('数字仍走 tttgbnumber', /\.num\s*\{[^}]*font-family:\s*"tttgbnumber"/s.test(css), '')
+  check('单位（% / 级）跟数字同族、并保留字号与颜色继承（原版整串同色同号）',
+    /\.num \.unit[^{]*\{[^}]*font-family:\s*"tttgbnumber",\s*"HYWenHei-55W"[^}]*color:\s*inherit[^}]*font-size:\s*inherit/s.test(css), '')
 }
 
 finish()

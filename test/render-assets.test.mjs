@@ -212,10 +212,15 @@ const fontBad = []
 for (const rel of migratedPages) {
   const css = fs.readFileSync(path.join(resRoot, rel), 'utf8')
   const faceOk = /@font-face\s*\{[^}]*font-family:\s*"HYWenHei-55W"[^}]*HYWH-65W\.woff/s.test(css)
+  // 数字族必须限量（unicode-range），否则它会用数字子集去「接」汉字，中文反而没字体
+  const rangeOk = /@font-face\s*\{[^}]*font-family:\s*"tttgbnumber"[^}]*unicode-range:/s.test(css)
   const body = (css.match(/body \{[^}]*\}/) || [''])[0]
-  const bodyOk = /font-family:\s*"HYWenHei-55W"/.test(body)
-  if (!faceOk || !bodyOk) fontBad.push(rel + (faceOk ? '' : '(缺 @font-face)') + (bodyOk ? '' : '(body 未用 HYWenHei-55W)'))
+  // 数字族在前、汉字族兜底：这样同一行里的「ID：12345 01:46 星期四」各取所需
+  const bodyOk = /font-family:\s*"tttgbnumber",\s*"HYWenHei-55W"/.test(body)
+  if (!faceOk) fontBad.push(rel + '(缺 HYWenHei-55W 的 @font-face)')
+  if (!rangeOk) fontBad.push(rel + '(tttgbnumber 缺 unicode-range)')
+  if (!bodyOk) fontBad.push(rel + '(body 不是「数字族在前 + 汉字族兜底」)')
 }
-check('八个搬迁页都以 HYWenHei-55W 作正文第一优先（否则中文没有字体）', fontBad.length === 0, fontBad.join(' | '))
+check('八个搬迁页：数字族在前且带 unicode-range、汉字族兜底（否则中文或数字会串字体）', fontBad.length === 0, fontBad.join(' | '))
 
 finish()
