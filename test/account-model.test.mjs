@@ -304,6 +304,29 @@ console.log('=== #绑定uid：只登记、不建 CK ===')
     replies.join(' '))
 }
 
+console.log('=== @别人查面板：不会把对方的 UID 登记到自己名下 ===')
+{
+  // 现场：A 无任何绑定，@B（sk/ck/uid 齐全）查 B 的面板；随后 A 的 #uid 多出了 B 的 UID。
+  // 原因：miao 取到目标 uid 后会 e.uid = uid，而 getUid 的第一分支把 e.uid 当成「命令参数」
+  // 调了 autoRegUid —— 写的是**发送者** A 的用户行。
+  const { getUid } = await importMod('model/mys/userAuth.js')
+  const a = await NoteUser.create('61001')
+  const b = await NoteUser.create('61002')
+  b.addRegUid('100000999', 'gs')
+  check('A 初始没有 UID', !a.getUid('gs'), String(a.getUid('gs')))
+
+  const e = { user_id: '61001', at: '61002', msg: '#胡桃面板', game: 'gs', reply: async () => {} }
+  const first = await getUid(e)
+  check('@ 场景取到被 @ 者的 UID', first === '100000999', String(first))
+
+  // miao 解析完会把 uid 回写到事件上，同一轮里还会再取一次
+  e.uid = first
+  const second = await getUid(e)
+  check('回写后再取仍是对方的 UID', second === '100000999', String(second))
+  check('A 名下没有被写上对方的 UID', !(await NoteUser.create('61001')).getUid('gs'),
+    String((await NoteUser.create('61001')).getUid('gs')))
+}
+
 console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
 {
   const { toUidListView } = await importMod('model/mys/accountView.js')

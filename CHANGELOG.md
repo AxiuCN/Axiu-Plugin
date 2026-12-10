@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.11.12
+
+- **修「@ 别人查面板后，自己 `#uid` 里多出对方的 UID」**：`userAuth.getUid()` 原来先判断 `e.uid`，而 miao 解析出目标 uid 后会回写 `e.uid`（`getTargetUid` 的 `e.uid = uid`）。于是同一轮里第二次取 UID（面板刷新、服务选择等）就命中「命令参数」分支，对**发送者**执行 `autoRegUid(对方 uid)` → A 的用户行被写上 B 的 UID。现在 `e.at` 分支放到最前面：@ 别人的查询只读对方 UID、**不写任何库**；`e.uid` / 消息内 UID 的自登记只对「本人查询」生效。
+- 顺带：@ 场景不再为发送者创建空的 `Users` 行（`NoteUser.create(e)` 移到 at 分支之后）。
+- 测试：`account-model` 加一组 4 条断言（初始无 UID → @ 取到对方 UID → 回写 `e.uid` 后再取仍是对方 → **A 名下没有对方 UID**），套件 106 → 110。变异验证：把 `e.at` 分支挪回 `e.uid` 之后 → 1 条红（`A 名下没有被写上对方的 UID 100000999`）。
+
 ## 2.11.11
 
 - **修 `#uid` 每行都显示「暂无uid信息，可通过更新面板获取信息」（真因：import 路径多一层）**：`apps/account.js` 的 `fillProfiles()` 用 `import('../../../miao-plugin/models/index.js')`，从 `apps/` 往上三层已经到 **bot 根**，于是指向 `<bot根>/miao-plugin/…`（不存在）→ 抛错被 `catch` 吞掉 → 昵称/等级一个都没填上，模板只能走占位分支。**面板抓过也一样**，因为数据读都没读到。改成 `'../../miao-plugin/models/index.js'`（= `<plugins>/miao-plugin/…`）。顺带给这个 catch 加一条一次性 `warn`，别再无日志静默降级。

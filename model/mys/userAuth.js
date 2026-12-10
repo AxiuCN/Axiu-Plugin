@@ -14,18 +14,20 @@ import MysUser from './MysUser.js'
  * @returns {Promise<string|false>} UID；取不到返回 false
  */
 export async function getUid (e, matchMsgUid = true) {
-  const user = await NoteUser.create(e)
   const game = e?.game || (e?.isSr ? 'sr' : 'gs')
 
-  // 事件上已带 UID（命令参数）：直接登记为主 UID
-  if (e.uid && matchMsgUid) return user.autoRegUid(String(e.uid), game)
-
-  // @ 目标用户
+  // @ 目标用户**必须最先判断**：@ 别人的查询不能把对方的 UID 登记到发送者名下。
+  // miao 这类插件解析出目标 uid 后会回写 e.uid，若先命中下面「命令参数」那条分支，
+  // autoRegUid 就会写错人（现场：A 查完 B 的面板，A 的 #uid 里出现了 B 的 UID）。
   if (e.at) {
     const atUser = await NoteUser.create(e.at)
     const uid = atUser.getUid(game)
     return uid ? String(uid) : false
   }
+
+  const user = await NoteUser.create(e)
+  // 事件上已带 UID（命令参数 / 消息内解析）：登记为主 UID
+  if (e.uid && matchMsgUid) return user.autoRegUid(String(e.uid), game)
 
   const matchUid = text => {
     const re = game === 'zzz'
