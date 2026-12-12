@@ -10,7 +10,9 @@
  * 库文件走 AXIU_DB_STORAGE 指向临时目录，不碰仓库里的真实库。
  */
 import fs from 'node:fs'
-import { importMod, installFrameworkStubs, checker, tmpFile } from './_helper.mjs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { importMod, installFrameworkStubs, checker, mod, tmpFile } from './_helper.mjs'
 
 const dbFile = tmpFile('user-model.db')
 fs.rmSync(dbFile, { force: true })
@@ -50,6 +52,21 @@ check('ready() 后建库并建表', fs.existsSync(dbFile))
 const { default: NoteUser } = await importMod('model/mys/NoteUser.js')
 const { default: MysUser } = await importMod('model/mys/MysUser.js')
 const { default: DailyCache } = await importMod('model/mys/DailyCache.js')
+
+console.log('=== 原版 genshin 缺少可选依赖 ===')
+{
+  const own = tmpFile('missing-miao/Axiu-Plugin/model/mys')
+  const legacy = tmpFile('missing-miao/genshin/model/mys')
+  fs.mkdirSync(own, { recursive: true })
+  fs.mkdirSync(legacy, { recursive: true })
+  for (const file of ['BaseModel.js', 'MysUtil.js']) {
+    fs.copyFileSync(mod(`model/mys/${file}`), path.join(own, file))
+  }
+  fs.writeFileSync(path.join(legacy, 'BaseModel.js'), "import '#miao'")
+  const { default: BaseModel, invalidateGenshin } = await import(pathToFileURL(path.join(own, 'BaseModel.js')).href)
+  invalidateGenshin('user', '10001')
+  check('原版无法加载时 Axiu 仍可用', new BaseModel().gameKey('sr') === 'sr')
+}
 
 console.log('=== 表结构与框架库一致 ===')
 {

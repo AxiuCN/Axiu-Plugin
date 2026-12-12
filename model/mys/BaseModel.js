@@ -2,7 +2,24 @@
  * 用户模型基础类 — 实例缓存（10 分钟 TTL）
  * 与 genshin model/mys/BaseModel.js 同构：同 key 的实例在缓存期内复用，避免重复读库。
  */
+import { existsSync } from 'node:fs'
 import MysUtil from './MysUtil.js'
+
+// 转发版直接复用 Axiu 的类，只有原版另有一份实例缓存。
+const legacyPath = new URL('../../../genshin/model/mys/BaseModel.js', import.meta.url)
+let LegacyBase
+if (existsSync(legacyPath)) {
+  try {
+    LegacyBase = (await import(legacyPath.href)).default
+  } catch (err) {
+    // 原版间接依赖 #miao，缺少它时仍允许 Axiu 独立运行。
+    globalThis.logger?.warn(`[Axiu-Plugin][账号] 原版 genshin 缓存同步不可用：${err.message}`)
+  }
+}
+
+export function invalidateGenshin (model, id) {
+  if (LegacyBase) new LegacyBase()._getThis(model, id)?._delCache()
+}
 
 const cacheMap = {}
 const reFn = {}
@@ -22,7 +39,8 @@ export default class BaseModel {
   _getThis (model, id = '', time = 10 * 60) {
     const uuid = `${model}:${id}`
     this._uuid = uuid
-    if (cacheMap[uuid]) return cacheMap[uuid]._expire(time)
+    // 原版写库时不会通知 Axiu，并存时下次创建实例必须重新读库。
+    if (!LegacyBase && cacheMap[uuid]) return cacheMap[uuid]._expire(time)
   }
 
   /**
@@ -33,6 +51,7 @@ export default class BaseModel {
    * @returns {BaseModel}
    */
   _cacheThis (model, id, time = 10 * 60) {
+    if (LegacyBase) return this
     const uuid = this._uuid || `${model}:${id}`
     this._uuid = uuid
     if (uuid) {

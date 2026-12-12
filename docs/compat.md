@@ -154,12 +154,12 @@
 
 ## 6. 回归
 
-`test/compat-contract.test.mjs`（101 条）：
+`test/compat-contract.test.mjs` 覆盖以下行为。
 
 - 转发同一性（4 个模块）
 - 方法表（NoteUser / MysUser / DailyCache 的 P0/P1 方法、getter、静态方法）
 - base / User 的构造、`uidKey`、`user()`、渲染降级
-- GachaLog 的路径/键/读写/合并/`checkUrl` 布尔语义
+- GachaLog 的路径、键、读写和合并。`checkUrl` 对外返回布尔值，`logUrl` 使用存储层的完整校验结果更新卡池或回复失败原因
 - MysInfo 的静态入口与无绑定时的 `false`、`checkCode`（过码 / 错误码 / 来源记录）、`get()` 集成、公共 CK
 - GsCfg 的默认值合并、缓存、同步角色名解析、`getBingCk` 形状
 - P2：`User` 账号维护、`GachaLog` 统计与更新、`MysInfo` 公共 CK

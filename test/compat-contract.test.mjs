@@ -31,9 +31,10 @@ globalThis.fetch = async (url) => {
   const u = String(url)
   if (fetchMode === 'fail') throw new Error('network down')
   if (u.includes('getGachaLog')) {
+    const list = new URL(u).searchParams.get('page') === '1' ? [{ uid: '100000001', id: '1' }] : []
     return {
       ok: true,
-      json: async () => ({ retcode: 0, data: { region: 'cn_gf01', list: [{ uid: '100000001' }] } })
+      json: async () => ({ retcode: 0, data: { region: 'cn_gf01', list } })
     }
   }
   return { ok: true, json: async () => ({ retcode: 0, data: {} }) }
@@ -201,10 +202,17 @@ const GachaLog = (await importMod('compat/gachaLog.js')).default
   const ok = await gacha.checkUrl({ authkey: 'abc' })
   check('checkUrl 返回 boolean true', ok === true, String(ok))
   check('checkUrl 成功时取到 uid', gacha.uid === '100000001', String(gacha.uid))
+  const replies = []
+  const link = new GachaLog({ user_id: '40003', msg: 'getGachaLog?authkey=abc&region=cn_gf01', reply: async m => replies.push(m) })
+  link.pools = link.pools.slice(0, 1)
+  check('有效链接更新卡池并保存记录', await link.logUrl() === true && link.readJson().ids.has('1'))
+  check('进度和完成回执都有内容', replies.length === 2 && replies.every(Boolean))
 
   fetchMode = 'fail'
   const bad = await gacha.checkUrl({ authkey: 'abc', region: 'cn_gf01' })
   check('网络失败返回 boolean false', bad === false, String(bad))
+  replies.length = 0
+  check('链接失败时保留具体原因', await link.logUrl() === false && /获取数据错误/.test(replies[0]))
   fetchMode = 'ok'
 }
 

@@ -15,10 +15,12 @@ import { LOG_PREFIX } from '../../components/constants.js'
  * @returns {Promise<void>}
  */
 export async function deleteUid (user, row) {
-  if (row.source !== 'reg') {
+  // 同一 UID 同时有 SK 和手动登记时，列表去重后仍是 SK 行。
+  if (user.getUidData(row.uid, row.game)?.type !== 'reg') {
+    if (row.source === 'sk') throw new Error('该角色仅有 SK，没有可撤销的手动登记')
     throw new Error('该序号不是手动绑定的 UID；删除 CK / sk 请用 #删除ck / #删除sk')
   }
-  user.delRegUid(row.uid, row.game)
+  await user.delRegUid(row.uid, row.game)
 }
 
 /**
