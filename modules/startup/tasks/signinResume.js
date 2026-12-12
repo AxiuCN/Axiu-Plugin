@@ -19,6 +19,9 @@ import { waitForAdapter } from '../adapter.js'
 
 const pad2 = v => String(v).padStart(2, '0')
 
+/** 关键节点用 mark（线上日志只落盘 MARK/WARN/ERROR，info 看不到补跑痕迹） */
+const say = (log, msg) => (log?.mark || log?.info)?.(msg)
+
 /**
  * 本机日期（与 node-schedule 的 cron 同一时区口径）
  * @param {Date} date
@@ -39,15 +42,25 @@ function localDay (date) {
  */
 export function missedToday ({ cron, now = new Date(), createJob = schedule.scheduleJob } = {}) {
   if (!cron) return false
+  // 与框架注册定时任务的口径一致（lib/plugins/loader.js 只取前 6 段）：
+  // 锅巴模板默认给 7 段（带年份位），node-schedule 直接吃 7 段不会抛错，
+  // 而是返回一个 nextInvocation 为空的 job —— 补跑判定于是永远「没到点」。
+  // 这里必须自己截，否则只要配置是 7 段，断点补跑就一次也不会触发。
+  const expr = String(cron).trim().split(/\s+/).slice(0, 6).join(' ')
+  if (!expr) return false
   let job
   try {
-    job = createJob(cron, () => {})
+    job = createJob(expr, () => {})
   } catch {
     return false
   }
   try {
     const next = job?.nextInvocation?.()
-    if (!next) return false
+    if (!next) {
+      // 非法 cron / 被 node-schedule 静默拒绝：说一声，别当成「还没到点」咽回去
+      ;(globalThis.logger?.warn)?.('[Axiu-Plugin][启动] 无法解析签到 cron（' + expr + '），跳过今日补跑判定')
+      return false
+    }
     return localDay(next) !== localDay(now)
   } finally {
     try { job?.cancel?.() } catch { /* 取不到就交给 GC */ }
@@ -90,10 +103,10 @@ export async function resumeMissedSignin (deps = {}) {
     return { skipped: 'no-adapter', day }
   }
 
-  log?.info?.(`[Axiu-Plugin][启动] 今天的定时签到（${cron}）已错过，开始静默补跑`)
+  say(log, `[Axiu-Plugin][启动] 今天的定时签到（${cron}）已错过，开始静默补跑`)
   const res = await runBatch({ config: cfg, reason: 'resume', silent: true, lock: 'try' })
   if (res?.skipped) {
-    log?.info?.(`[Axiu-Plugin][启动] 补跑未执行（${res.skipped}）`)
+    say(log, `[Axiu-Plugin][启动] 补跑未执行（${res.skipped}）`)
     return { skipped: res.skipped, day }
   }
   if (res && res.ok === false) {
@@ -101,6 +114,6 @@ export async function resumeMissedSignin (deps = {}) {
     log?.warn?.(`[Axiu-Plugin][启动] 补跑失败：${res.error || '未知原因'}；今天仍算未完成，下次启动会再试`)
     return { ok: false, error: res.error || '', day }
   }
-  log?.info?.(`[Axiu-Plugin][启动] 补跑结束：${res?.count ?? 0} 个账号`)
+  say(log, `[Axiu-Plugin][启动] 补跑结束：${res?.count ?? 0} 个账号`)
   return { ok: true, count: res?.count ?? 0, day }
 }

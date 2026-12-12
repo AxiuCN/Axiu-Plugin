@@ -234,11 +234,11 @@ export async function runBatchSignin ({
       if (prior.length) {
         skipQq = new Set(prior.map(r => String(r.qq)))
         const cursor = await readCursor(day).catch(() => '')
-        logger?.info(`${LOG_PREFIX}[签到] ${name}续跑：跳过已完成 ${prior.length} 人${cursor ? `（上次断在 ${cursor}）` : ''}`)
+        logger?.mark(`${LOG_PREFIX}[签到] ${name}续跑：跳过已完成 ${prior.length} 人${cursor ? `（上次断在 ${cursor}）` : ''}`)
       }
     }
 
-    logger?.info(`${LOG_PREFIX}[签到] ${name}开始`)
+    logger?.mark(`${LOG_PREFIX}[签到] ${name}开始`)
     let count = 0
     let warned = false
     const results = await runAll({
@@ -274,7 +274,7 @@ export async function runBatchSignin ({
     else if (merged.length) await sendReports(merged, config)
 
     await markDone(signinDay(), { reason, count, total: merged.length })
-    logger?.info(`${LOG_PREFIX}[签到] ${name}结束：本次 ${count} 个账号，累计 ${merged.length} 人`)
+    logger?.mark(`${LOG_PREFIX}[签到] ${name}结束：本次 ${count} 个账号，累计 ${merged.length} 人`)
     return { ok: true, count, fresh: results.length, results: merged }
   } catch (err) {
     logger?.error(`${LOG_PREFIX}[签到] ${name}异常: ${err.message}`)

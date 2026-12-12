@@ -35,6 +35,18 @@ console.log('=== missedToday ===')
   const now6 = new Date(2026, 11, 9, 6, 0, 0)
   check('一天多次触发不补（下次还在今天）', missedToday({ cron: '0 */30 * * * ?', now: now6, createJob: jobAt(new Date(2026, 11, 9, 6, 30, 0)) }) === false)
 
+  // 锅巴模板默认给的是 7 段（带年份位），框架注册时会截到 6 段；判定也必须同样截，
+  // 否则 node-schedule 会返回一个没有 nextInvocation 的 job，补跑永远不触发（2026-12-13 现场）
+  const seven = '0 0 5 * * ? *'
+  let seen = ''
+  const capAt = date => cron => { seen = cron; return { nextInvocation: () => new Date(date), cancel: () => {} } }
+  const capNow = missedToday({ cron: seven, now: new Date(2026, 11, 9, 6, 0, 0), createJob: capAt(new Date(2026, 11, 10, 5, 0, 0)) })
+  check('7 段 cron 在交给调度前被截成 6 段（与框架注册口径一致）', seen === '0 0 5 * * ?', '实际传入: ' + seen)
+  check('7 段 cron 截断后照常判定：计划点已过 → 补', capNow === true)
+  seen = ''
+  const capNotYet = missedToday({ cron: seven, now: new Date(2026, 11, 9, 3, 0, 0), createJob: capAt(new Date(2026, 11, 9, 5, 0, 0)) })
+  check('7 段 cron 计划点还没到 → 不补', capNotYet === false && seen === '0 0 5 * * ?', String(capNotYet))
+
   check('cron 非法时不动', missedToday({ cron: 'not-a-cron', now, createJob: throwingJob }) === false)
   check('取不到下次触发时不动', missedToday({ cron: '0 0 5 * * ?', now, createJob: jobAt(null) }) === false)
   check('没配 cron 时不动', missedToday({ cron: '', now, createJob: jobAt(new Date(2026, 11, 10, 5, 0, 0)) }) === false)
