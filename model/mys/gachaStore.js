@@ -296,7 +296,8 @@ export default class GachaStore {
       return false
     }
 
-    const check = await this.checkUrl(param)
+    // 兼容入口的 checkUrl 对外返回布尔值，更新卡池还需要具体的失败原因。
+    const check = await GachaStore.prototype.checkUrl.call(this, param)
     if (!check.ok) {
       await this.e?.reply?.(check.reason)
       return false

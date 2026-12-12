@@ -6,7 +6,7 @@
  * 已归属他人时只告警跳过，不覆盖、不静默转移。
  */
 import lodash from 'lodash'
-import BaseModel from './BaseModel.js'
+import BaseModel, { invalidateGenshin } from './BaseModel.js'
 import MysUser from './MysUser.js'
 import MysUtil from './MysUtil.js'
 import { UserDB } from '../db/index.js'
@@ -110,7 +110,8 @@ export default class NoteUser extends BaseModel {
     }
     await this.initMysUser()
     this._games = this.db.games
-    await this.save()
+    this._map = false
+    if (this.db.isNewRecord) await this.save()
   }
 
   /** 按 ltuids 装载 MysUser 实例 */
@@ -125,6 +126,7 @@ export default class NoteUser extends BaseModel {
 
   async save () {
     await this.db.saveDB(this)
+    invalidateGenshin('user', this.qq)
   }
 
   // ==================== UID 查询 ====================
@@ -229,7 +231,7 @@ export default class NoteUser extends BaseModel {
     gameDs.data[uid] = { uid, type: 'reg' }
     this._map = false
     this.setMainUid(uid, game, false)
-    if (save) this.save()
+    if (save) return this.save()
   }
 
   /**
@@ -242,8 +244,14 @@ export default class NoteUser extends BaseModel {
     const gameDs = this.getGameDs(game)
     delete gameDs.data[uid]
     this._map = false
-    if (gameDs.uid === uid) this.setMainUid('', game, false)
-    this.save()
+    this.reselectUid(game)
+    return this.save()
+  }
+
+  /** 删除后保留仍有效的选择，否则按 CK、手动登记的顺序重选。 */
+  reselectUid (game) {
+    const ds = this.getGameDs(game)
+    if (!ds.uid || !this.hasUid(ds.uid, game)) ds.uid = this.getUidList(game)[0]?.uid || ''
   }
 
   /**
@@ -324,7 +332,7 @@ export default class NoteUser extends BaseModel {
     this._map = false
     MysUtil.eachGame(game => {
       const uid = mysUser.getUid(game)
-      if (uid && this.getUid(game) == '') this.setMainUid(uid, game, false)
+      if (uid && !this.getGameDs(game).uid) this.setMainUid(uid, game, false)
     })
     await this.save()
   }
@@ -370,11 +378,11 @@ export default class NoteUser extends BaseModel {
     const ltuid = mysUser.ltuid || mysUser
     if (ltuid && this.mysUsers[ltuid]) {
       const mys = this.mysUsers[ltuid]
-      this.mysUsers[ltuid] = false
+      delete this.mysUsers[ltuid]
       this._map = false
+      MysUtil.eachGame(game => this.reselectUid(game))
       await mys.del()
     }
-    this._map = false
     await this.save()
   }
 

@@ -60,6 +60,8 @@ installFrameworkStubs()
 const { check, finish } = checker()
 
 const { default: NoteUser } = await importMod('model/mys/NoteUser.js')
+const { getUid } = await importMod('model/mys/userAuth.js')
+const { UserDB } = await importMod('model/db/index.js')
 const { bindCk } = await importMod('model/mys/ckBind.js')
 const { buildAccountView, resolveRow, resolveCurrentRow } = await importMod('model/mys/accountView.js')
 const { deleteUid, deleteCk, deleteSk } = await importMod('model/mys/accountOps.js')
@@ -126,6 +128,12 @@ await stokenStore.saveBingStoken(QQ_CK, {
   const after = await buildAccountView(user)
   check('被删 CK 的角色消失', !after.rows.some(r => r.uid === uidOf('1', '96000011')))
   check('另一个 CK 不受影响', sourceOf(after, uidOf('1', '96000012')) === 'ck')
+  const next = uidOf('1', '96000012')
+  check('删除当前 CK 后选中剩余账号', (await resolveCurrentRow(user, 'gs'))?.row.uid === next)
+  user._delCache()
+  const reloaded = await NoteUser.create(QQ_CK)
+  check('重读时各游戏独立顺延或清空', reloaded.getUid('sr') === uidOf('2', '96000012') && reloaded.getUid('zzz') === '')
+  check('@ 查询使用新主 UID', await getUid({ at: QQ_CK, game: 'gs' }) === next)
   check('stoken 文件保留', Object.keys(await stokenStore.getUserStoken(QQ_CK)).length === 2)
 }
 
@@ -161,6 +169,7 @@ await bindCk({ user_id: QQ_UID }, ckOf('96000015'))
   const after = await buildAccountView(user)
   check('注册 UID 被删除', !after.rows.some(r => r.uid === '123456789'))
   check('CK 不受影响', sourceOf(after, uidOf('1', '96000015')) === 'ck')
+  check('删除手动主 UID 后回到 CK 角色', (await resolveCurrentRow(user, 'gs'))?.row.uid === uidOf('1', '96000015'))
 
   let errCk
   try {
@@ -169,6 +178,51 @@ await bindCk({ user_id: QQ_UID }, ckOf('96000015'))
     errCk = err
   }
   check('对 ck 行用 #删除uid 会报错', /不是手动绑定/.test(errCk?.message || ''), errCk?.message)
+}
+
+console.log('=== 删除唯一手动 UID 后立即重读 ===')
+{
+  const user = await NoteUser.create('60005')
+  user.addRegUid('123456781', 'gs', false)
+  await user.save()
+  await deleteUid(user, (await resolveCurrentRow(user, 'gs')).row)
+  check('删除完成时主 UID 已清空', (await UserDB.find(user.qq)).games.gs.uid === '')
+  user._delCache()
+  const reloaded = await NoteUser.create(user.qq)
+  check('重读后列表和当前项均为空', !(await buildAccountView(reloaded)).rows.length && !(await resolveCurrentRow(reloaded)))
+  check('@ 查询不再命中已删除 UID', await getUid({ at: user.qq, game: 'gs' }) === false)
+}
+
+console.log('=== #uidN：仅 SK 的角色保留序号并提示绑定 ===')
+{
+  const { accountManager } = await importMod('apps/account.js')
+  const user = await NoteUser.create('60006')
+  user.addRegUid('123456782', 'gs', false)
+  await user.save()
+  await stokenStore.saveBingStoken(user.qq, { 123456783: skEntry('96000018', '123456783', 'cn_gf01') })
+  const app = new accountManager()
+  const replies = []
+  const e = { user_id: user.qq, msg: '#uid1', reply: async msg => replies.push(msg) }
+  let view
+  app.replyView = async (_, current) => { view = current }
+  const row = (await buildAccountView(user)).rows[0]
+  check('列表标明仅 SK 的行', row.no === 1 && row.skOnly)
+  await app.uidCmd(e)
+  check('仅 SK 时说明原因和绑定命令', /SK.*#绑定uid 123456783/.test(replies[0]))
+  check('保留原主 UID', (await UserDB.find(user.qq)).games.gs.uid === '123456782')
+  await app.bindUid({ ...e, msg: '#绑定uid 123456783' })
+  await app.uidCmd({ ...e, msg: '#uid2' })
+  check('已登记角色保留原序号，可先切回另一行', view?.rows[1].current && view.rows[0].uid === '123456783')
+  await app.uidCmd(e)
+  check('同一 UID 已手动登记时可以切换并保存', view?.rows[0].current && (await UserDB.find(user.qq)).games.gs.uid === '123456783')
+  const del = { ...e, msg: '#删除uid1' }
+  await app.delCmd(del)
+  const saved = (await UserDB.find(user.qq)).games.gs
+  check('撤销登记后选回另一行并落库', !saved.data['123456783'] && saved.uid === '123456782' && view?.rows[1].current)
+  check('原序号恢复仅 SK，凭据仍在', view?.rows[0].skOnly && (await stokenStore.getUserStoken(user.qq))['123456783']?.stuid === '96000018')
+  check('回执说明保留 SK', /保留.*SK/.test(replies.at(-1)))
+  await app.delCmd(del)
+  check('再次删除只提示没有手动登记', /仅有 SK.*没有.*手动登记/.test(replies.at(-1)))
 }
 
 console.log('=== CK 状态四档 ===')
@@ -309,7 +363,6 @@ console.log('=== @别人查面板：不会把对方的 UID 登记到自己名下
   // 现场：A 无任何绑定，@B（sk/ck/uid 齐全）查 B 的面板；随后 A 的 #uid 多出了 B 的 UID。
   // 原因：miao 取到目标 uid 后会 e.uid = uid，而 getUid 的第一分支把 e.uid 当成「命令参数」
   // 调了 autoRegUid —— 写的是**发送者** A 的用户行。
-  const { getUid } = await importMod('model/mys/userAuth.js')
   const a = await NoteUser.create('61001')
   const b = await NoteUser.create('61002')
   b.addRegUid('100000999', 'gs')
@@ -403,7 +456,8 @@ console.log('=== #uid 视图（genshin 原版 uid-list 字段）===')
   check('空态只引导 #扫码登录（不再教 *绑定123456789）',
     tpl.includes('「#扫码登录」') && !tpl.includes('请发送CK或通过'), '')
   check('有名字就显示（miao 数据里 level 常为空，别拿它当显示条件）',
-    tpl.includes('{{if uid.name}}') && !tpl.includes('uid.name && uid.level'), '')
+    tpl.includes('if uid.name}}') && !tpl.includes('uid.name && uid.level'), '')
+  check('仅 SK 的行提示先绑定再切换', toUidListView(view0).uids[0].uidList[2].skOnly && tpl.includes('{{if uid.skOnly}}'))
   check('等级为空时不拼 Lv.（避免出现「名字 Lv.」）',
     tpl.includes('{{if uid.level}} Lv.{{uid.level}}{{/if}}'), '')
   check('无面板数据时的提示仍保留（miao 面板没数据时就是这个分支）',

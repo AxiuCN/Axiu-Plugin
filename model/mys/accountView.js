@@ -93,7 +93,7 @@ export async function buildAccountView (user) {
   for (const acc of skAccounts) {
     for (const u of acc.uids) {
       if (!isValidUid(u.uid)) continue
-      skRows.push({ uid: u.uid, game: u.game, source: 'sk', stuid: acc.stuid })
+      skRows.push({ uid: u.uid, game: u.game, source: 'sk', stuid: acc.stuid, skOnly: !user.hasUid(u.uid, u.game) })
     }
   }
 
@@ -169,6 +169,7 @@ export function toUidListView (view) {
       // 分区序号：本游戏第 N 行对应 #xxxN（原神不带前缀，星铁 *、绝区零 %）
       no: row.no,
       type: row.source === 'ck' ? 'ck' : 'reg',
+      skOnly: row.skOnly,
       name: row.name || '',
       level: row.level || '',
       // 真实游戏头像要走 index 接口（每个 UID 一次，风控不划算）：

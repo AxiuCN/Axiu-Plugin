@@ -130,7 +130,13 @@ export class accountManager extends plugin {
       await e.reply(`${GAME_NAME[game]}分区没有第 ${index} 个 UID，发送 #uid 查看当前列表`)
       return true
     }
-    user.setMainUid(found.row.uid, found.row.game)
+    if (found.row.skOnly) {
+      const mark = found.view.games.find(g => g.key === game).mark
+      await e.reply(`该角色仅有 SK，暂不能切换。请先发送「${mark}绑定uid ${found.row.uid}」或「#扫码登录」`)
+      return true
+    }
+    user.setMainUid(found.row.uid, found.row.game, false)
+    await user.save()
     await this.replyView(e, await buildAccountView(user))
     return true
   }
@@ -166,7 +172,7 @@ export class accountManager extends plugin {
       return true
     }
     const user = await NoteUser.create(e)
-    user.addRegUid(uid, game)
+    await user.addRegUid(uid, game)
     logger?.info(`${LOG_PREFIX}[账号管理] 登记 UID=${uid} game=${game} qq=${e.user_id}`)
     await e.reply([
       `已登记${GAME_NAME[game]} UID ${uid}`,
@@ -216,6 +222,9 @@ export class accountManager extends plugin {
     }
 
     // 删除后重发列表图
+    if (kind === 'uid' && found.row.source === 'sk') {
+      await e.reply(`已撤销 UID ${found.row.uid} 的手动登记，保留该角色的 SK`)
+    }
     await this.replyView(e, await buildAccountView(user))
 
     // 删 sk 要把下游插件的副本也清掉：xiaoyao 的 sk 在 stoken 回退链里，不清就会「复活」

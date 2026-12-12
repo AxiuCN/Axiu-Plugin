@@ -10,7 +10,7 @@
 import lodash from 'lodash'
 import fetch from 'node-fetch'
 import DailyCache from './DailyCache.js'
-import BaseModel from './BaseModel.js'
+import BaseModel, { invalidateGenshin } from './BaseModel.js'
 import NoteUser from './NoteUser.js'
 import MysUtil from './MysUtil.js'
 import { pickUid } from '../../components/mysFields.js'
@@ -360,6 +360,7 @@ export default class MysUser extends BaseModel {
 
   async save () {
     await this.db.saveDB(this)
+    invalidateGenshin('mys', this.ltuid)
   }
 
   /**
@@ -428,6 +429,7 @@ export default class MysUser extends BaseModel {
       await this.getCache(game).zDel(tables.detail, this.ltuid)
     })
     await this.db.destroy()
+    invalidateGenshin('mys', this.ltuid)
     this._delCache()
     logger?.mark(`[Axiu-Plugin][MysUser] 删除失效ck ltuid:${this.ltuid}`)
   }

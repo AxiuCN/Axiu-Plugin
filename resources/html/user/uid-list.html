@@ -33,10 +33,12 @@ zzz:{mark:'%'}
             <div class="info">
               <div class="uid-info">
                 <div class="uid shadow">{{uid.uid}}<span>{{uid.uid}}</span></div>
-                <div class="type {{uid.type}}">{{uid.type==='ck'?'CK':'绑定'}}</div>
+                <div class="type {{uid.type}}">{{uid.skOnly?'SK':uid.type==='ck'?'CK':'绑定'}}</div>
               </div>
               <div class="detail">
-                {{if uid.name}}
+                {{if uid.skOnly}}
+                <div class="no-info">仅有 SK，请先绑定 UID 再切换</div>
+                {{else if uid.name}}
                 <div class="name">{{uid.name}}{{if uid.level}} Lv.{{uid.level}}{{/if}}</div>
                 {{else}}
                 {{if game.key!=='zzz'}}
