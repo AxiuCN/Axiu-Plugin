@@ -4,7 +4,7 @@
 
 - **`#全部记录` 五星卡片铺满整行**：卡片原来固定 70px 宽 + 8px 间距，1500px 两栏后每栏约 690px，8 个卡片只占 616px，行尾留一条空档。改成 `grid` + `repeat(auto-fill, minmax(70px, 1fr))`（间距 10px、卡片宽随列宽、头像 70px 居中、卡高 88px），满行由 `1fr` 填满，行尾不再空白；只有个别五星的池（如集录池）仍按列对齐，不会被拉伸。
 - **`#原石`（月度札记）补版权行**：它用的 `resources/html/layout/default.html` 照搬原版、没有页脚。现在 layout 内加 `.logo` + `{{@sys.copyright}}`，并把这两页的固定高度（札记 650px、体力 365px）改成 `min-height`——否则底部那行版权会被 `overflow: hidden` 裁掉。
-- **英文不再吃中文黑体的西文字形**：`HYWenHei-55W`（汉仪文黑）自带拉丁字母，`ID:` / `Lv.` / 版权行的 `Created By` 都被它接管，和 `tttgbnumber` 的斜体数字摆在一行里不搭。现在给汉字族加 `unicode-range`（只认汉字与全角）：数字走 `tttgbnumber`、汉字走 55W、英文走插件自带的苹方 `"PingFang SC"`（新增 `common/font/PingFangSC-Regular.woff2`，原版 genshin 星铁页用的就是 PingFang SC，这里落成本地文件，不依赖渲染机装没装）。八份搬迁页（体力/探索/账号列表/札记/统计）统一，字体栈里只出现插件内真实存在的族。
+- **英文不再吃中文黑体的西文字形**：`HYWenHei-55W`（汉仪文黑）自带拉丁字母，`ID:` / `Lv.` / 版权行的 `Created By` 都被它接管，和 `tttgbnumber` 的斜体数字摆在一行里不搭。- 现在给汉字族加 `unicode-range`（只认汉字与全角），并让数字族的 `unicode-range` 覆盖拉丁字母：数字与英文都走 `tttgbnumber`（原版 genshin 的 `#原石` 页 body 只写它，那版英文就是这个字形）、汉字走 55W。八份搬迁页（体力/探索/账号列表/札记/统计）统一，字体栈里只出现插件内真实存在的族。
 - 测试：`render-assets` 22 → 27，新增五条（汉字族限量 + 西文族兜底、默认版式带版权行、用它页面的容器不写死 `height`、`#全部记录` 五星列表用自适应网格、卡片宽随列宽）。变异验证：删掉汉字族 `unicode-range` / 版权行 / 网格 → 4 条红。
 
 ## 2.11.13

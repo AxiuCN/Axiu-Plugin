@@ -2,14 +2,14 @@
    字体沿用 common.css：Number（数字）/ YS（正文） */
 
 body {
-  width: 1500px;
+  width: 1100px;
   transform: scale(1);
   transform-origin: 0 0;
   color: #1e1f20;
 }
 
 .container {
-  width: 1500px;
+  width: 1100px;
   background: #f5f6fb;
   padding: 20px 15px 10px;
 }
@@ -151,9 +151,9 @@ body {
 
 /* ===== 五星列表 ===== */
 .five-list {
-  /* 列宽随卡片区自适应并铺满整行：卡片不再固定 70px，满行后右侧不留空档 */
+  /* 与原版一致：一行 6 个卡片，列宽跟着栏宽走、刚好铺满（行尾不留空档） */
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+  grid-template-columns: repeat(6, 1fr);
   gap: 10px;
   padding: 0 4px 8px;
 }

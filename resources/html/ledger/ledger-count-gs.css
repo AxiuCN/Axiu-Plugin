@@ -6,20 +6,14 @@
   /* 只认汉字与全角：拉丁字母交给出面的西文族，避免英文被中文黑体的西文字形接管 */
   unicode-range: U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
 }
-@font-face {
-  font-family: "PingFang SC";
-  src: url("../../common/font/PingFangSC-Regular.woff2") format("woff2");
-  font-weight: normal;
-  font-style: normal;
-}
 
 @font-face {
   font-family: "tttgbnumber";
   src: url("../../common/font/tttgbnumber.woff");
   font-weight: normal;
   font-style: normal;
-  /* 只认数字与常见符号：汉字交给下一族，否则会把中文也抢成数字体 */
-  unicode-range: U+0025, U+0028-0029, U+002B-002F, U+0030-0039, U+003A, U+00B7, U+FF05, U+FF0F, U+FF10-FF19, U+FF1A;
+  /* 认数字、拉丁字母与常见符号：汉字交给下一族（这个族没有汉字字形，浏览器会自动往下找） */
+  unicode-range: U+0025, U+0028-0029, U+002B-002F, U+0030-0039, U+003A, U+0041-005A, U+0061-007A, U+00B7, U+FF05, U+FF0F, U+FF10-FF19, U+FF1A;
 }
 * {
   margin: 0;
@@ -28,7 +22,7 @@
   user-select: none;
 }
 body {
-  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", system-ui, -apple-system, "Microsoft YaHei", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", system-ui, -apple-system, "Microsoft YaHei", sans-serif;
   font-size: 16px;
   width: 530px;
   color: #1e1f20;
@@ -42,7 +36,7 @@ body {
 }
 .head_box {
   border-radius: 15px;
-  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", sans-serif;
   padding: 10px 20px;
   position: relative;
   box-shadow: 0 5px 10px 0 rgba(0, 0, 0, 0.15);
@@ -64,7 +58,7 @@ body {
   padding-left: 10px;
 }
 .uid {
-  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", sans-serif;
 }
 .data_box {
   border-radius: 15px;
@@ -97,7 +91,7 @@ body {
   /*margin: 0 20px;*/
 }
 .num {
-  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", sans-serif;
   font-size: 24px;
 }
 .data_box .lable {
@@ -116,7 +110,7 @@ body {
 }
 .logo {
   font-size: 14px;
-  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", sans-serif;
   text-align: center;
   color: #7994a7;
 }
