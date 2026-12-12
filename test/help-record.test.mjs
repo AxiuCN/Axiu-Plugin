@@ -132,4 +132,29 @@ console.log('\n【4】样式')
   check('模板没有引用图片（记录帮助只用文字）', !/src=/.test(fs.readFileSync(tplPath, 'utf8')))
 }
 
+
+console.log('=== 帮助图：主图 / 主人图 ===')
+{
+  const { helpList, masterList } = await importMod('resources/help/help-cfg.js')
+  const titles = list => list.flatMap(g => g.list.map(i => i.title)).join(' ')
+  const mainTitles = titles(helpList)
+  const masterTitles = titles(masterList || [])
+
+  check('主图 8 个板块', helpList.length === 8, String(helpList.length))
+  check('主人图 5 个板块', (masterList || []).length === 5, String((masterList || []).length))
+  check('排行榜单独成板块（方便以后加玩法）', helpList.some(g => g.group === '排行榜'))
+  check('日常查询把体力/札记/总览/兑换码收在一起',
+    helpList.some(g => g.group === '日常查询' && /#体力/.test(titles([g])) && /#原石/.test(titles([g])) && /#探索/.test(titles([g])) && /#兑换码/.test(titles([g]))))
+  check('原神挑战三玩法合并成一条', helpList.some(g => g.group === '原神挑战' && g.list.length === 1))
+  check('星铁挑战四玩法合并成一条', helpList.some(g => g.group === '星铁挑战' && g.list.length === 1))
+  check('主图不出现主人专属命令', !/#全部签到|#代@|#切换genshin|#初始化签到环境|#签到名单列表/.test(mainTitles), mainTitles.slice(0, 120))
+  check('主人图包含这些命令', /#全部签到/.test(masterTitles) && /#代@/.test(masterTitles) && /#切换genshin/.test(masterTitles), masterTitles.slice(0, 120))
+  check('主图条目数不膨胀（≤ 24 条）', helpList.reduce((n, g) => n + g.list.length, 0) <= 24, String(helpList.reduce((n, g) => n + g.list.length, 0)))
+
+  const src = fs.readFileSync(new URL('../apps/help.js', import.meta.url), 'utf8')
+  check('主人判定后才多发一张（if (e.isMaster)）', /if \(e\.isMaster\)/.test(src))
+  check('帮助命令至少两次 reply（主图 + 主人图）', (src.match(/await e\.reply\(/g) || []).length >= 2)
+  check('不再用 auth=master 过滤（主人图独立配置）', !src.includes("group.auth === 'master'"))
+}
+
 finish()

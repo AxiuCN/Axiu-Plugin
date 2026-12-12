@@ -44,35 +44,48 @@ export class HelpApp extends plugin {
 
   async help (e) {
     try {
-      const { helpCfg, helpList } = await loadHelpCfg()
+      const { helpCfg, helpList, masterList } = await loadHelpCfg()
 
-      // 过滤 master 分组
-      const helpGroup = []
-      for (const group of helpList) {
-        if (group.auth === 'master' && !e.isMaster) continue
-        helpGroup.push({
-          group: group.group,
-          list: group.list.map((item) => ({ title: item.title, desc: item.desc })),
-        })
+      const baseTitle = helpCfg.title || 'Axiu-Plugin 帮助'
+      const baseSub = helpCfg.subTitle || '阿修插件'
+      const toGroup = list => (list || []).map(group => ({
+        group: group.group,
+        list: group.list.map(item => ({ title: item.title, desc: item.desc })),
+      }))
+
+      const mainImg = await this._renderHelp(
+        { title: baseTitle, subTitle: `${baseSub} v${pluginVersion}` },
+        toGroup(helpList)
+      )
+      if (!mainImg) return e.reply('[Axiu-Plugin] 帮助图生成失败，请重试。')
+
+      // 主人：主图之后追加一张主人指令图（连发两条，不合并转发）
+      let masterImg = null
+      if (e.isMaster) {
+        masterImg = await this._renderHelp(
+          { title: baseTitle, subTitle: `主人指令 v${pluginVersion}` },
+          toGroup(masterList)
+        )
       }
 
-      const data = {
-        helpCfg: {
-          title: helpCfg.title || 'Axiu-Plugin 帮助',
-          subTitle: `${helpCfg.subTitle || '阿修插件'} v${pluginVersion}`,
-        },
-        helpGroup,
-        version: pluginVersion,
-        yunzaiVersion,
-      }
-
-      const img = await render('help', 'index', data, 'jpeg')
-      if (!img) return e.reply('[Axiu-Plugin] 帮助图生成失败，请重试。')
-      return e.reply(img)
+      await e.reply(mainImg)
+      if (masterImg) await e.reply(masterImg)
+      return true
     } catch (err) {
       logger.error('[Axiu-Plugin] 帮助图生成失败:', err)
       return e.reply('[Axiu-Plugin] 帮助图生成失败，请重试。')
     }
+  }
+
+  /**
+   * 渲染一张帮助图
+   * @param {{title: string, subTitle: string}} cfg 标题区
+   * @param {object[]} helpGroup 分组数据
+   * @returns {Promise<object|false>} segment.image 或 false
+   */
+  async _renderHelp (cfg, helpGroup) {
+    const data = { helpCfg: cfg, helpGroup, version: pluginVersion, yunzaiVersion }
+    return await render('help', 'index', data, 'jpeg')
   }
 
   /** #记录帮助：抽卡记录怎么更新、怎么导入导出、怎么看统计 */
