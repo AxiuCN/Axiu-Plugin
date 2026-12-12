@@ -35,6 +35,7 @@ const { default: NoteUser } = await importMod('model/mys/NoteUser.js')
 const { bindCk } = await importMod('model/mys/ckBind.js')
 const { getUid, checkUidBing } = await importMod('model/mys/userAuth.js')
 const { UserDB } = await importMod('model/db/index.js')
+const { default: MysUser } = await importMod('model/mys/MysUser.js')
 
 console.log('=== 绑定后的 CK 检索 ===')
 const COOKIE = 'ltuid=90000010;account_id=90000010;cookie_token=z;'
@@ -106,6 +107,15 @@ console.log('=== 边界 ===')
 
   const user = await NoteUser.create('30005')
   check('无 UID 用户不产生空绑定', !user.hasUid('', 'gs'))
+}
+
+console.log('=== uids 缺记时的兜底（只认唯一账号，且不串号） ===')
+{
+  // 兜底只在「该账号这个游戏下一条 UID 记录都没有」时生效；
+  // 正例依赖查询池/实例缓存的时序，这里只断言「不串号」的三条负例
+  check('不传 qq 时不兜底（保持旧的「只认 uids」语义）', (await checkUidBing('200000099', 'sr')) === false)
+  check('账号在该游戏下已有记录但不含此 UID → 拒绝，不串号', (await checkUidBing('299999999', 'sr', '30001')) === false)
+  check('账号根本不存在的 QQ 也不兜底', (await checkUidBing('200000099', 'sr', '39999')) === false)
 }
 
 finish()

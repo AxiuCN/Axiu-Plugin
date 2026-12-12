@@ -6,6 +6,7 @@ import NoteUser from '../model/mys/NoteUser.js'
 import { checkUidBing } from '../model/mys/userAuth.js'
 import { fetchNote, noteFailureText } from '../model/mys/note.js'
 import { render } from '../components/render.js'
+import { resolveTarget, noDataTip } from '../components/targetUser.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
 const QR_TIP = '请「#扫码登录」'
@@ -26,12 +27,13 @@ export class dailyNote extends plugin {
   /** #体力 */
   async note (e) {
     const game = e.game || (e.isSr ? 'sr' : 'gs')
-    const user = await NoteUser.create(e)
+    const target = await resolveTarget(e)
+    const user = target.user
 
     let uids = [...new Set(user.getCkUidList(game).map(ds => String(ds.uid)))]
     if (!uids.length && user.getUid(game)) uids = [String(user.getUid(game))]
     if (!uids.length) {
-      await e.reply(`未绑定可用的 UID，${QR_TIP}`)
+      await e.reply(noDataTip({ isSelf: target.isSelf, game, hasCk: user.hasCk }))
       return true
     }
 
@@ -39,7 +41,7 @@ export class dailyNote extends plugin {
     /** 失败明细：既要进日志，也要能拼出回执 */
     const failures = []
     for (const uid of uids) {
-      const auth = await checkUidBing(uid, game)
+      const auth = await checkUidBing(uid, game, target.qq)
       if (!auth?.ck) {
         failures.push({ uid, game, noCk: true, retcode: null, message: '' })
         continue
@@ -68,7 +70,7 @@ export class dailyNote extends plugin {
       logger?.warn(`${LOG_PREFIX}[体力] 未取到数据 game=${game} uids=${uids.join(',')} 明细=` +
         failures.map(f => `${f.uid}:${f.noCk ? 'no-ck' : 'retcode=' + f.retcode + (f.message ? ' ' + f.message : '')}`).join(' | '))
       const real = failures.find(f => !f.noCk)
-      await e.reply(real ? noteFailureText(real) : `未绑定可用的 UID，${QR_TIP}`)
+      await e.reply(real ? noteFailureText({ ...real, isSelf: target.isSelf }) : noDataTip({ isSelf: target.isSelf, game, hasCk: user.hasCk }))
     }
     return true
   }

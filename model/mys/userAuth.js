@@ -47,12 +47,29 @@ export async function getUid (e, matchMsgUid = true) {
 
 /**
  * 按 UID 找可用的 CK（仅使用 UID 本人绑定的 CK）
+ *
+ * 兜底：`MysUsers.uids` 是按游戏记的，扫码/绑定只记了当时拉到的那个游戏时，
+ * 另一个游戏的 UID 就查不到 CK（现场：账号有 CK、`uids.sr` 为空，星铁命令被误判「没有 CK」）。
+ * 传了 `qq` 且该 QQ 名下**只有一个**带 CK 的米游社账号时，若那个账号在该游戏下没有任何 UID 记录，
+ * 就用它。账号里已经记了该游戏的角色却不含此 UID，仍然拒绝——避免串号。
  * @param {string} uid 游戏 UID
  * @param {string} game 游戏标识
+ * @param {string} [qq] 发起查询的 QQ（本人或被 @ 者），用于兜底
  * @returns {Promise<object|false>} MysUser 实例；无绑定 CK 时返回 false
  */
-export async function checkUidBing (uid, game = 'gs') {
+export async function checkUidBing (uid, game = 'gs', qq = '') {
   const ckUser = await MysUser.getByQueryUid(uid, game, true)
   if (ckUser && ckUser.ck) return ckUser
-  return false
+  if (!qq) return false
+  try {
+    const user = await NoteUser.create(String(qq))
+    const mysList = Object.values(user?.mysUsers || {}).filter(mys => mys?.ck)
+    if (mysList.length !== 1) return false
+    const only = mysList[0]
+    // 该账号在这个游戏下没有任何 UID 记录 → 属于登记缺口，可以借它查
+    if ((only.uids?.[game] || []).length) return false
+    return only
+  } catch {
+    return false
+  }
 }

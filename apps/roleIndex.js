@@ -7,6 +7,7 @@ import { checkUidBing } from '../model/mys/userAuth.js'
 import { fetchExplore, exploreView } from '../model/mys/roleIndex.js'
 import { noteFailureText } from '../model/mys/note.js'
 import { render } from '../components/render.js'
+import { resolveTarget, noDataTip } from '../components/targetUser.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
 const QR_TIP = '请「#扫码登录」'
@@ -31,12 +32,13 @@ export class roleIndex extends plugin {
 
   /** 六条命令共用一个处理 */
   async explore (e) {
-    const user = await NoteUser.create(e)
+    const target = await resolveTarget(e)
+    const user = target.user
 
     let uids = [...new Set(user.getCkUidList('gs').map(ds => String(ds.uid)))]
     if (!uids.length && user.getUid('gs')) uids = [String(user.getUid('gs'))]
     if (!uids.length) {
-      await e.reply(`未绑定可用的 UID，${QR_TIP}`)
+      await e.reply(noDataTip({ isSelf: target.isSelf, game: 'gs', hasCk: user.hasCk }))
       return true
     }
 
@@ -44,7 +46,7 @@ export class roleIndex extends plugin {
     /** 没有 CK 的 UID：以前是静默 continue，结果只剩一句「未获取到数据」，排查时看不出卡在哪 */
     const noCk = []
     for (const uid of uids) {
-      const auth = await checkUidBing(uid, 'gs')
+      const auth = await checkUidBing(uid, 'gs', target.qq)
       if (!auth?.ck) {
         noCk.push(uid)
         logger?.warn(`${LOG_PREFIX}[数据总览] 无可用 CK uid=${uid}`)
@@ -54,7 +56,7 @@ export class roleIndex extends plugin {
       const data = await fetchExplore(e, uid, auth.ck)
       if (!data.ok) {
         // 把「登录失效 / 触发验证码 / 接口报错」分开说，别一律「未获取到数据」
-        await e.reply(noteFailureText({ game: 'gs', uid, retcode: data.retcode, message: data.message }))
+        await e.reply(noteFailureText({ game: 'gs', retcode: data.retcode, message: data.message, isSelf: target.isSelf }))
         continue
       }
 
@@ -68,8 +70,8 @@ export class roleIndex extends plugin {
       logger?.warn(`${LOG_PREFIX}[数据总览] 未取到数据 uids=${uids.join(',')} 无CK=${noCk.length}/${uids.length}`)
       // 「没 CK」和「接口没给数据」是两回事，回执要能指向下一步动作
       await e.reply(noCk.length === uids.length
-        ? `未找到与 UID ${uids.join('、')} 绑定的 CK，${QR_TIP}`
-        : `未获取到数据，${QR_TIP}`)
+        ? noDataTip({ isSelf: target.isSelf, game: 'gs', hasCk: user.hasCk })
+        : '没取到数据，稍后再试')
     }
     return true
   }

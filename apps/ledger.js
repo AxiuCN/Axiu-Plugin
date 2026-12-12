@@ -16,9 +16,10 @@ import {
 } from '../model/mys/ledger.js'
 import { readAll } from '../model/mys/ledgerStore.js'
 import { render } from '../components/render.js'
+import { resolveTarget, noDataTip } from '../components/targetUser.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
-const QR_TIP = '请「#扫码登录」'
+const QR_TIP = '请发送 #扫码登录 '
 
 export class ledger extends plugin {
   constructor () {
@@ -65,11 +66,12 @@ export class ledger extends plugin {
       return true
     }
 
-    const user = await NoteUser.create(e)
+    const target = await resolveTarget(e)
+    const user = target.user
     let uids = [...new Set(user.getCkUidList(game).map(ds => String(ds.uid)))]
     if (!uids.length && user.getUid(game)) uids = [String(user.getUid(game))]
     if (!uids.length) {
-      await e.reply(`未绑定可用的 UID，${QR_TIP}`)
+      await e.reply(noDataTip({ isSelf: target.isSelf, game, hasCk: user.hasCk }))
       return true
     }
 
@@ -77,7 +79,7 @@ export class ledger extends plugin {
     /** 没有 CK 的 UID：静默跳过会让日志只剩一句「未取到数据」，看不出卡在哪一步 */
     const noCk = []
     for (const uid of uids) {
-      const auth = await checkUidBing(uid, game)
+      const auth = await checkUidBing(uid, game, target.qq)
       if (!auth?.ck) {
         noCk.push(uid)
         logger?.warn(`${LOG_PREFIX}[札记] 无可用 CK uid=${uid}`)
@@ -100,8 +102,8 @@ export class ledger extends plugin {
     if (!sent) {
       logger?.warn(`${LOG_PREFIX}[札记] 未取到数据 game=${game} month=${month.label} uids=${uids.join(',')} 无CK=${noCk.length}/${uids.length}`)
       await e.reply(noCk.length === uids.length
-        ? `未找到与 UID ${uids.join('、')} 绑定的 CK，${QR_TIP}`
-        : `未获取到札记数据，${QR_TIP}`)
+        ? noDataTip({ isSelf: target.isSelf, game, hasCk: user.hasCk })
+        : '`未获取到本月的札记数据，稍后再试')
     }
     return true
   }
@@ -150,11 +152,12 @@ export class ledger extends plugin {
       if (matched) year = Number(matched[1])
     }
 
-    const user = await NoteUser.create(e)
+    const target = await resolveTarget(e)
+    const user = target.user
     const uids = [...new Set(user.getCkUidList(game).map(ds => String(ds.uid)))]
     if (!uids.length && user.getUid(game)) uids.push(String(user.getUid(game)))
     if (!uids.length) {
-      await e.reply(`未绑定可用的 UID，${QR_TIP}`)
+      await e.reply(noDataTip({ isSelf: target.isSelf, game, hasCk: user.hasCk }))
       return true
     }
 
@@ -162,7 +165,7 @@ export class ledger extends plugin {
     const label = game === 'sr' ? '星琼' : '原石'
 
     // 先补最近三个月的快照（与原版一致：统计页要把当月也算进去）；失败只影响图表完整度，不挡出图
-    const auth = await checkUidBing(uid, game)
+    const auth = await checkUidBing(uid, game, target.qq)
     if (auth?.ck) {
       await backfillRecent({ game, uid, ck: auth.ck })
         .catch(err => logger?.warn(`${LOG_PREFIX}[札记] 统计前补录失败 uid=${uid}: ${err.message}`))
@@ -171,8 +174,8 @@ export class ledger extends plugin {
     const view = ledgerCountView(game, uid, readAll(game, uid), { year })
     if (!view) {
       await e.reply(year
-        ? `uid：${uid} ${year}年暂无${label}统计数据`
-        : `uid：${uid} 暂无${label}统计数据，请先发送 ${game === 'sr' ? '*星琼' : '#原石'}`)
+        ? `${year}年没有可统计的${label}数据`
+        : `暂无${label}统计数据，请先发送「${game === 'sr' ? '*星琼' : '#原石'}」再统计`)
       return true
     }
 

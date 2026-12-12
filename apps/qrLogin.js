@@ -178,6 +178,8 @@ export class QrLoginApp extends plugin {
 
     const user = new QrUser(e)
     const sendMsg = []
+    /** 刷新成功的账号（只回一条汇总，不逐账号刷屏） */
+    const refreshed = []
     e._reply = e.reply
     e.reply = (msg) => { sendMsg.push(msg) }
 
@@ -226,11 +228,17 @@ export class QrLoginApp extends plugin {
           try {
             e.ck = e.msg
             await bindCk(e, e.msg)
+            refreshed.push(label)
           } catch (err) {
             logger.error(`${LOG_PREFIX} 绑定cookie失败: ${err.message}`)
             e.reply(`${label},绑定cookie失败：${err.message}`)
           }
         }
+      }
+
+      // 刷新成功：原来成功分支一条消息都不发，命令看起来像没反应
+      if (refreshed.length > 0) {
+        e.reply(`CK 刷新完成：${refreshed.length} 个账号\n${refreshed.join('\n')}`)
       }
 
       // 合并转发结果

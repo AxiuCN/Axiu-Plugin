@@ -65,18 +65,21 @@ const AUTH_CODES = [-100, -1001, -111, -114, 10001]
 
 /**
  * 便笺失败的回执文案（纯函数，便于断言）
- * @param {{game?: string, uid?: string, retcode?: number|null, message?: string}} p
+ *
+ * 面向用户只说「谁的账号出了什么问题、他能做什么」：不输出 UID，也不用内部参数吓人。
+ * @param {{game?: string, retcode?: number|null, message?: string, isSelf?: boolean}} p
  * @returns {string}
  */
-export function noteFailureText ({ game = 'gs', uid = '', retcode = null, message = '' } = {}) {
+export function noteFailureText ({ game = 'gs', retcode = null, message = '', isSelf = true } = {}) {
   const gameName = GAME_NAME[game] || '游戏'
-  const who = gameName + (uid ? ' uid ' + uid : '')
-  const code = retcode === null || retcode === undefined ? '' : '（retcode ' + retcode + '）'
-  if (AUTH_CODES.includes(Number(retcode))) return who + code + '登录已失效，请「#扫码登录」'
+  const who = isSelf ? `你的${gameName}账号` : `对方的${gameName}账号`
+  if (AUTH_CODES.includes(Number(retcode))) {
+    return isSelf ? `${who}登录已失效，请发送 #扫码登录` : `${who}登录已失效，无法查询`
+  }
   // 1034 / 10035 是米游社的 Geetest 验证码：过码之后仍失败才走到这里，别报成「接口无响应」
-  if (isCaptchaRetcode(retcode)) return who + code + '触发米游社验证码（1034/10035），过码未成功；请检查过码配置或稍后重试'
+  if (isCaptchaRetcode(retcode)) return `${who}触发米游社验证码，过码未成功；请检查过码配置或稍后重试`
   const reason = message ? String(message).slice(0, 60) : '接口无响应'
-  return who + code + '查询失败：' + reason
+  return `${who}查询失败：${reason}`
 }
 
 /**

@@ -162,13 +162,14 @@ export class ChallengeApp extends plugin {
         uid = await getUid(e, true)
       }
     }
+    const isSelf = !e.at || String(e.at) === String(e.user_id)
     if (!uid) {
-      await e.reply('未绑定星铁UID，请发送 #扫码登录 绑定账号后重试')
+      await e.reply(isSelf ? '尚未绑定星铁UID，请发送 #扫码登录 绑定账号后重试' : '对方未绑定星铁账号...')
       return null
     }
-    const result = await checkUidBing(uid, 'sr')
+    const result = await checkUidBing(uid, 'sr', e.at || e.user_id)
     if (result?.ck) return { uid, ck: result.ck }
-    await e.reply('尚未绑定Cookie，请发送 #扫码登录 绑定账号后重试')
+    await e.reply(isSelf ? '尚未绑定Cookie，请发送 #扫码登录 绑定账号后重试' : '对方尚未绑定Cookie...')
     return null
   }
 

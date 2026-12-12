@@ -23,17 +23,17 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 自动入群审核 | `apps/autoGroupApprove.js` | `request.group.add` | `accept()` | — |
 | 代发言 | `apps/proxySpeak.js` | `message` | `rule[]`（`#代`） | master |
 | 米游社过码 | `apps/captchaHandler.js` | `mys.req.err` | `handler[]` | — |
-| 扫码登录 | `apps/qrLogin.js` | `message` | `rule[]`（`#扫码` / `#刷新ck`），priority **-10000**（stoken 体系最前） | all |
+| 扫码登录 | `apps/qrLogin.js` | `message` | `rule[]`（`#扫码` / `#刷新ck`），priority **-10000**（stoken 体系最前）；**账号类命令，不处理 `@`，只作用于发送者** | all |
 | 扫码互通 | `apps/bindInterop.js` | `message` | `rule[]`（`stoken=…` 串 / cookie 串，静默绑定、仅私聊，priority 400） | all |
 | 云游戏授权 | `apps/cloudQr.js` | `message` | `rule[]`（`#云游戏扫码(登录\|登陆)` 及云原神/星铁/绝区零写法），priority **-10000** | all |
 | 账号管理 | `apps/account.js` | `message` | `rule[]`（`#我的ck` / `#我的sk` / `#uid` / `#uidN`（仅 SK 时提示先登记） / `#绑定uid` / `#删除uidN`（含 `#删除uid 1`、`#解绑uidN`）/ `#删除ck\|sk [N]`（不带序号删当前生效账号） / `#检查ck状态`；均带可选游戏组 `#`原神 / `*`星铁 / `%`绝区零，序号按分区），priority **-10000** | all |
-| 体力查询 | `apps/dailyNote.js` | `message` | `rule[]`（`#体力` / `#树脂` / `#星铁体力`） | all |
-| 数据总览 | `apps/roleIndex.js` | `message` | `rule[]`（`#探索` / `#宝箱` / `#成就` / `#尘歌壶` / `#家园` / `#声望`，6 条 rule 共用 1 个 fnc） | all |
-| 札记查询 | `apps/ledger.js` | `message` | `rule[]`（`#原石` / `#星琼` / `#札记` 可带月份；`#原石统计` / `#去年原石统计`；`#原石任务` 补录） | 任务仅 master |
+| 体力查询 | `apps/dailyNote.js` | `message` | `rule[]`（`#体力` / `#树脂` / `#星铁体力`；可用 `@` 查他人） | all |
+| 数据总览 | `apps/roleIndex.js` | `message` | `rule[]`（`#探索` / `#宝箱` / `#成就` / `#尘歌壶` / `#家园` / `#声望`，6 条 rule 共用 1 个 fnc；可用 `@` 查他人） | all |
+| 札记查询 | `apps/ledger.js` | `message` | `rule[]`（`#原石` / `#星琼` / `#札记` 可带月份；`#原石统计` / `#去年原石统计`；`#原石任务` 补录；前两组可用 `@` 查他人） | 任务仅 master |
 | 原神抽卡记录 | `apps/gsGachaLog.js` | `message` | `rule[]`（`#更新抽卡记录` / `#更新小助手抽卡记录` / `#获取抽卡链接`） | all |
 | 星铁抽卡记录 | `apps/srGachaLog.js` | `message` | `rule[]`（`*更新星铁抽卡记录` / `*获取星铁抽卡链接`） | all |
 | 抽卡记录导入导出 | `apps/gachaTransfer.js` | `message` | `rule[]`（`#导入记录` / `#导出记录`，星铁走 `*` 前缀；群聊需「强制」） | all |
-| 全部抽卡记录 | `apps/gachaAllLog.js` | `message` | `rule[]`（`#全部记录` / `#全部抽卡记录`，星铁走 `*` 前缀；单池记录与统计归 miao） | all |
+| 全部抽卡记录 | `apps/gachaAllLog.js` | `message` | `rule[]`（`#全部记录` / `#全部抽卡记录`，星铁走 `*` 前缀；可用 `@` 查他人的本地记录；单池记录与统计归 miao） | all |
 | 兑换码 | `apps/exchange.js` | `message` | `rule[]`（`#兑换码` 四游戏查询；`#兑换码使用 <cdk>` 仅国际服） | all |
 | 米游社签到 | `apps/signin.js`（批量链在 `modules/signin/batch.js`） | `message` + `task[]` | `rule[]`（`#签到` / `#签到状态` / `#全部签到` + 1 个定时任务）；有 CK 才签，社区签到默认开、帖子任务默认关 | all（`#全部签到` 为 master） |
 | 圣遗物/遗器总榜 | `apps/artisRank.js` | `message` | `rule[]`（本群 `#圣遗物总榜` / `#遗器总榜` + 全局 `#全局圣遗物总榜` / `#全局遗器总榜`，星铁走 `*` 前缀，2 条 rule 共用一个 fnc） | all |

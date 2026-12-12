@@ -5,7 +5,7 @@
 
 import plugin from '../../../lib/plugins/plugin.js'
 import { render } from '../components/render.js'
-import { getUidFromNoteUser } from '../components/gachaUtils.js'
+import { resolveTarget } from '../components/targetUser.js'
 import { resolveGachaUid } from '../model/mys/gachaTransfer.js'
 import { buildAllLog } from '../model/mys/gachaAll.js'
 import { LOG_PREFIX } from '../components/constants.js'
@@ -31,16 +31,21 @@ export class gachaAllLog extends plugin {
 
   async allLog (e) {
     const game = e.isSr ? 'sr' : 'gs'
-    const boundUid = await getUidFromNoteUser(e, game)
-    const uid = resolveGachaUid({ game, qq: e.user_id, uid: e.uid, boundUid })
+    const target = await resolveTarget(e)
+    const boundUid = target.user.getUid(game)
+    // @ 别人时不带入发送者的命令参数 UID（e.uid），只用被 @ 者自己的绑定
+    const uid = resolveGachaUid({ game, qq: target.qq, uid: target.isSelf ? e.uid : '', boundUid })
+    const emptyTip = target.isSelf
+      ? `暂无抽卡记录\n${this.updateTip(game)}`
+      : '对方暂无抽卡记录'
     if (!uid) {
-      await e.reply(`暂无抽卡记录\n${this.updateTip(game)}`)
+      await e.reply(emptyTip)
       return true
     }
 
-    const data = await buildAllLog({ qq: e.user_id, uid, game })
+    const data = await buildAllLog({ qq: target.qq, uid, game })
     if (!data.data.length) {
-      await e.reply(`暂无抽卡记录\n${this.updateTip(game)}`)
+      await e.reply(emptyTip)
       return true
     }
 
