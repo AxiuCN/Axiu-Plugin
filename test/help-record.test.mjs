@@ -140,15 +140,19 @@ console.log('=== 帮助图：主图 / 主人图 ===')
   const mainTitles = titles(helpList)
   const masterTitles = titles(masterList || [])
 
-  check('主图 8 个板块', helpList.length === 8, String(helpList.length))
+  check('主图 7 个板块', helpList.length === 7, String(helpList.length))
   check('主人图 5 个板块', (masterList || []).length === 5, String((masterList || []).length))
   check('排行榜单独成板块（方便以后加玩法）', helpList.some(g => g.group === '排行榜'))
   check('日常查询把体力/札记/总览/兑换码收在一起',
     helpList.some(g => g.group === '日常查询' && /#体力/.test(titles([g])) && /#原石/.test(titles([g])) && /#探索/.test(titles([g])) && /#兑换码/.test(titles([g]))))
-  check('原神挑战三玩法合并成一条', helpList.some(g => g.group === '原神挑战' && g.list.length === 1))
-  check('星铁挑战四玩法合并成一条', helpList.some(g => g.group === '星铁挑战' && g.list.length === 1))
+  check('终局挑战原神/星铁合并成一个板块', helpList.some(g => g.group === '终局挑战' && g.list.length === 2 && /#深渊/.test(titles([g])) && /\*末日/.test(titles([g]))))
+  check('排行榜板块含圣遗物/遗器总榜', helpList.some(g => g.group === '排行榜' && /圣遗物总榜/.test(titles([g]))))
   check('主图不出现主人专属命令', !/#全部签到|#代@|#切换genshin|#初始化签到环境|#签到名单列表/.test(mainTitles), mainTitles.slice(0, 120))
   check('主人图包含这些命令', /#全部签到/.test(masterTitles) && /#代@/.test(masterTitles) && /#切换genshin/.test(masterTitles), masterTitles.slice(0, 120))
+  check('账号与登录含云游戏扫码与删除 ck/sk',
+    helpList.some(g => g.group === '账号与登录' && /#云游戏扫码登录/.test(titles([g])) && /#删除ck/.test(titles([g]))))
+  check('兑换码写作 #*%兑换码', helpList.some(g => /#\*%兑换码/.test(titles([g]))))
+  check('不再出现已退役的 #注册自动签到', !/#注册自动签到/.test(mainTitles))
   check('主图条目数不膨胀（≤ 24 条）', helpList.reduce((n, g) => n + g.list.length, 0) <= 24, String(helpList.reduce((n, g) => n + g.list.length, 0)))
 
   const src = fs.readFileSync(new URL('../apps/help.js', import.meta.url), 'utf8')
