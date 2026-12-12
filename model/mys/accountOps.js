@@ -18,7 +18,7 @@ export async function deleteUid (user, row) {
   if (row.source !== 'reg') {
     throw new Error('该序号不是手动绑定的 UID；删除 CK / sk 请用 #删除ck / #删除sk')
   }
-  user.delRegUid(row.uid, row.game)
+  await user.delRegUid(row.uid, row.game)
 }
 
 /**
@@ -50,7 +50,9 @@ export async function deleteSk (user, row) {
   if (!anyUid) throw new Error('未找到 sk 条目，请重新扫码登录')
 
   // 删 sk：同一 stoken 的多个角色条目会一并删除
-  stokenStore.deleteStokenEntry(view.qq, anyUid)
+  if (!stokenStore.deleteStokenEntry(view.qq, anyUid)) {
+    throw new Error('未删除登录凭据。外部账号请到原插件删除，本地账号请检查写入权限')
+  }
 
   // 连带删 CK：只删「自己名下」那份记录。
   // QQ 有 sk 条目不等于该账号的 CK 记在自己名下（双绑、或扫码后 CK 绑定被拒都会留下这种状态），

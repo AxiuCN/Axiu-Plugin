@@ -223,7 +223,7 @@ console.log('=== 删除命令的接线（静态约束） ===')
   check('带序号按分区取行', appSrc.includes("await resolveRow(user, index, cmdGame(e, match[1] || ''))"))
   check('ck/sk 不带序号走当前生效行', appSrc.includes('await resolveCurrentRow(user, namedGame)'))
   check('uid 不带序号仍然提示', appSrc.includes('请带上序号，例如 #删除uid1'))
-  check('删 sk 放行下游插件清副本', appSrc.includes('if (kind === \'sk\') return false'))
+  check('带序号的删除由本插件处理', appSrc.includes('if (kind === \'sk\' && !index) return false'))
   check('删 uid/ck 不放行（避免误触其它插件的同名命令）', !appSrc.includes('if (kind !== \'sk\')'))
 }
 

@@ -28,6 +28,15 @@ const throwingJob = () => { throw new Error('invalid cron') }
 
 console.log('=== missedToday ===')
 {
+  let normalized
+  const createJob = cron => {
+    normalized = cron
+    return { nextInvocation: () => new Date(2026, 11, 10) }
+  }
+  const missed = missedToday({ cron: '0 0 5 * * ? *', now: new Date(2026, 11, 9, 10), createJob })
+  check('七段旧配置按框架约定截为六段', missed && normalized === '0 0 5 * * ?')
+}
+{
   const now = new Date(2026, 11, 9, 3, 0, 0) // 本地 12-09 03:00
   check('计划点还没到 → 不补', missedToday({ cron: '0 0 5 * * ?', now, createJob: jobAt(new Date(2026, 11, 9, 5, 0, 0)) }) === false)
   check('计划点已过（下次落到明天）→ 补', missedToday({ cron: '0 0 5 * * ?', now, createJob: jobAt(new Date(2026, 11, 10, 5, 0, 0)) }) === true)

@@ -4,6 +4,8 @@
 
 > 运行细节、前置与跳过、编写规范见 [`../docs/测试.md`](../docs/测试.md)；本文件只维护**套件清单与逐套覆盖**（唯一一份，别再往 `docs/` 抄）。
 
+新增 `dual-install.mjs` 独立探针，覆盖两种安装的缓存与重启。`e2e/10-qr-private.e2e.mjs` 检查群内私聊指引。抽卡门面 `logUrl`、七段旧 cron 和切换配置迁移均在对应套件回归。
+
 ## 运行
 
 ```bash
@@ -70,7 +72,7 @@ node test/srGacha-merge.test.mjs  # 单跑（任意 cwd 均可）
 | `gacha-transfer.test.mjs` | 抽卡记录导入导出（`model/mys/gachaUigf.js` + `model/mys/gachaTransfer.js` + `apps/gachaTransfer.js`）：UIGF v4 / SRGF v2 解析与拒绝非标准文件、按 uigf_gacha_type 分组（301/400 同池、未知池计数跳过）、导出 v4/v2 结构与时间升序、item_id 字典补齐与缓存、13 位 id 补零与重复 id 去重、导入与本地按 id 合并（本地独有记录不丢）、名称缺失用官方配置表回填、字典下载失败不阻断导出、文件名归一化（不写出目录）、命令正则与群聊「强制」门禁、两步导入（文件→落库→临时文件删除）、导出发送后删文件 | 无（`AXIU_GACHA_DIR` 临时目录 + stub fetch） |
 | `user-auth.test.mjs` | 查询鉴权（`model/mys/userAuth.js`）：事件 UID / 消息内 UID / 群名片 UID / @目标用户 四条取 UID 路径、无 UID 时不回复且返回 false、新 UID 登记为主 UID、已绑定用户不被消息 UID 抢主 UID、`checkUidBing` 只认本人 CK 且游戏间不串 | 无（`AXIU_DB_STORAGE` 临时库 + stub fetch） |
 | `mysapi-contract.test.mjs` | `MysApi` 契约（对齐 genshin 形状）：第三参是选项对象（`game`/`device`/`log`，不是游戏名）、`getHeaders(query, body)` 两参签名与 DS 由完整 query 算出、`generateSeed` 存在、gs/sr/zzz 区服判定、apiTool 全表关键端点（含过码与设备指纹）、CK 刷新钩子只拦 `10001 + login` | 无（stub 全局变量，不联网） |
-| `user-model.test.mjs` | 用户模型（`model/db` + `model/mys`）与 genshin 共用框架库的契约：三张表列一致、`import` 阶段不建库（无 import 期 IO）、CK 绑定链路（`setCkData` → `reqMysUid` → `addMysUser` → 查询池）、归属校验拦下第二个 QQ、`getUidMapList` / `getUidData` 形状、归属查询失败时按「无归属」放行且日志写明、当日缓存键与计数表 | 无（`AXIU_DB_STORAGE` 指向临时库 + 内存 Redis） |d` 影响主子账户绑定判定）；`user_id` / `sender` 换目标、`@机器人` 首段、`original_msg` 与 dealEvent 重算字段仍被清除、原事件不被改坏；静态约束源码在 `{ ...e }` 之后必须显式 delete 这两个字段；sender 昵称优先群名片、缓存未命中时走 OneBot 的 `getInfo()`（或 icqq 的 `renew()`）、两者都没有才回落 QQ 号 |
+| `user-model.test.mjs` | 用户模型（`model/db` + `model/mys`）与 genshin 共用框架库的契约：三张表列一致、`import` 阶段不建库（无 import 期 IO）、CK 绑定链路（`setCkData` → `reqMysUid` → `addMysUser` → 查询池）、单个账号支持多 QQ 绑定与单方解绑、`getUidMapList` / `getUidData` 形状、群聊不发登录码、凭据写盘失败时回滚、当日缓存键与计数表 | 无（`AXIU_DB_STORAGE` 指向临时库 + 内存 Redis） |d` 影响主子账户绑定判定）；`user_id` / `sender` 换目标、`@机器人` 首段、`original_msg` 与 dealEvent 重算字段仍被清除、原事件不被改坏；静态约束源码在 `{ ...e }` 之后必须显式 delete 这两个字段；sender 昵称优先群名片、缓存未命中时走 OneBot 的 `getInfo()`（或 icqq 的 `renew()`）、两者都没有才回落 QQ 号 |
 
 | `signin-luna.test.mjs` | 游戏签到（`model/signin/gameSign.js`，对齐 `gamecheckin.py`）：请求头（client_type 5 / 稳定设备号 / `x-rpc-signgame` 只原神与绝区零带）、绝区零独立域名、act_id 按游戏、已签不再 POST、`data.success === 0` 才算成功、`success === 1` 判验证码、验证码重放带 challenge/validate/seccode 三头、`-5003` / `10001` / `-100` / info 非 0 / `first_bind` | 无（fetch 打桩） |
 | `signin-bbs.test.mjs` | 社区签到（`model/signin/bbsSign.js`，对齐 `mihoyobbs.py`）：默认开关、版块表、gids 循环、任务全完成则跳过版块签到、retcode 语义、帖子任务开了才拉列表（App 头 + 第一个版块的 forum_id）、**两套头分工**（任务列表账号 cookie 且无 DS、其余 App 头 + `stuid;stoken;mid`、无 stoken 退回账号 cookie）、**1034 走 bbs 域挑战**（`misc/api/createVerification` → solve → `verifyVerification` → 重放带 `x-rpc-challenge`）、点赞 1034 重试一次、版块 -100 中断不换凭据（`phase: 'sign'`）、任务列表 -100 才换票（`phase: 'task'`）、设备号 UUID 形态、runner 接线静态断言 | 无（fetch 打桩） |

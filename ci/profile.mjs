@@ -14,11 +14,11 @@ export default {
   // 省掉 ref 会取默认分支，genshin 会拿到一个月前的旧代码。
   companions: [
     { repo: 'https://github.com/AxiuCN/Genshin-Plugin', ref: 'main', dir: 'genshin' },
-    { repo: 'https://github.com/AxiuCN/miao-plugin', ref: 'master', dir: 'miao-plugin' },
+    { repo: 'https://github.com/yoimiya-kokomi/miao-plugin', ref: 'master', dir: 'miao-plugin' },
+    { repo: 'https://github.com/AxiuCN/Atlas-Plugin', ref: 'master', dir: 'Atlas-Plugin' },
   ],
   framework: { ref: null },
-  // 只用来让场景读到源码里的 apps/ 清单（新增 app 时覆盖「全部载入成功」的断言自动跟上）
-  fixtures: ['apps'],
+  fixtures: [],
   identity: {
     selfId: '10000001',
     masterId: '10000002',
@@ -28,13 +28,14 @@ export default {
       members: [
         { id: '10000002', nickname: '主人', role: 'owner' },
         { id: '10000003', nickname: '测试用户', role: 'member' },
+        { id: '10000004', nickname: '已绑定用户', role: 'member' },
       ],
     }],
     friends: [{ id: '10000003', nickname: '测试用户' }],
   },
   e2e: {
     dirs: ['test/e2e'],
-    // 出图要等 Chrome 冷启动；单次等待给足，避免三平台抖动
+    // 出图要等 Chrome 冷启动；单次等待给足，避免两平台抖动
     timeouts: { scenario: 120000, expect: 30000 },
   },
 }

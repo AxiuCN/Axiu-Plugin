@@ -12,6 +12,7 @@ import { render } from '../components/render.js'
 import { getPluginConfig } from '../components/config.js'
 import { buildV2Cookie } from '../components/mysCookie.js'
 import { bindCk } from '../model/mys/ckBind.js'
+import { parsePairs } from '../model/mys/qrInterop.js'
 import { LOG_PREFIX } from '../components/constants.js'
 import { broadcastLogin } from '../components/broadcast.js'
 
@@ -47,6 +48,10 @@ export class QrLoginApp extends plugin {
   // ==================== #扫码登录 ====================
 
   async qrCodeLogin (e) {
+    if (!e.isPrivate || e.isGroup) {
+      await e.reply('请私聊我发送 #扫码登录')
+      return true
+    }
     if (!this._qrEnabled()) {
       e.reply('扫码登录功能已关闭')
       return true
@@ -59,100 +64,36 @@ export class QrLoginApp extends plugin {
 
     const { url, ticket } = res.data
 
-    // 渲染 QR 码 HTML 页面
-    const imgRet = await render('qrCode', 'index', { url })
-    if (!imgRet) {
-      e.reply('QR码渲染失败，请稍后再试')
+    let sent
+    try {
+      const img = await render('qrCode', 'index', { url })
+      if (img) sent = await e.reply(['请使用米游社扫描本人发起的二维码', img])
+      if (!sent) return true
+    } catch {
+      logger.warn(`${LOG_PREFIX} 登录二维码发送失败`)
       return true
+    } finally {
+      if (!sent) await redis.del(`Axiu-Plugin:qrLogin:${e.user_id}`)
     }
-    // 发送 QR 码，@绑定者（对齐逍遥：at用户 + 捕获消息ID用于扫码后撤回）
-    const replyResult = await e.reply([segment.at(e.user_id), '\n请使用米游社扫描二维码登录', imgRet])
-    const qrMsgId = replyResult?.message_id || replyResult
 
-    // 轮询等待扫码（传入消息ID，扫码后自动撤回QR码）
-    const loginRes = await qr.GetQrCode(ticket, qrMsgId)
-    if (!loginRes) return true
-
-    // 绑定 stoken + CK（对齐逍遥 bindSkCK）
-    await this._bindSkCK(e, loginRes)
-
-    // 广播登录结果：生态里「粘贴即绑定」的插件（xiaoyao / TRSS / xhh 等）会自行接住
-    broadcastLogin(e, { stoken: loginRes.stoken })
+    const loginRes = await qr.GetQrCode(ticket, sent.message_id || sent)
+    if (loginRes && await this._bindSkCK(e, loginRes)) {
+      broadcastLogin(e, { stoken: loginRes.stoken })
+    }
     return true
   }
 
-  /** 扫码成功后绑定 stoken 并自动将 CK 注入 cookie 池（对齐逍遥 bindSkCK）
- *  绑定阶段（seachUid + bing）的提示合并为一条转发消息，避免扫码完成后连环刷屏
- */
   async _bindSkCK (e, loginRes) {
-    // 拦截绑定阶段的所有 reply（seachUid「stoken绑定成功」/ bing「绑定Cookie成功+使用说明」），收集后合并转发
-    const sendMsg = []
-    const origReply = e.reply
-    e.reply = (msg) => { sendMsg.push(msg) }
-
+    const { stuid, stoken, ltoken, mid } = Object.fromEntries(parsePairs(loginRes.stoken))
     try {
-      // 1. 绑定 stoken
-      e.msg = loginRes.stoken
-      e.raw_message = loginRes.stoken
-      await this._bindStoken(e, loginRes)
-
-      // 2. 绑定 CK 到 V3 cookie 池（GetQrCode 已返回完整 cookie，无需再次获取）
-      e.ck = loginRes.cookie
-      e.msg = loginRes.cookie
-      e.raw_message = loginRes.cookie
-      try {
-        await bindCk(e, loginRes.cookie)
-        logger?.info(`${LOG_PREFIX} 扫码登录自动绑定CK成功: QQ=${e.user_id}`)
-      } catch (err) {
-        logger?.warn(`${LOG_PREFIX} 自动绑定CK失败: QQ=${e.user_id} ${err.message}`)
-        e.reply(`自动绑定CK失败：${err.message}`)
-      }
-    } finally {
-      e.reply = origReply
+      await bindCk(e, loginRes.cookie, { stuid, stoken, ltoken, mid })
+    } catch (err) {
+      logger.warn(`${LOG_PREFIX} 扫码绑定失败（${err.name}）`)
+      await e.reply('绑定失败，请稍后重新扫码')
+      return false
     }
-
-    // 合并转发绑定提示
-    if (sendMsg.length > 0) {
-      const msgList = [
-        { message: '扫码登录成功，Bot大部分功能已开放' },
-        ...sendMsg.map(msg => ({ message: msg }))
-      ]
-      const forwardMsg = e.isGroup
-        ? await e.group.makeForwardMsg(msgList)
-        : await e.friend.makeForwardMsg(msgList)
-      await origReply(forwardMsg)
-    }
-  }
-
-  /** 扫码成功后绑定 stoken（对齐逍遥 bindStoken） */
-  async _bindStoken (e, loginRes) {
-    const user = new QrUser(e)
-
-    // 设置 stoken 消息格式供 seachUid 解析
-    e.sk = new Map(Object.entries({
-      stuid: loginRes.stoken.match(/stuid=([^;]*)/)?.[1] || '',
-      stoken: loginRes.stoken.match(/stoken=([^;]*)/)?.[1] || '',
-      ltoken: loginRes.stoken.match(/ltoken=([^;]*)/)?.[1] || '',
-      mid: loginRes.stoken.match(/mid=([^;]*)/)?.[1] || ''
-    }).filter(([, v]) => v))
-
-    e.uid = e.sk.get('stuid')
-    e.region = getServer(e.uid)
-    e.raw_message = loginRes.stoken
-
-    // 老 getCookieAccountInfoBySToken 已废弃（-464），改用 exchange 换 cookie_token_v2，
-    // 再交给 seachUid（cookie 已带 ltoken_v2）查角色并保存 stoken
-    const stoken = e.sk.get('stoken')
-    const mid = e.sk.get('mid')
-    const ex4 = await user.getData('exchange', { token: stoken, mid, dstTokenType: 4 }, false)
-    const cookieToken = ex4?.data?.token?.token
-    if (cookieToken) {
-      await user.seachUid({ data: { cookie_token: cookieToken } })
-    } else if (!String(stoken || '').startsWith('v2_')) {
-      logger?.warn(`${LOG_PREFIX} 扫码返回的stoken不是v2_格式，无法换票，请重新扫码`)
-    } else {
-      logger?.warn(`${LOG_PREFIX} 扫码换cookie_token_v2失败: retcode=${ex4?.retcode} msg=${ex4?.message}`)
-    }
+    await e.reply('扫码登录成功，发送 #uid 查看角色')
+    return true
   }
 
   // ==================== #刷新ck ====================
@@ -166,7 +107,7 @@ export class QrLoginApp extends plugin {
     // 逐 uid 换票只是把同一份票换两遍（多两次 Passport 请求、多写两次库）
     const accounts = await listSkAccounts(e.user_id)
     if (!accounts.length) {
-      e.reply('请先绑定stoken\n发送【#扫码登录】进行绑定')
+      e.reply('登录信息不可用，请私聊重新扫码登录')
       return true
     }
 
@@ -195,7 +136,7 @@ export class QrLoginApp extends plugin {
 
         // v1 stoken 换不了 v2 凭证，只能重新扫码
         if (!acc.isV2) {
-          e.reply(`${label},stoken不是v2_格式，无法刷新，请重新扫码登录`)
+          e.reply('登录信息不可用，请私聊重新扫码登录')
           continue
         }
 
@@ -203,7 +144,7 @@ export class QrLoginApp extends plugin {
         // dst_token_type=2 → ltoken_v2；dst_token_type=4 → cookie_token_v2
         // 换票必须带 mid，早期条目缺 mid 时只能重新扫码
         if (!acc.mid) {
-          e.reply(`${label},stoken缺少mid，无法刷新，请重新扫码登录`)
+          e.reply('登录信息不可用，请私聊重新扫码登录')
           continue
         }
         const ex2 = await user.getData('exchange', { token: acc.stoken, mid: acc.mid, dstTokenType: 2 }, false)
@@ -228,7 +169,7 @@ export class QrLoginApp extends plugin {
             await bindCk(e, e.msg)
           } catch (err) {
             logger.error(`${LOG_PREFIX} 绑定cookie失败: ${err.message}`)
-            e.reply(`${label},绑定cookie失败：${err.message}`)
+            e.reply('操作失败，请稍后重试')
           }
         }
       }

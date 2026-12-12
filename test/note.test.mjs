@@ -83,16 +83,16 @@ console.log('=== 星铁页（genshin 原版模板字段） ===')
 console.log('=== 取数失败要能带回原因 ===')
 {
   // 登录态失效：提示重新扫码，而不是「未获取到数据」让人干瞪眼
-  const auth = note.noteFailureText({ game: 'gs', uid: '210057692', retcode: -100 })
+  const auth = note.noteFailureText({ game: 'gs', uid: '200000002', retcode: -100 })
   check('登录失效 retcode 走扫码提示', auth.includes('登录已失效') && auth.includes('#扫码登录'), auth)
   const noAuth = note.noteFailureText({ game: 'sr', uid: '100000001', retcode: 1034, message: '验证码' })
-  check('非登录类 retcode 带码与原因', noAuth.includes('retcode 1034') && noAuth.includes('验证码'), noAuth)
+  check('验证码只给行动指引', !noAuth.includes('retcode') && noAuth.includes('验证码'), noAuth)
   const plain = note.noteFailureText({ game: 'gs', uid: '100000001', retcode: null, message: '' })
-  check('没有 retcode 时不出现括号', !plain.includes('retcode') && plain.includes('接口无响应'), plain)
-  check('文案带游戏名与 uid', auth.includes('原神') && auth.includes('210057692'), auth)
-  const captcha = note.noteFailureText({ game: 'gs', uid: '210057692', retcode: 1034, message: '' })
+  check('没有 retcode 时不出现括号', !plain.includes('retcode') && plain.includes('稍后再试'), plain)
+  check('文案带游戏名与 uid', auth.includes('原神') && auth.includes('200000002'), auth)
+  const captcha = note.noteFailureText({ game: 'gs', uid: '200000002', retcode: 1034, message: '' })
   check('1034 报验证码而不是「接口无响应」', captcha.includes('验证码') && !captcha.includes('接口无响应'), captcha)
-  check('1034 文案带 retcode', captcha.includes('1034'), captcha)
+  check('验证码不显示接口码', !captcha.includes('1034'), captcha)
 }
 
 console.log('=== fetchNote 失败时返回 {ok:false, retcode, message} ===')

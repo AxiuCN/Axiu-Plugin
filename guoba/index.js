@@ -195,7 +195,7 @@ export function supportGuoba () {
 
           // rankRefresh
           'rankRefresh.enabled': readField(cfg, 'rankRefresh.enabled') ?? false,
-          'rankRefresh.schedule': readField(cfg, 'rankRefresh.schedule') ?? '0 40 4 * * ? *',
+          'rankRefresh.schedule': readField(cfg, 'rankRefresh.schedule') ?? '0 40 4 * * ?',
           'rankRefresh.notifyMaster': readField(cfg, 'rankRefresh.notifyMaster') ?? true,
 
           // signin 主配置

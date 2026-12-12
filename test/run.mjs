@@ -7,7 +7,7 @@
  *   node test/run.mjs --list          # 只列清单
  *   pnpm test                         # package.json 里的快捷方式
  *
- * 退出码：有任一失败 → 1；全部通过或跳过 → 0
+ * 空集合、全部跳过、必测项未运行或断言失败时返回 1。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -30,7 +30,7 @@ const files = fs.readdirSync(testDir)
 
 if (!files.length) {
   console.log(filter ? `没有匹配 --filter=${filter} 的套件` : 'test/ 下没有 *.test.mjs')
-  process.exit(0)
+  process.exit(1)
 }
 
 if (listOnly) {
@@ -75,4 +75,7 @@ for (const r of results) {
   console.log(`${state.padEnd(4)} ${r.file.padEnd(32)} ${r.summary || (r.skipped ? '（缺前置）' : `exit=${r.code}`)}`)
 }
 console.log(`\n共 ${results.length} 个套件：通过 ${results.filter(r => r.code === 0 && !r.skipped).length}｜跳过 ${results.filter(r => r.skipped).length}｜失败 ${failed}`)
-process.exit(failed ? 1 : 0)
+const missing = results.filter(r => r.skipped)
+const requiredMissing = process.env.CI === 'true' && missing.length > 0
+if (requiredMissing) console.error('CI 必测套件未运行，请检查上方前置条件。')
+process.exit(failed || requiredMissing || missing.length === results.length ? 1 : 0)

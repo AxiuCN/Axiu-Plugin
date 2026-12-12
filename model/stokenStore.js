@@ -169,6 +169,27 @@ class StokenStore {
     }
   }
 
+  /** 扫码和数据库写入共用一次提交。覆盖前保留原文，数据库提交失败时精确还原。 */
+  saveLogin (userId, entries) {
+    const dir = stokenDir()
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const file = `${dir}${userId}.yaml`
+    const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null
+    const data = before ? YAML.parse(before) || {} : {}
+    const merged = data.uid ? { [data.uid]: data } : data
+    const write = text => {
+      const temp = file + '.tmp'
+      try {
+        fs.writeFileSync(temp, text, { mode: 0o600 })
+        fs.renameSync(temp, file)
+      } finally {
+        fs.rmSync(temp, { force: true })
+      }
+    }
+    write(YAML.stringify({ ...merged, ...entries }))
+    return () => before === null ? fs.unlinkSync(file) : write(before)
+  }
+
   /** 保存/合并 stoken 数据
    *  同步 read-modify-write：事件循环内不交错，避免回调式 fs.exists 下
    *  首绑多角色（原神+星铁并发保存）时前一次写入被空文件初始化截断的丢数据竞态

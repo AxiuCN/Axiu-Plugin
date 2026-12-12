@@ -10,7 +10,7 @@
 import lodash from 'lodash'
 import fetch from 'node-fetch'
 import DailyCache from './DailyCache.js'
-import BaseModel from './BaseModel.js'
+import BaseModel, { invalidateGenshin } from './BaseModel.js'
 import NoteUser from './NoteUser.js'
 import MysUtil from './MysUtil.js'
 import { pickUid } from '../../components/mysFields.js'
@@ -30,9 +30,13 @@ const tables = {
 }
 
 export default class MysUser extends BaseModel {
-  constructor (ltuid) {
+  constructor (ltuid, detached = false) {
     super()
     if (!ltuid) return false
+    if (detached) {
+      this.ltuid = ltuid
+      return
+    }
     // 检查实例缓存
     const self = this._getThis('mys', ltuid)
     if (!self) {
@@ -236,7 +240,7 @@ export default class MysUser extends BaseModel {
    * 刷新账号的 UID 列表（一个 CK 可能绑定多个角色）
    * @returns {Promise<{status: number, msg: string}>}
    */
-  async reqMysUid () {
+  async reqMysUid (save = true) {
     const err = (msg = 'error', status = 1) => ({ status, msg })
 
     let res = null
@@ -260,6 +264,7 @@ export default class MysUser extends BaseModel {
     if (playerList.length <= 0) return err('该账号尚未绑定原神、星穹或绝区零 角色')
 
     const missing = []
+    const roles = []
     for (const val of playerList) {
       // 接口的 uid 字段换过名、也会给空串：统一走 pickUid，取不到就记下来，别静默丢账号
       const uid = pickUid(val)
@@ -267,13 +272,16 @@ export default class MysUser extends BaseModel {
         missing.push(val.game_biz || 'unknown')
         continue
       }
-      this.addUid(uid, this.getGameKey(val.game_biz))
+      const game = this.getGameKey(val.game_biz)
+      this.addUid(uid, game)
+      if (this.hasUid(uid, game)) roles.push({ uid: String(uid), game, region: val.region, region_name: val.region_name })
     }
     if (missing.length) {
       logger?.warn(`[Axiu-Plugin][账号] 角色列表缺 uid，已跳过 game_biz=${missing.join(',')}`)
     }
-    await this.save()
-    return { status: 0, msg: '' }
+    if (!roles.length) return err('未读取到有效角色，请稍后重试')
+    if (save) await this.save()
+    return { status: 0, msg: '', roles }
   }
 
   /**
@@ -360,6 +368,7 @@ export default class MysUser extends BaseModel {
 
   async save () {
     await this.db.saveDB(this)
+    invalidateGenshin('mys', this.ltuid)
   }
 
   /**
@@ -428,6 +437,7 @@ export default class MysUser extends BaseModel {
       await this.getCache(game).zDel(tables.detail, this.ltuid)
     })
     await this.db.destroy()
+    invalidateGenshin('mys', this.ltuid)
     this._delCache()
     logger?.mark(`[Axiu-Plugin][MysUser] 删除失效ck ltuid:${this.ltuid}`)
   }

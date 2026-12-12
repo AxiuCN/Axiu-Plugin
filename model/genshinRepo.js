@@ -173,6 +173,8 @@ export async function switchToOurRepo ({ dir = genshinDir(), backup = backupRoot
   }
 
   try {
+    const config = path.join(target, 'config')
+    if (existed && fs.existsSync(config)) fs.cpSync(config, path.join(temp, 'config'), { recursive: true })
     fs.renameSync(temp, dir)
   } catch (err) {
     fs.rmSync(temp, { recursive: true, force: true })

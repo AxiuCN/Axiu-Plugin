@@ -68,7 +68,7 @@
 ### 4.1 `MysInfo`
 
 - **取 UID 静默**：不回复「请发送 #扫码登录」；回执由调用方决定
-- **没有公共 CK 池**：只用 UID 本人账号的 CK（`MysUser.getByQueryUid(uid, game, onlySelfCk)`），取不到返回 `false`
+- 没有配置型公共 CK。仅本人接口只用该 UID 的账号，非本人接口仍可借用当日查询池中的已绑定用户 CK，与原版一致。
 - **`checkCode` 必须实现（P0）**：miao 的 `models/MysApi.getData` 会把接口结果交给 `e.runtime.getMysInfo()` 返回的实例做 `checkCode`，B 层转发后就是本类；缺了它 miao 遇验证码会**静默跳过**（`if (mysInfo.checkCode)` 判假，不报错也不处理）。现在覆盖：
   - `1034` / `10035` → `e.runtime.handler.call('mys.req.err', e, { mysApi, type, res, data, mysInfo })`（Axiu 的 captchaHandler 已注册该 handler；过码成功则采用 handler 的返回）
   - 错误码提示：CK 失效 / 未绑定角色 / 今日上限 / 数据未公开 / 账号异常 / 数据维护 / 其他
@@ -110,6 +110,7 @@
 
 ### 4.3 `GachaLog`
 
+- `logUrl()` 使用原始校验结果处理更新与失败回执，供 xiaoyao 更新抽卡记录使用。
 - `checkUrl()` 返回 **boolean**（genshin 语义）；自有 store 返回的 `{ ok, reason }` 只在本层内部消化，失败原因记日志
 - 存储方法、路径、authkey 缓存键全部沿用 `gachaStore`（与 genshin 逐字节一致）
 - `mergeGachaData(local, remote)` 复用 `components/gachaUtils.mergeRecords`
@@ -119,7 +120,7 @@
 
 ### 4.4 `User`
 
-- `bing()` 复用 `model/mys/ckBind.bindCk`（`setCkData` → `reqMysUid` → `addMysUser` → 查询池），**归属校验不变**
+- `bing()` 复用 `model/mys/ckBind.bindCk`（`setCkData` → `reqMysUid` → `addMysUser` → 查询池），多个 QQ 各自验证后可绑定同一账号
 - 回执从 genshin 的多段说明改为一句「绑定成功：ltuid / 发送 #uid 查看」
 - **账号维护（P2 已实现）**：`resetCk()`（逐账号 `initCache`）、`delCk()`（按当前 UID 的 ltuid 删 CK，返回文案）、`bingUid()`（消息取 UID 登记）、`delUid(index)`、`toggleUid(index)`、`showUid()`（**文本版**：渲染层不做，不返回图片/按钮）、`myCk()`、`checkCkStatus()`（逐账号调 `model/mys/checkCkStatus`，只读）
 - **显式未提供**：`loadOldDataV2` / `loadOldDataV3` / `loadOldUid` / `loadOldData`（旧数据迁移）、`userAdmin` / `bindNoteUser` —— 返回 `false` 并 `console.warn`，不静默失败

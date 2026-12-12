@@ -16,7 +16,7 @@ import { listRankGroups, miaoAvailable, MESSAGES } from '../model/artisRank.js'
 
 const REFRESH_LOG_PREFIX = `${LOG_PREFIX}[排行刷新] `
 /** 默认刷新时间：每天 4:40（签到刷新 4:30 之后，避开同一时刻抢资源） */
-const DEFAULT_SCHEDULE = '0 40 4 * * ? *'
+const DEFAULT_SCHEDULE = '0 40 4 * * ?'
 /** 群与群之间的间隔：miao 侧要逐个 uid 拉面板，连着刷会把 bot 拖住 */
 const GROUP_DELAY_MS = 300
 

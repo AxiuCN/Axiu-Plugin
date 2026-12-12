@@ -60,10 +60,12 @@ try {
  */
 let AtlasAlias = null
 try {
-  AtlasAlias = await import('../../Atlas-Plugin/modules/aliasApi.js')
+  if (fs.existsSync(new URL('../../Atlas-Plugin/', import.meta.url))) {
+    AtlasAlias = await import('../../Atlas-Plugin/modules/aliasApi.js')
+  }
 } catch (err) {
   // 不静默：Atlas 装了但加载不动（版本不兼容、package.json 坏、目录被改）时，别让人以为「扩展没生效」是正常的
-  logger?.warn(`[Axiu-Plugin][compat] Atlas 别名 API 不可用，角色别名退回 miao 自己的表：${err?.message ?? err}`)
+  logger?.warn(`[Axiu-Plugin][compat] Atlas 别名 API 不可用，角色别名退回 miao 自己的表（${err.code || err.name}）`)
 }
 
 /** 解析中的重入标记：miao 的别名回调会回头调 getRole，不挡就是无限递归 */

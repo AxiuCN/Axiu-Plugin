@@ -4,7 +4,7 @@
  * 覆盖：
  * - 三张表的列与 genshin 一致（共用同一份 data/db/data.db）
  * - 扫码绑定链路：MysUser.setCkData → reqMysUid → NoteUser.addMysUser → 查询池
- * - 归属校验：同一个 CK 不会被挂到第二个 QQ
+ * - 同一账号支持多个独立绑定，单方解绑保留其他 QQ 的身份
  * - UID 映射形状（getUidMapList / getUidData）与当日缓存键
  *
  * 库文件走 AXIU_DB_STORAGE 指向临时目录，不碰仓库里的真实库。
@@ -15,6 +15,9 @@ import { importMod, installFrameworkStubs, checker, tmpFile } from './_helper.mj
 const dbFile = tmpFile('user-model.db')
 fs.rmSync(dbFile, { force: true })
 process.env.AXIU_DB_STORAGE = dbFile
+process.env.AXIU_STOKEN_DIR = tmpFile('login-stoken')
+const loginFile = tmpFile('login-stoken/10004.yaml')
+fs.rmSync(loginFile, { force: true })
 
 // fetch 桩必须在 import 模型之前：框架的 node-fetch 是 `export default global.fetch` 的薄封装
 const fetchCalls = []
@@ -107,34 +110,15 @@ const user = await NoteUser.create('10001')
   check('MysUsers 落库 uids', mysRow.uids.gs.includes('100000001'), JSON.stringify(mysRow.uids))
 }
 
-console.log('=== 归属校验（一个 CK 只能对应一个 QQ）===')
+console.log('=== 多 QQ 分开解绑 ===')
 {
   const other = await NoteUser.create('10002')
   const sameCk = await MysUser.create('90000001')
   await other.addMysUser(sameCk)
-  check('第二个用户没有挂上该 CK', other.hasCk === false)
-  const otherRow = await UserDB.find('10002')
-  check('第二个用户的 ltuids 仍为空', !otherRow.ltuids, otherRow.ltuids)
-}
-
-console.log('=== 归属查询失败：放行但要写明（fail-open 口径）===')
-{
-  // 口径（2026-12）：查不到归属就按「无归属」放行，不因为数据库抖动卡死正常绑定；
-  // 代价是双绑可能漏拦，所以日志必须写明「已放行」
-  const errors = []
-  const origError = globalThis.logger.error
-  globalThis.logger.error = (...a) => errors.push(a.join(' '))
-  // 先把用户与账号建好再打桩：sequelize 的 findOne 内部会调 findAll，桩早了连建号都会炸
-  // 用独立 QQ：10003 给 bindCk 用、10004 是「被拒」用例、10005/10006 是失败分支
-  const third = await NoteUser.create('10007')
-  const sameCk = await MysUser.create('90000001')
-  const realFindAll = UserDB.findAll
-  UserDB.findAll = async () => { throw new Error('SQLITE_BUSY') }
-  await third.addMysUser(sameCk)
-  UserDB.findAll = realFindAll
-  globalThis.logger.error = origError
-  check('查询失败时仍然挂载（不卡死正常绑定）', third.hasCk === true, String(third.hasCk))
-  check('日志写明「已放行」而不是只报失败', errors.some(t => /归属查询失败/.test(t) && /放行/.test(t)), errors.join(' | '))
+  check('第二个用户绑定成功', other.hasCk && (await UserDB.find('10002')).ltuids === '90000001')
+  await other.delMysUser('90000001')
+  check('解绑清除自己的默认角色', !other.hasCk && !other.getUid('gs') && !(await UserDB.find('10002')).ltuids)
+  check('另一个用户的 CK 仍然可用', user.hasCk && !!(await MysUserDB.find('90000001'))?.ck)
 }
 
 console.log('=== reqMysUid：一个 CK 多角色 ===')
@@ -181,14 +165,33 @@ console.log('=== 绑定链路（bindCk）===')
   const again = await bindCk(ev, COOKIE)
   check('同一 QQ 重复绑定不报错', again.ltuid === '90000003')
 
-  let rejected
-  try {
-    await bindCk({ user_id: '10004' }, COOKIE)
-  } catch (err) {
-    rejected = err
-  }
-  check('其他 QQ 绑定同一 CK 被拒绝', /已绑定其他 QQ/.test(rejected?.message || ''), rejected?.message)
-  check('被拒时未写入该用户', !(await UserDB.find('10004')).ltuids)
+  const { QrLoginApp } = await importMod('apps/qrLogin.js')
+  const { CloudQrApp } = await importMod('apps/cloudQr.js')
+  const qr = new QrLoginApp()
+  const replies = []
+  const second = { user_id: '10004', isPrivate: true, reply: async msg => replies.push(msg) }
+  const group = { ...second, isPrivate: false, isGroup: true }
+  await qr.qrCodeLogin(group)
+  await new CloudQrApp().cloudQrLogin(group)
+  check('群里只回复私聊指引，不发二维码', replies.length === 2 && replies.every(m => typeof m === 'string' && m.includes('私聊')))
+  const login = { cookie: COOKIE, stoken: 'stuid=90000003;stoken=v2_test;ltoken=test;mid=test;' }
+  check('第二个 QQ 扫码完成', await qr._bindSkCK(second, login) && replies.at(-1).includes('成功'))
+  const stored = fs.readFileSync(loginFile, 'utf8')
+  check('凭据仅归本次私聊人，三个游戏均可读', stored.includes('10004') && !stored.includes('10003') &&
+    ['gs','sr','zzz'].every(g => stored.includes('game: ' + g)) && (await UserDB.find('10004')).ltuids === '90000003')
+  const { default: store } = await importMod('model/stokenStore.js')
+  const realSave = store.saveLogin
+  store.saveLogin = () => { throw new Error('模拟写盘失败') }
+  const failed = await qr._bindSkCK(second, {
+    cookie: COOKIE.replaceAll('90000003', '90000004'),
+    stoken: login.stoken.replace('90000003', '90000004')
+  })
+  store.saveLogin = realSave
+  check('写盘失败时不回成功', failed === false && /失败/.test(replies.at(-1)))
+  check('失败时保留旧凭据，不留新账号', fs.readFileSync(loginFile, 'utf8') === stored &&
+    !(await MysUserDB.find('90000004')) && (await UserDB.find('10004')).ltuids === '90000003' &&
+    !second.user.mysUsers['90000004'])
+  fs.rmSync(loginFile)
 
   fetchMode = 'expired'
   let expired

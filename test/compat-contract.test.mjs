@@ -33,7 +33,7 @@ globalThis.fetch = async (url) => {
   if (u.includes('getGachaLog')) {
     return {
       ok: true,
-      json: async () => ({ retcode: 0, data: { region: 'cn_gf01', list: [{ uid: '100000001' }] } })
+      json: async () => ({ retcode: 0, data: { region: 'cn_gf01', list: Number(new URL(u).searchParams.get('page')) > 1 ? [] : [{ uid: '100000001', id: '1' }] } })
     }
   }
   return { ok: true, json: async () => ({ retcode: 0, data: {} }) }
@@ -200,6 +200,9 @@ const GachaLog = (await importMod('compat/gachaLog.js')).default
   const gacha = new GachaLog({ user_id: '40003' })
   const ok = await gacha.checkUrl({ authkey: 'abc' })
   check('checkUrl 返回 boolean true', ok === true, String(ok))
+  const replies = []
+  const link = new GachaLog({ user_id: '40003', msg: 'https://x/getGachaLog?authkey=abc&region=cn_gf01', reply: async m => replies.push(m) })
+  check('logUrl 兼容门面的布尔接口且回执完整', await link.logUrl() === true && replies.length >= 2 && replies.every(Boolean))
   check('checkUrl 成功时取到 uid', gacha.uid === '100000001', String(gacha.uid))
 
   fetchMode = 'fail'

@@ -54,6 +54,10 @@ export class CloudQrApp extends plugin {
   }
 
   async cloudQrLogin (e) {
+    if (!e.isPrivate || e.isGroup) {
+      await e.reply('请私聊我发送 #云游戏扫码登陆')
+      return true
+    }
     const cfg = getPluginConfig()?.signin || {}
     // 允许先授权后开开关：开关只管签到，不影响这次授权
     const cloudEnabled = cfg.cloud?.genshin === true
@@ -72,7 +76,7 @@ export class CloudQrApp extends plugin {
     try {
       const created = await createCloudQr({ deviceId })
       if (!created.ok) {
-        await e.reply('获取云原神二维码失败(' + created.retcode + ')：' + (created.message || '接口无响应'))
+        await e.reply('操作失败，请稍后重试')
         return true
       }
 
@@ -81,8 +85,9 @@ export class CloudQrApp extends plugin {
         await e.reply('二维码渲染失败，请稍后再试')
         return true
       }
-      const sent = await e.reply([segment.at(e.user_id), '请使用米游社 App 扫描二维码授权云原神', img])
-      qrMsgId = sent?.message_id || sent
+      const sent = await e.reply(['请使用米游社 App 扫描本人发起的二维码授权云原神', img])
+      if (!sent) return true
+      qrMsgId = sent.message_id || sent
 
       let confirmed = null
       let scanned = false
@@ -90,7 +95,7 @@ export class CloudQrApp extends plugin {
         await sleep(POLL_INTERVAL)
         const res = await queryCloudQr({ ticket: created.ticket, deviceId })
         if (res.retcode && res.retcode !== 0 && res.retcode !== -3505) {
-          await e.reply(res.message || '二维码已过期，请重新发送指令', true)
+          await e.reply('操作失败，请稍后重试')
           return true
         }
         if (res.status === 'Scanned' && !scanned) {
@@ -128,7 +133,7 @@ export class CloudQrApp extends plugin {
         probed.cookie || candidates[candidates.length - 1]
       )
       if (!probed.ok) {
-        await e.reply('授权已确认，但会话校验未通过(' + probed.retcode + ')：' + (probed.message || '接口无响应'))
+        await e.reply('登录信息不可用，请私聊重新扫码登录')
         await e.reply('可能是该账号没开通过云原神：请先在浏览器打开一次 mhyy.mihoyo.com 再试')
         return true
       }
@@ -150,7 +155,7 @@ export class CloudQrApp extends plugin {
         await e.reply('云游戏授权成功（账号 ' + stuid + '），现在可以发 #签到 了' +
           (cloudEnabled ? '' : '（云游戏签到还没开启，记得在锅巴里打开）'), true)
       } else {
-        await e.reply('云游戏会话已保存，但换 combo_token 失败(' + login.retcode + ')：' + (login.message || '接口无响应'))
+        await e.reply('登录信息不可用，请私聊重新扫码登录')
         await e.reply('签到会继续复用这份会话，仍然失败请把这条消息反馈给维护者')
       }
       return true

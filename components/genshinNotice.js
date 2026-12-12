@@ -14,6 +14,7 @@ export const GENSHIN_SWITCH_NOTICE = `[Axiu-Plugin] 当前 Genshin-Plugin 不是
 
 ⚠ 提示
 · 如果你使用其他定制版genshin，他可能本身功能就很强大，切换到我们的分支可能会丢失它原有的特性，谨慎选择是否切换。
+· 切换后不再提供抽卡模拟、充值记录和公告，原 config 目录会一同迁移。
 · 切换会把整个目录备份到 \\plugins\\genshin.bak
 
 · 切到阿修特化版，请发送：#切换genshin（备份 + 重新拉取，完成后请重启 bot）

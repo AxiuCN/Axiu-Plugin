@@ -41,7 +41,7 @@ export function missedToday ({ cron, now = new Date(), createJob = schedule.sche
   if (!cron) return false
   let job
   try {
-    job = createJob(cron, () => {})
+    job = createJob(cron.trim().split(/\s+/).slice(0, 6).join(' '), () => {})
   } catch {
     return false
   }

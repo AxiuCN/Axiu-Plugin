@@ -9,7 +9,7 @@
 ## 2.11.11
 
 - **修 `#uid` 每行都显示「暂无uid信息，可通过更新面板获取信息」（真因：import 路径多一层）**：`apps/account.js` 的 `fillProfiles()` 用 `import('../../../miao-plugin/models/index.js')`，从 `apps/` 往上三层已经到 **bot 根**，于是指向 `<bot根>/miao-plugin/…`（不存在）→ 抛错被 `catch` 吞掉 → 昵称/等级一个都没填上，模板只能走占位分支。**面板抓过也一样**，因为数据读都没读到。改成 `'../../miao-plugin/models/index.js'`（= `<plugins>/miao-plugin/…`）。顺带给这个 catch 加一条一次性 `warn`，别再无日志静默降级。
-- **模板显示条件放宽**：原来是 `{{if uid.name && uid.level}}`，而 miao 写进 `data/PlayerData/<game>/<uid>.json` 的数据里 `level` 常常为空（线上抽查：`100000000~100000003` 是 `name=极限面板/核爆面板…`、`level=""`；`101062830` 才是正常的 `name=星街彗星 level=60`）。现在只要有 `name` 就显示，`Lv.` 仅在有等级时拼接。
+- **模板显示条件放宽**：原来是 `{{if uid.name && uid.level}}`，而 miao 写进 `data/PlayerData/<game>/<uid>.json` 的数据里 `level` 常常为空（例如 `name=测试角色`、`level=""`）。现在只要有 `name` 就显示，`Lv.` 仅在有等级时拼接。
 - **测试**：`config-import-paths` 升级为 [`import-paths`](test/import-paths.test.mjs)，覆盖面从「框架配置」扩到「框架配置 + `miao-plugin/...`」，只认 `import()` / `from '...'` 里的相对引用（避开 `path.resolve(pluginRoot, '../x')` 这类运行时拼路径），共 18 条；变异验证：把 `apps/account.js` 的路径退回多一层的写法 → 2 条红。`account-model` 加两条模板断言（显示条件只看 `name`、`Lv.` 有条件拼接），套件 104 → 106。
 
 ## 2.11.10
@@ -100,7 +100,7 @@
 - 测试：`ledger` / `ledger-stats` 重写为新视图契约（25 / 28 条），`role-index` 21 → 32、`note` 38 → 40、`account-model` 27 → 37；全量 **45 套全绿**。
 - **修 `#体力` 崩在 `MIAO_RESOURCE is not defined`**：模板换版时把 `apps/dailyNote.js` 里的 `MIAO_RESOURCE` 常量删了，调用处还在传 `{ ...result.view, _miao_path: MIAO_RESOURCE }`，于是命令一进渲染就 `ReferenceError`（`_miao_path` 早已由 `components/render.js` 统一注入）。改为直接传 `result.view`；`apps/gachaAllLog.js` 同款冗余一并去掉。新增 `test/render-assets.test.mjs` 第 7 节做**调用口径巡检**：render 实参里不许出现 `_miao_path`、`MIAO_RESOURCE` 必须自己定义、静态模板名必须存在（动态模板按前缀查）。变异验证：把这一行改回旧写法，该节转红。
 - **修 `#uid` 图里的空白行**：库里残留着接口给过的空串 / 半截 uid（`game_uid` 为空串那阵写进去的），`buildAccountView` 照单全收，渲染出来就是「有行、UID 空」的空白行。新增 `components/mysFields.js` 的 `isValidUid()`（8~10 位纯数字），ck / sk / 注册三类来源都过滤非法 uid。这是**显示层兜底**：写入端（`reqMysUid`）已在上一批改为告警跳过，历史脏数据仍需重绑或 `#刷新ck` 才会被覆盖。`account-model` 27 → 41 条（新增 4 条空 uid 过滤断言）。
-- **云原神判定改按 04:00 周期（关键修正）**：米游社的「今天」从东八区 04:00 起算，原先按自然日比对会把 04:00 前的发放算到前一天、也会把「本周期已发」误判成「没发」。新增 `periodStart()` / `findGrantInPeriod()`，把**未读 + 已读**两个列表合起来按周期比对 `created_at`。真机验证：87849947 的两条未读记录（12-07 22:44、12-08 05:51）在 12-09 02:00 应判「本周期已发放 15 分钟」，修复前判「不加时长」。
+- **云原神判定改按 04:00 周期（关键修正）**：米游社的「今天」从东八区 04:00 起算，原先按自然日比对会把 04:00 前的发放算到前一天、也会把「本周期已发」误判成「没发」。新增 `periodStart()` / `findGrantInPeriod()`，把**未读 + 已读**两个列表合起来按周期比对 `created_at`。真机验证中，示例用户的两条未读记录（12-07 22:44、12-08 05:51）在 12-09 02:00 应判「本周期已发放 15 分钟」，修复前判「不加时长」。
 - **确认发放由 `wallet/get` 触发**：12-08 05:51 的发放正落在当天 `#全部签到`（05:48–07:08）窗口内，此前「wallet 不触发发放」的结论作废；同周期重复请求无增量属正常。
 - **云原神默认开启**：`signin.cloud.genshin` 默认值 false → true（授权即参与，没授权的账号算未参与、不进分母、不 @）。
 - **云原神判定补「已读弹窗」**：每日 15 分钟发过之后弹窗会变已读，只查未读永远判「未获得」。新增 `findGrantToday()` 按 `created_at`（东八区）比对今天，并把它接进 `signCloudGame`；报告仍只写「加时长 / 不加时长 / 失败」。真机探测（授权账号）确认：`wallet/get` 与 `gamer/api/login` 都**不会**触发发放，云原神没有可自动化的签到接口，15 分钟只能由用户真正登录云游戏获得——结论与实测写进 `docs/模块-签到.md` 8.6.1。

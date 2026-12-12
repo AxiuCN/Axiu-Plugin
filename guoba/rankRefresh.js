@@ -15,10 +15,10 @@ export function getSchema () {
     {
       field: 'rankRefresh.schedule',
       label: '刷新时间 (Cron)',
-      bottomHelpMessage: 'Quartz cron 表达式（支持秒），默认 0 40 4 * * ? * 表示每天 4:40',
+      bottomHelpMessage: 'Quartz cron 表达式（支持秒），默认 0 40 4 * * ? 表示每天 4:40',
       component: 'Input',
       required: true,
-      componentProps: { placeholder: '0 40 4 * * ? *' }
+      componentProps: { placeholder: '0 40 4 * * ?' }
     },
     {
       field: 'rankRefresh.notifyMaster',

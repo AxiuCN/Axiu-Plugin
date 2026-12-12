@@ -77,7 +77,7 @@ export class gsGachaLog extends plugin {
     })
     if (!authkeyRes?.data) {
       // 命中登录失效类错误时给出明确指引（API 原文为「登录状态失效，请重新登录」，需放宽匹配）
-      e.reply(`uid:${e.uid},authkey获取失败：${/登录(状态)?失效/.test(authkeyRes?.message || '') ? '请重新绑定stoken' : authkeyRes?.message}`)
+      e.reply('登录信息不可用，请私聊重新扫码登录')
       return true
     }
 
@@ -90,7 +90,7 @@ export class gsGachaLog extends plugin {
       await new GachaStore(e).logUrl()
     } catch (err) {
       logger.error(`${LOG_PREFIX} 更新抽卡记录失败: ${err.message}`)
-      e.reply(`更新抽卡记录失败：${err.message}`)
+      e.reply('操作失败，请稍后重试')
     }
     return true
   }
@@ -128,7 +128,7 @@ export class gsGachaLog extends plugin {
     const authkey = await getAuthKey(this.e)
 
     if (!authkey) {
-      this.e.reply('获取authkey失败，stoken可能已过期\n请发送【#扫码登录】重新绑定')
+      this.e.reply('登录信息不可用，请私聊重新扫码登录')
       return true
     }
 
@@ -262,7 +262,7 @@ export class gsGachaLog extends plugin {
 
     const authkey = await getAuthKey(e)
     if (!authkey) {
-      e.reply('获取authkey失败，请先绑定stoken\n发送【#扫码登录】进行绑定')
+      e.reply('登录信息不可用，请私聊重新扫码登录')
       return true
     }
 

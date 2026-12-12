@@ -2,11 +2,10 @@
  * Bot 用户类（主键 QQ）— 对齐 genshin model/mys/NoteUser.js 的公开形状
  *
  * 一个 QQ 可绑定多个米游社账号（MysUser），并可注册未绑定 CK 的 UID。
- * 与上游的差别：`addMysUser()` 带归属校验（一个 CK 只能对应一个 QQ），
- * 已归属他人时只告警跳过，不覆盖、不静默转移。
+ * 每个 QQ 独立保存账号列表，最后一个 QQ 解绑时再删除共享的账号记录。
  */
 import lodash from 'lodash'
-import BaseModel from './BaseModel.js'
+import BaseModel, { invalidateGenshin } from './BaseModel.js'
 import MysUser from './MysUser.js'
 import MysUtil from './MysUtil.js'
 import { UserDB } from '../db/index.js'
@@ -110,7 +109,8 @@ export default class NoteUser extends BaseModel {
     }
     await this.initMysUser()
     this._games = this.db.games
-    await this.save()
+    this._map = false
+    if (this.db.isNewRecord) await this.save()
   }
 
   /** 按 ltuids 装载 MysUser 实例 */
@@ -123,8 +123,9 @@ export default class NoteUser extends BaseModel {
     }
   }
 
-  async save () {
-    await this.db.saveDB(this)
+  async save (transaction) {
+    await this.db.saveDB(this, transaction)
+    if (!transaction) invalidateGenshin('user', this.qq)
   }
 
   // ==================== UID 查询 ====================
@@ -243,7 +244,7 @@ export default class NoteUser extends BaseModel {
     delete gameDs.data[uid]
     this._map = false
     if (gameDs.uid === uid) this.setMainUid('', game, false)
-    this.save()
+    return this.save()
   }
 
   /**
@@ -295,58 +296,26 @@ export default class NoteUser extends BaseModel {
   // ==================== CK 绑定 ====================
 
   /**
-   * 绑定米游社账号（含归属校验）
-   * @param {object} mysUser MysUser 实例
-   * @returns {Promise<void>}
+   * 每个发起绑定的 QQ 都必须独立通过凭据验证。
    */
-  async addMysUser (mysUser) {
+  async addMysUser (mysUser, transaction) {
     const ltuid = mysUser?.ltuid
-    if (!ltuid) return this.save()
-
-    // 自身已持有 → 覆盖更新（同一 QQ 重复绑定属正常更新 ck）
-    if (this.mysUsers[ltuid]) {
-      this.mysUsers[ltuid] = mysUser
-      this._map = false
-      return this.save()
-    }
-
-    // 归属校验：账号已属于其他 QQ 时跳过挂载并告警（不阻断查询，仅防一个 CK 挂多个人）
-    const owners = await NoteUser.findOwnersByLtuid(ltuid)
-    const others = owners.filter(qq => qq != String(this.qq))
-    if (others.length > 0) {
-      logger?.warn(
-        `[Axiu-Plugin][NoteUser] 账号 ltuid:${ltuid} 已归属 QQ:${others.join(',')}，跳过挂载到 QQ:${this.qq}`
-      )
-      return
-    }
-
+    if (!ltuid) return
     this.mysUsers[ltuid] = mysUser
     this._map = false
     MysUtil.eachGame(game => {
       const uid = mysUser.getUid(game)
-      if (uid && this.getUid(game) == '') this.setMainUid(uid, game, false)
+      if (uid && !this.getGameDs(game).uid) this.setMainUid(uid, game, false)
     })
-    await this.save()
+    await this.save(transaction)
   }
 
-  /**
-   * 查找持有该账号的 QQ（归属校验用）
-   * @param {string|number} ltuid 米游社通行证ID
-   * @returns {Promise<string[]>}
-   */
+  /** 解绑时必须确认没有其他持有人。读取失败交由调用方处理，禁止删除共享 CK。 */
   static async findOwnersByLtuid (ltuid) {
     const owners = []
-    try {
-      const dbs = await UserDB.findAll()
-      for (const db of dbs) {
-        if ((db.ltuids || '').split(',').includes(String(ltuid))) owners.push(String(db.id))
-      }
-    } catch (err) {
-      // fail-open（2026-12 定口径）：查不到归属就按「无归属」放行，不因为数据库抖动卡死正常绑定。
-      // 代价是「一 CK 一 QQ」可能漏拦，所以日志必须写明「已放行」，别让人以为拦截生效了。
-      logger?.error(
-        `[Axiu-Plugin][NoteUser] 归属查询失败 ltuid:${ltuid}，已按「无归属」放行（该账号可能被两个 QQ 绑定）: ${err.message}`
-      )
+    const rows = await UserDB.findAll({ attributes: ['id', 'ltuids'] })
+    for (const db of rows) {
+      if ((db.ltuids || '').split(',').includes(String(ltuid))) owners.push(String(db.id))
     }
     return owners
   }
@@ -370,12 +339,16 @@ export default class NoteUser extends BaseModel {
     const ltuid = mysUser.ltuid || mysUser
     if (ltuid && this.mysUsers[ltuid]) {
       const mys = this.mysUsers[ltuid]
-      this.mysUsers[ltuid] = false
+      const owners = await NoteUser.findOwnersByLtuid(ltuid)
+      delete this.mysUsers[ltuid]
       this._map = false
-      await mys.del()
+      MysUtil.eachGame(game => {
+        const ds = this.getGameDs(game)
+        if (ds.uid && !this.hasUid(ds.uid, game)) ds.uid = this.getUidList(game)[0]?.uid || ''
+      })
+      await this.save()
+      if (!owners.some(id => id !== String(this.qq))) await mys.del()
     }
-    this._map = false
-    await this.save()
   }
 
   /**

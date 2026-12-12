@@ -97,12 +97,8 @@ export async function bindFromStoken (e, raw) {
     return false
   }
 
-  // seachUid 靠 e.sk 取账号信息，换到的 ltoken 一并写入，避免再走已废弃的 getLTokenBySToken
-  e.sk = new Map([['stuid', stuid], ['stoken', token], ['ltoken', ltoken], ['mid', mid]])
-
   const cookie = buildV2Cookie({ stuid, mid, ltoken, cookieToken })
-  await bindCk(e, cookie)
-  await user.seachUid({ data: { cookie_token: cookieToken } })
+  await bindCk(e, cookie, { stuid, stoken: token, ltoken, mid })
   return true
 }
 

@@ -8,6 +8,13 @@ TRSS-Yunzai v3 Stoken 体系综合功能插件，提供扫码登录、米游社�
 
 ## 安装
 
+依赖由 TRSS-Yunzai v3 提供。目录必须为 `plugins/Axiu-Plugin`，请保留大小写。3.0 发布前请使用已包含 `compat/` 的配套候选版本。
+
+- **保留原版 genshin**。扫码、账号、签到和三款国服游戏的 UID 仍可用。原版继续负责自己的命令与查询逻辑，部分功能差异见下文。
+- **切换到转发版**。将 AxiuCN/Genshin-Plugin 的 `main` 安装到 `plugins/genshin`，由 Axiu 接管命令。原抽卡模拟、充值记录及公告命令会移除。请先确认依赖这些命令的插件是否可用。
+
+升级前停机备份两个插件目录、数据库、用户配置与凭据。使用 `#切换genshin` 会备份原目录并复制 `config/`。手动安装时请自行迁回配置。回滚时停机并同时恢复备份版本、用户数据和配置，重启后用 `#uid` 核对三个游戏的默认角色。
+
 在 Yunzai 根目录执行：
 
 > Github
@@ -50,7 +57,7 @@ pnpm install --filter=Axiu-Plugin
 
 ### 扫码登录
 
-通过米游社扫码绑定 stoken，支持刷新 cookie。移植自 xiaoyao-cvs-plugin。
+登录和云游戏扫码只在本人私聊中发码。每个 QQ 都需独立扫码授权。同一米游社账号可被多个 QQ 绑定，共享最新 CK，解绑仅解除当前 QQ 的关联，最后一人解绑才删除账号记录。移植自 xiaoyao-cvs-plugin。
 
 - `#扫码登录` — 生成 QR 码，米游社扫码后自动绑定 stoken 并查找游戏角色，同时自动绑定 CK 到 cookie 池（无需手动 `#刷新ck`）
 - `#刷新ck` — 遍历已绑定的 stoken，用米游社换票接口换取新的 `ltoken_v2` / `cookie_token_v2` 并绑定到 cookie 系统

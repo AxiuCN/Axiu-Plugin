@@ -10,7 +10,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 
 > **鸣谢**：感谢 [FurinaWai77](https://github.com/FurinaWai77) 为本项目提供代码审查与修复建议（审查基准 e9c4dae + 7fa4b3d - 88affaf），详见 `.dsh/已归档外部审核/Axiu-Plugin-code-review-handled.md` 处理归档；签到架构、过码桥接、计划式调度思路借鉴 [Lotus-Plugin](https://github.com/MOPELotus/Lotus-Plugin)，星铁抽卡记录同步思路参考其重制版 Lotus-ReFactor（本地副本位置见 `docs/private/本机工作区.md`，**该目录不入库**）。
 
-当前提供自动入群审核、代发言、米游社过码、扫码登录、扫码互通、账号管理、体力查询、数据总览、札记查询、抽卡记录管理（含 UIGF 导入导出）、星铁终局挑战、原神终局挑战、米游社签到（JS 自实现，含社区与云原神签到）、圣遗物/遗器总榜、排行榜定时刷新十五个功能，另有 `#Axiu帮助` 帮助图。
+当前提供自动入群审核、代发言、米游社过码、扫码登录、扫码互通、账号管理、体力查询、数据总览、札记查询、抽卡记录管理（含 UIGF 导入导出）、星铁终局挑战、原神终局挑战、米游社签到（JS 自实现，含社区与云原神签到）、圣遗物/遗器总榜、排行榜定时刷新等功能，另有 `#Axiu帮助` 帮助图。
 
 **新增功能**：在 `apps/` 下新建一个 `.js` 文件（export 一个继承 `plugin` 的 class），`index.js` 自动发现并加载，无需修改入口文件。
 
@@ -23,9 +23,9 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 自动入群审核 | `apps/autoGroupApprove.js` | `request.group.add` | `accept()` | — |
 | 代发言 | `apps/proxySpeak.js` | `message` | `rule[]`（`#代`） | master |
 | 米游社过码 | `apps/captchaHandler.js` | `mys.req.err` | `handler[]` | — |
-| 扫码登录 | `apps/qrLogin.js` | `message` | `rule[]`（`#扫码` / `#刷新ck`），priority **-10000**（stoken 体系最前） | all |
+| 扫码登录（仅私聊） | `apps/qrLogin.js` | `message` | `rule[]`（`#扫码` / `#刷新ck`），priority **-10000**（stoken 体系最前） | all |
 | 扫码互通 | `apps/bindInterop.js` | `message` | `rule[]`（`stoken=…` 串 / cookie 串，静默绑定、仅私聊，priority 400） | all |
-| 云游戏授权 | `apps/cloudQr.js` | `message` | `rule[]`（`#云游戏扫码(登录\|登陆)` 及云原神/星铁/绝区零写法），priority **-10000** | all |
+| 云游戏授权（仅私聊） | `apps/cloudQr.js` | `message` | `rule[]`（`#云游戏扫码(登录\|登陆)` 及云原神/星铁/绝区零写法），priority **-10000** | all |
 | 账号管理 | `apps/account.js` | `message` | `rule[]`（`#我的ck` / `#我的sk` / `#uid` / `#绑定uid` / `#删除uidN`（含 `#删除uid 1`、`#解绑uidN`）/ `#删除ck\|sk [N]`（不带序号删当前生效账号） / `#检查ck状态`；均带可选游戏组 `#`原神 / `*`星铁 / `%`绝区零，序号按分区），priority **-10000** | all |
 | 体力查询 | `apps/dailyNote.js` | `message` | `rule[]`（`#体力` / `#树脂` / `#星铁体力`） | all |
 | 数据总览 | `apps/roleIndex.js` | `message` | `rule[]`（`#探索` / `#宝箱` / `#成就` / `#尘歌壶` / `#家园` / `#声望`，6 条 rule 共用 1 个 fnc） | all |
@@ -97,7 +97,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 
 ## 测试
 
-回归套件在 `test/`（**入仓库**）：`pnpm test`（= `node test/run.mjs`，任意 cwd 可跑，缺前置打印「跳过」并 exit 0）。
+回归套件在 `test/`（**入仓库**）：`pnpm test`（= `node test/run.mjs`，必须在已装依赖的框架下运行，部分套件缺前置会直接报错）。
 
 ```bash
 cd app/plugins/Axiu-Plugin
@@ -110,7 +110,7 @@ node test/run.mjs --filter=signin  # 只跑文件名含 signin 的
 
 套件清单与逐套覆盖见 [`test/README.md`](test/README.md)；运行细节、前置与跳过、编写规范见 [`docs/测试.md`](docs/测试.md)。
 
-e2e 只跑在云端：`.github/workflows/ci.yml` 引用公共 CI [Yunzai-Plugin-CI](https://github.com/AxiuCN/Yunzai-Plugin-CI)，两平台（ubuntu / windows）× Node 24/26 共四个 job（macOS 已从公共 CI 移除），
+e2e 可在独立本地框架或云端运行：`.github/workflows/ci.yml` 引用公共 CI [Yunzai-Plugin-CI](https://github.com/AxiuCN/Yunzai-Plugin-CI)，两平台（ubuntu / windows）× Node 24/26 共四个 job（macOS 已从公共 CI 移除），
 `ci/profile.mjs` 声明身份与 companion（`genshin` / `miao-plugin`），`test/e2e/*.e2e.mjs` 在真实框架 + 真实 OneBot 下验加载、消息与出图。
 `pnpm test` **不会**跑 e2e。断言口径、失败排查与新增步骤见 [`docs/测试.md`](docs/测试.md) 的「e2e 与公共 CI」，场景清单见 [`test/README.md`](test/README.md)。
 

@@ -78,7 +78,7 @@ class UserDB extends BaseModel {
    * @param {object} user NoteUser 实例
    * @returns {Promise<void>}
    */
-  async saveDB (user) {
+  async saveDB (user, transaction) {
     let ltuids = []
     lodash.forEach(user.mysUsers, mys => {
       if (mys.ck && mys.ltuid) ltuids.push(mys.ltuid)
@@ -99,7 +99,7 @@ class UserDB extends BaseModel {
       })
     })
     this.games = games
-    await this.save()
+    await this.save({ transaction })
   }
 }
 

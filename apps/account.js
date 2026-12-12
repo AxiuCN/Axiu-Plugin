@@ -218,8 +218,8 @@ export class accountManager extends plugin {
     // 删除后重发列表图
     await this.replyView(e, await buildAccountView(user))
 
-    // 删 sk 要把下游插件的副本也清掉：xiaoyao 的 sk 在 stoken 回退链里，不清就会「复活」
-    if (kind === 'sk') return false
+    // 各插件的账号排序不同，不能把带序号的删除命令继续交给别的插件。
+    if (kind === 'sk' && !index) return false
     return true
   }
 

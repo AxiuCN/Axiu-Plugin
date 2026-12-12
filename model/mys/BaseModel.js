@@ -3,6 +3,15 @@
  * 与 genshin model/mys/BaseModel.js 同构：同 key 的实例在缓存期内复用，避免重复读库。
  */
 import MysUtil from './MysUtil.js'
+import { existsSync } from 'node:fs'
+
+// 原版和 Axiu 共用数据库，转发版直接导出本插件的类，只有原版有独立缓存。
+const legacy = new URL('../../../genshin/model/mys/BaseModel.js', import.meta.url)
+const LegacyBase = existsSync(legacy) ? (await import(legacy.href)).default : null
+
+export function invalidateGenshin (model, id) {
+  if (LegacyBase) new LegacyBase()._getThis(model, id)?._delCache()
+}
 
 const cacheMap = {}
 const reFn = {}
@@ -22,7 +31,8 @@ export default class BaseModel {
   _getThis (model, id = '', time = 10 * 60) {
     const uuid = `${model}:${id}`
     this._uuid = uuid
-    if (cacheMap[uuid]) return cacheMap[uuid]._expire(time)
+    // 原版也可能在两次消息之间改库，并存时直接读最新行。
+    if (!LegacyBase && cacheMap[uuid]) return cacheMap[uuid]._expire(time)
   }
 
   /**
@@ -33,6 +43,7 @@ export default class BaseModel {
    * @returns {BaseModel}
    */
   _cacheThis (model, id, time = 10 * 60) {
+    if (LegacyBase) return this
     const uuid = this._uuid || `${model}:${id}`
     this._uuid = uuid
     if (uuid) {

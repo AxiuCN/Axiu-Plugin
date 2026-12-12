@@ -296,7 +296,8 @@ export default class GachaStore {
       return false
     }
 
-    const check = await this.checkUrl(param)
+    // 门面公开的 checkUrl 返回布尔值，这里需要原始错误原因。
+    const check = await GachaStore.prototype.checkUrl.call(this, param)
     if (!check.ok) {
       await this.e?.reply?.(check.reason)
       return false

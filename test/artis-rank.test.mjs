@@ -345,7 +345,7 @@ check('星铁全局榜只有星铁行', lastRender?.data?.list?.length === 1 && 
 console.log('\n【9】排行定时刷新任务')
 const refreshApp = new RankRefreshApp()
 check('任务注册为箭头函数（框架按 fnc() 调用）', typeof refreshApp.task?.[0]?.fnc === 'function')
-check('任务名与 cron 取配置默认值', refreshApp.task[0].name === '排行榜定时刷新' && refreshApp.task[0].cron === '0 40 4 * * ? *')
+check('任务名与 cron 取配置默认值', refreshApp.task[0].name === '排行榜定时刷新' && refreshApp.task[0].cron === '0 40 4 * * ?')
 const built = refreshApp._buildRankEvent('10001', true)
 check('e 合成形状：group_id / group / isSr / isMaster / reply / runtime', built.group_id === '10001' && built.isSr === true && built.isMaster === true && typeof built.reply === 'function' && typeof built.runtime === 'object')
 
@@ -362,18 +362,18 @@ const { supportGuoba } = await importMod('guoba/index.js')
 const panel = supportGuoba().configInfo
 const Result = { ok: (data, msg) => ({ status: 'ok', msg }), error: (msg) => ({ status: 'error', msg }) }
 const panelData = panel.getConfigData()
-check('面板读到 rankRefresh 三项默认值（默认关闭）', panelData['rankRefresh.enabled'] === false && panelData['rankRefresh.schedule'] === '0 40 4 * * ? *' && panelData['rankRefresh.notifyMaster'] === true)
+check('面板读到 rankRefresh 三项默认值（默认关闭）', panelData['rankRefresh.enabled'] === false && panelData['rankRefresh.schedule'] === '0 40 4 * * ?' && panelData['rankRefresh.notifyMaster'] === true)
 panelData['rankRefresh.enabled'] = true
 const saved = await panel.setConfigData(panelData, { Result })
 check('保存成功（defSet 占位符与 TEMPLATE_VARS 一一对应）', saved.status === 'ok', saved.msg)
 const writtenText = fs.readFileSync(cfgPath, 'utf8')
 const written = YAML.parse(writtenText)
-check('渲染回 config.yaml 的 rankRefresh 段可读回', written.rankRefresh?.enabled === true && written.rankRefresh?.schedule === '0 40 4 * * ? *' && written.rankRefresh?.notifyMaster === true)
+check('渲染回 config.yaml 的 rankRefresh 段可读回', written.rankRefresh?.enabled === true && written.rankRefresh?.schedule === '0 40 4 * * ?' && written.rankRefresh?.notifyMaster === true)
 check('模板占位符没有残留', !writtenText.includes('${'))
 
 setMiaoAccessor(stubAccessor({ available: false }))
 const refreshApp2 = new RankRefreshApp()
-check('cron 取配置里的 schedule', refreshApp2.task[0].cron === '0 40 4 * * ? *')
+check('cron 取配置里的 schedule', refreshApp2.task[0].cron === '0 40 4 * * ?')
 let summary = null
 refreshApp2._notifyMaster = async (text) => { summary = text }
 keysCalls = 0

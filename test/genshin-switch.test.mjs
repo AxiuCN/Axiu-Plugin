@@ -61,6 +61,8 @@ console.log('=== 已有旧备份 ===')
 console.log('=== 正常切换 ===')
 {
   const { dir, backup } = stage('done')
+  fs.mkdirSync(path.join(dir, 'config'))
+  fs.writeFileSync(path.join(dir, 'config', 'custom.yaml'), 'enabled: true')
   const calls = []
   const runGit = async (args, opts) => {
     calls.push(args.join(' '))
@@ -80,6 +82,8 @@ console.log('=== 正常切换 ===')
   const res = await repo.switchToOurRepo({ dir, backup, runGit })
   check('回 done 并带 head', res.code === 'done' && res.head === 'abc1234', JSON.stringify(res))
   check('新目录是特化版', fs.readFileSync(path.join(dir, 'index.js'), 'utf8').includes('axiu'))
+  check('原配置同时出现在新目录和备份', [dir, path.join(backup, 'genshin')].every(root =>
+    fs.readFileSync(path.join(root, 'config', 'custom.yaml'), 'utf8') === 'enabled: true'))
   check('旧目录进备份', fs.readFileSync(path.join(backup, 'genshin', 'index.js'), 'utf8').includes('old'))
   check('备份位置符合 genshin.bak/genshin', fs.existsSync(path.join(backup, 'genshin', 'index.js')))
   check('浅克隆', calls.some(c => c.startsWith('clone --depth 1')))
