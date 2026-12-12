@@ -12,6 +12,14 @@
   src: url("../../common/font/HYWH-65W.woff");
   font-weight: normal;
   font-style: normal;
+  /* 只认汉字与全角：拉丁字母交给出面的西文族，避免英文被中文黑体的西文字形接管 */
+  unicode-range: U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
+@font-face {
+  font-family: "PingFang SC";
+  src: url("../../common/font/PingFangSC-Regular.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
 }
 
 .container {
@@ -55,7 +63,7 @@ nobr {
   margin: 0 1px;
 }
 .uid-list .game-cont .cont-body {
-  font-family: "tttgbnumber", "HYWenHei-55W", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", system-ui, -apple-system, "Microsoft YaHei", sans-serif;
   background: none;
   padding: 0;
 }

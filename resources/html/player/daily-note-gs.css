@@ -3,6 +3,14 @@
   src: url("../../common/font/HYWH-65W.woff");
   font-weight: normal;
   font-style: normal;
+  /* 只认汉字与全角：拉丁字母交给出面的西文族，避免英文被中文黑体的西文字形接管 */
+  unicode-range: U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
+@font-face {
+  font-family: "PingFang SC";
+  src: url("../../common/font/PingFangSC-Regular.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
 }
 @font-face {  font-family: "tttgbnumber";
   src: url("../../common/font/tttgbnumber.woff");
@@ -20,14 +28,15 @@
 body {
   font-size: 16px;
   /* 正文统一汉仪文黑；数字保持 tttgbnumber（.item .right 单独声明） */
-  font-family: "tttgbnumber", "HYWenHei-55W", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", system-ui, -apple-system, "Microsoft YaHei", sans-serif;
   transform: scale(1.5);
   transform-origin: 0 0;
   color: #1e1f20;
 }
 .container {
   width: 400px;
-  height: 365px;
+  /* 高度随内容（末尾有版权行） */
+  min-height: 365px;
   background: #f0eae3;
   padding: 8px 16px;
 }
@@ -115,7 +124,7 @@ body {
   line-height: 1;
 }
 .item .right {
-  font-family: "tttgbnumber", "HYWenHei-55W", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", sans-serif;
   display: flex;
   align-items: center;
   justify-content: center;

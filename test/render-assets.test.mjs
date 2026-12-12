@@ -223,4 +223,48 @@ for (const rel of migratedPages) {
 }
 check('八个搬迁页：数字族在前且带 unicode-range、汉字族兜底（否则中文或数字会串字体）', fontBad.length === 0, fontBad.join(' | '))
 
+// ==================== 搬迁页：汉字族限量 + 西文族兜底 ====================
+// HYWenHei-55W 是中文黑体，但它同样带拉丁字母（形状方正、与 tttgbnumber 的数字不搭）。
+// 汉字族自身不设 unicode-range 时，英文（ID / Lv. / 版权行）会被它接管；
+// 所以汉字族必须限量到汉字区段，字体栈里再补一个西文族接住拉丁字母。
+const hangulBad = []
+for (const rel of migratedPages) {
+  const css = fs.readFileSync(path.join(resRoot, rel), 'utf8')
+  // 用字符串查找而不是正则：这几个判断只关心「某段里有某句」
+  const at = css.indexOf('font-family: "HYWenHei-55W"')
+  const face = at < 0 ? '' : css.slice(at, css.indexOf('}', at))
+  if (!face.includes('unicode-range: U+3000-303F')) hangulBad.push(rel + '(汉字族缺 unicode-range，会抢走英文)')
+  // 不自创字体：插件只有 common/font 里那几个族，正文写系统具名字体（如 Segoe UI）在别的渲染机上会静默回落
+  if (/Segoe UI/.test(css)) hangulBad.push(rel + '(出现插件里没有的具名字体 Segoe UI)')
+  // 西文族走插件自带的苹方（原版 genshin 星铁页用的就是 PingFang SC），必须真有一份 @font-face
+  if (!css.includes('"tttgbnumber", "HYWenHei-55W", "PingFang SC"')) hangulBad.push(rel + '(body 字体栈缺西文族 PingFang SC)')
+  if (!css.includes('common/font/PingFangSC-Regular.woff2')) hangulBad.push(rel + '(PingFang SC 缺指向插件内字体文件的 @font-face)')
+}
+check('八个搬迁页：汉字族限量到汉字区段、字体栈只用插件字体 + 系统兜底（不自创具名字体）',
+  hangulBad.length === 0, hangulBad.join(' | '))
+
+// ==================== 版权行：layout 与固定高度 ====================
+// #原石 / #体力 用的是 resources/html/layout/default.html（原版 genshin 没有页脚），
+// 补了页脚后容器若仍写死 height，版权行会被截掉一半。
+const layoutDefault = fs.readFileSync(path.join(resRoot, 'html', 'layout', 'default.html'), 'utf8')
+check('默认版式带版权行（#原石 / #体力 出图页脚）',
+  /\{\{@sys\.copyright\}\}/.test(layoutDefault) && /class="logo"/.test(layoutDefault))
+const fixedHeightBad = []
+for (const rel of ['html/ledger/ledger-gs.css', 'html/player/daily-note-gs.css']) {
+  const css = fs.readFileSync(path.join(resRoot, rel), 'utf8')
+  const box = (/\.container\s*\{[^}]*\}/.exec(css) || [''])[0]
+  if (/(?<![\w-])height:\s*\d/.test(box)) fixedHeightBad.push(rel)
+}
+check('用默认版式的页面容器不再写死 height（否则底部队版权行被裁）',
+  fixedHeightBad.length === 0, fixedHeightBad.join(' | '))
+
+// ==================== #全部记录：五星列表铺满整行 ====================
+// 卡片区宽 1500px 两栏后每栏约 690px；固定 70px 卡片会 8 个只占 616px，
+// 右侧留一条空档（2026-12 反馈）。改成自适应列宽后由 1fr 把整行填满。
+const allLogCss = fs.readFileSync(path.join(resRoot, 'gacha', 'all-log.css'), 'utf8')
+check('#全部记录 五星列表用自适应网格铺满（固定宽会让拉宽后的行尾留空白）',
+  /\.five-list\s*\{[^}]*display:\s*grid[^}]*repeat\(auto-fill,\s*minmax\(70px,\s*1fr\)\)/s.test(allLogCss))
+check('#全部记录 五星卡片宽度随列宽（不再写死 70px）',
+  /\.five-item\s*\{[^}]*width:\s*100%/s.test(allLogCss))
+
 finish()

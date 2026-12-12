@@ -4,10 +4,21 @@
   <meta http-equiv="content-type" content="text/html;charset=utf-8"/>
   <link rel="shortcut icon" href="#"/>
   {{block 'css'}}{{/block}}
+  <style>
+    /* 版权行：与 genshin.html 的 .logo 同款，供容器不固定高度的版本页复用 */
+    .logo {
+      font-size: 14px;
+      font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", sans-serif;
+      text-align: center;
+      color: #7994a7;
+      padding: 8px 0 4px;
+    }
+  </style>
 </head>
 <body class="body_box">
 <div class="container" id="container">
   {{block 'main'}}{{/block}}
+  <div class="logo">{{@sys.copyright}}</div>
 </div>
 </body>
 </html>

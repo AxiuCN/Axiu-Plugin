@@ -3,6 +3,14 @@
   src: url("../../common/font/HYWH-65W.woff");
   font-weight: normal;
   font-style: normal;
+  /* 只认汉字与全角：拉丁字母交给出面的西文族，避免英文被中文黑体的西文字形接管 */
+  unicode-range: U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
+@font-face {
+  font-family: "PingFang SC";
+  src: url("../../common/font/PingFangSC-Regular.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
 }
 @font-face {
   font-family: "tttgbnumber";
@@ -20,7 +28,7 @@
 }
 body {
   /* 正文（含表头 / 小标签 / 探险行）统一汉仪文黑；数字仍走 tttgbnumber，见 .num */
-  font-family: "tttgbnumber", "HYWenHei-55W", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", system-ui, -apple-system, "Microsoft YaHei", sans-serif;
   font-size: 18px;
   color: #1e1f20;
   transform: scale(1.5);
@@ -168,16 +176,16 @@ body {
   /*margin: 0 20px;*/
 }
 .num {
-  font-family: "tttgbnumber", "HYWenHei-55W", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", sans-serif;
   font-size: 10px;
 }
 .num span {
-  font-family: "tttgbnumber", "HYWenHei-55W", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", sans-serif;
   color: #7f858a;
   font-size: 9px;
 }
 .explor_box .num {
-  font-family: "tttgbnumber", "HYWenHei-55W", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", sans-serif;
   font-size: 12px;
 }
 /* 数字用 tttgbnumber（没有汉字字形），汉字/单位单独走正文字体，避免半个字掉进系统字体 */
@@ -185,7 +193,7 @@ body {
 .num .txt {
   /* 单位（% / 级）与数字同族同色同号：原版整串一个字体一个颜色，
      拆出 .unit 后曾用正文字体 + 灰色 + 9px，看着像另一段文字 */
-  font-family: "tttgbnumber", "HYWenHei-55W", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", sans-serif;
   color: inherit;
   font-size: inherit;
 }
@@ -268,7 +276,7 @@ body {
 }
 .logo {
   font-size: 12px;
-  font-family: "tttgbnumber", "HYWenHei-55W", sans-serif;
+  font-family: "tttgbnumber", "HYWenHei-55W", "PingFang SC", sans-serif;
   text-align: center;
   color: #7994a7;
 }
