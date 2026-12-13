@@ -128,6 +128,34 @@ console.log('\n【2b】多选字段：面板给数组、配置文件仍存逗号
   check('不注册 actions（面板只做配置）', panel().actions === undefined, String(panel().actions))
 }
 
+console.log('\n【2c】cron 字段：EasyCron 只认 5~6 段，7 段在面板上去掉年份位')
+{
+  /* 先手写一份 7 段 cron，验证面板读出来已经去掉年份位 */
+  const handCfg = YAML.parse(fs.readFileSync(cfgPath, 'utf8')) || {}
+  handCfg.rankRefresh = { ...(handCfg.rankRefresh || {}), schedule: '0 40 4 * * ? *' }
+  fs.writeFileSync(cfgPath, YAML.stringify(handCfg), 'utf8')
+  data = panel().getConfigData()
+  check('7 段 cron 面板上只剩 6 段', data['rankRefresh.schedule'] === '0 40 4 * * ?', String(data['rankRefresh.schedule']))
+  check('6 段 cron 原样给面板', data['signin.schedule'] === '*/30 * * * * ?', String(data['signin.schedule']))
+
+  data['rankRefresh.schedule'] = '0  40  4 * * ? *'   // 手打的多余空格 + 年份位
+  res = await save(data)
+  check('保存时压空格并去掉年份位', res.status === 'ok' && readCfg().rankRefresh?.schedule === '0 40 4 * * ?', String(readCfg().rankRefresh?.schedule))
+  check('再读回来面板与文件一致', panel().getConfigData()['rankRefresh.schedule'] === '0 40 4 * * ?', String(panel().getConfigData()['rankRefresh.schedule']))
+
+  data = panel().getConfigData()
+  data['signin.schedule'] = '30 4 * * *'   // 5 段：EasyCron 也认
+  res = await save(data)
+  check('5 段 cron 原样落盘', res.status === 'ok' && readCfg().signin?.schedule === '30 4 * * *', String(readCfg().signin?.schedule))
+
+  const beforeBad = fs.readFileSync(cfgPath, 'utf8')
+  data = panel().getConfigData()
+  data['signin.schedule'] = '0 0 5'   // 3 段：段数不对
+  res = await save(data)
+  check('段数不对被拒并点明要求', res.status === 'error' && /5 段/.test(res.msg) && /现在是 3 段/.test(res.msg), res.msg)
+  check('被拒时配置文件零改动', fs.readFileSync(cfgPath, 'utf8') === beforeBad)
+}
+
 console.log('\n【3】表单没提交的键：沿用文件当前值，不写空串')
 data = panel().getConfigData()
 check('面板读到了刚存的值', data['api.key'] === 'appkey=abc: def')

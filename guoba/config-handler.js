@@ -87,6 +87,36 @@ const TEMPLATE_VARS = {
 }
 
 // ==================== 工具函数 ====================
+/**
+ * 面板上的 cron：锅巴 EasyCron 只认 5~6 段（秒 分 时 日 月 周）
+ *
+ * 我们的模板里 rankRefresh 默认是 7 段（最后一位是年份，Quartz 写法），
+ * 直接塞给 EasyCron 会标红；这里把年份位去掉，语义不变（每年都跑）。
+ * @param {*} cron
+ * @returns {string}
+ */
+function toCronForPanel (cron) {
+  const raw = Array.isArray(cron) ? cron[0] : cron
+  const text = String(raw ?? '').trim().replace(/\s+/g, ' ')
+  if (!text) return ''
+  const segments = text.split(' ')
+  return segments.length === 7 ? segments.slice(0, 6).join(' ') : text
+}
+
+/**
+ * 保存回配置的 cron
+ *
+ * 顺手把多余空格压成一个、7 段压成 6 段——7 段是 node-schedule 的已知坑
+ * （`nextInvocation` 为空、断点补跑永远判「没到点」），别让它再从面板写回文件。
+ * @param {*} cron
+ * @returns {string}
+ */
+function normalizeCron (cron) {
+  const text = String(cron ?? '').trim().replace(/\s+/g, ' ')
+  if (!text) return ''
+  const segments = text.split(' ')
+  return segments.length === 7 ? segments.slice(0, 6).join(' ') : text
+}
 
 /**
  * 逗号串 / 数组 → 数字数组
@@ -181,12 +211,12 @@ export function getConfigData () {
 
           // rankRefresh
           'rankRefresh.enabled': readField(cfg, 'rankRefresh.enabled') ?? false,
-          'rankRefresh.schedule': readField(cfg, 'rankRefresh.schedule') ?? '0 40 4 * * ? *',
+          'rankRefresh.schedule': toCronForPanel(readField(cfg, 'rankRefresh.schedule') ?? '0 40 4 * * ?'),
           'rankRefresh.notifyMaster': readField(cfg, 'rankRefresh.notifyMaster') ?? true,
 
           // signin 主配置
           'signin.enable': readField(cfg, 'signin.enable') ?? true,
-          'signin.schedule': readField(cfg, 'signin.schedule') ?? '0 0 5 * * ?',
+          'signin.schedule': toCronForPanel(readField(cfg, 'signin.schedule') ?? '0 0 5 * * ?'),
           'signin.games.gs': readField(cfg, 'signin.games.gs') ?? true,
           'signin.games.sr': readField(cfg, 'signin.games.sr') ?? true,
           'signin.games.zzz': readField(cfg, 'signin.games.zzz') ?? true,
@@ -212,6 +242,17 @@ export function getConfigData () {
 
 export async function setConfigData (data, { Result }) {
         try {
+          /* cron 从面板回来先归一：多余空格压掉、7 段（带年份）压成 6 段；段数不对直接拒绝 */
+          for (const field of ['signin.schedule', 'rankRefresh.schedule']) {
+            if (!(field in data)) continue
+            const cron = normalizeCron(data[field])
+            const segments = cron ? cron.split(' ').length : 0
+            if (segments && segments !== 5 && segments !== 6) {
+              return Result.error(`保存被拒绝：${field} 需要 5 段（分 时 日 月 周）或 6 段（含秒）的 cron，现在是 ${segments} 段（你的文件没有被改动）`)
+            }
+            data[field] = cron
+          }
+
           const dir = configDir()
           if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
 

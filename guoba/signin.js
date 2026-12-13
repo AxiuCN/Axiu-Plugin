@@ -18,10 +18,10 @@ export function getSchema () {
     {
       field: 'signin.schedule',
       label: '签到时间 (Cron)',
-      bottomHelpMessage: 'Quartz cron，默认 0 0 5 * * ? 表示每天 5:00',
-      component: 'Input',
+      bottomHelpMessage: '5 段（分 时 日 月 周）或 6 段（含秒）都认，默认 0 0 5 * * ? 表示每天 5:00；面板会给出下次触发说明',
+      component: 'EasyCron',
       required: true,
-      componentProps: { placeholder: '0 0 5 * * ?' }
+      componentProps: { placeholder: '0 0 5 * * ?（秒 分 时 日 月 周）' }
     },
 
     { label: '游戏', component: 'Divider' },
