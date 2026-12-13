@@ -53,7 +53,7 @@ const IMPORT_FILE = {
 let dictMode = 'ok'
 globalThis.fetch = async url => {
   const u = String(url)
-  if (u.includes('api.uigf.org')) {
+  if (new URL(u).hostname === 'api.uigf.org') {
     if (dictMode === 'fail') throw new Error('network down')
     const game = u.includes('starrail') ? 'sr' : 'gs'
     return { ok: true, text: async () => JSON.stringify(DICT[game]) }

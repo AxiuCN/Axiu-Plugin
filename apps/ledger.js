@@ -30,7 +30,8 @@ export class ledger extends plugin {
       priority: 5,
       rule: [
         {
-          reg: /^(#原石|#*札记|#*(星铁)?星琼)([0-9]|[一二两三四五六七八九十]+)*月*$/,
+          // 单层量词：原来 `([0-9]|[一二…]+)*` 是嵌套量词，长串「一一一一…」会指数回溯（CodeQL js/redos）
+          reg: /^(#原石|#*札记|#*(星铁)?星琼)((?:[0-9]|[一二两三四五六七八九十])*)月*$/,
           fnc: 'ledger',
           permission: 'all',
           log: true

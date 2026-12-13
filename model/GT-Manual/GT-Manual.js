@@ -58,9 +58,11 @@ export default class GT_Manual {
   /** 自托管的页面资源（白名单 + 404 走 invalid） */
   asset (req, res, next) {
     const { file } = req.params
-    const type = ASSET_FILES[file]
-    if (!type) return next('0')
-    res.type(type).sendFile(path.join(ASSET_DIR, file), (err) => {
+    // 用 Object.hasOwn 而不是 `ASSET_FILES[file]`：后者对 constructor / __proto__ 会取到原型链上的值，
+    // 白名单判据等于失效；path.basename 再挡一次目录穿越（CodeQL js/path-injection）。
+    if (!Object.hasOwn(ASSET_FILES, file)) return next('0')
+    const target = path.join(ASSET_DIR, path.basename(file))
+    res.type(ASSET_FILES[file]).sendFile(target, (err) => {
       if (err && !res.finished) next('0')
     })
   }

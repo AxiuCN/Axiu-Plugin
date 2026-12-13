@@ -12,6 +12,18 @@ const { parseMonth, ledgerView } = await importMod('model/mys/ledger.js')
 
 const NOW = new Date('2026-12-15T12:00:00+08:00')
 
+console.log('=== 入参正则不能指数回溯（js/redos 回归） ===')
+{
+  const { ledger: LedgerApp } = await importMod('apps/ledger.js')
+  const reg = new LedgerApp().rule?.[0]?.reg
+  check('取到入参正则', reg instanceof RegExp, String(reg))
+  const started = Date.now()
+  const hit = reg.test('#原石' + '一'.repeat(60) + '!')
+  const cost = Date.now() - started
+  check('长串中文数字不匹配且迅速返回', hit === false && cost < 200, `hit=${hit} cost=${cost}ms`)
+  check('正常写法仍匹配', reg.test('#原石十一月') && reg.test('#星琼11') && reg.test('#原石'), '')
+}
+
 console.log('=== 月份解析 ===')
 {
   const def = parseMonth('#原石', 'gs', NOW)

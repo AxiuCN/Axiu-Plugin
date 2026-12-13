@@ -135,7 +135,7 @@ console.log('=== 页面资源自托管（issue #3：img-hut.top 已 404） ===')
     typeof resJs.sent === 'string' && /assets[\\/]script\.js$/.test(resJs.sent),
     String(resJs.sent))
 
-  for (const bad of ['GT-Manual.js', '../GT-Manual.js', 'jquery.min.js', '']) {
+  for (const bad of ['GT-Manual.js', '../GT-Manual.js', 'jquery.min.js', '', 'constructor', '__proto__', 'toString']) {
     const resBad = mkFileRes()
     const nxBad = mkNext()
     gt.asset({ params: { file: bad } }, resBad, nxBad.fn)
@@ -154,7 +154,7 @@ console.log('=== 页面资源自托管（issue #3：img-hut.top 已 404） ===')
   check('页面不再引用 img-hut.top', !html.includes('img-hut.top'), html.slice(0, 120))
   check('页面引用本地 style.css', html.includes('/GTest/assets/style.css'), '')
   check('页面引用本地 script.js', html.includes('/GTest/assets/script.js'), '')
-  check('gt.js 走极验官方 SDK', html.includes('static.geetest.com'), '')
+  check('gt.js 走极验官方 SDK', /https:\/\/static\.geetest\.com\/static\/js\/gt\.0\.4\.9\.js/.test(html), '')
   check('页面不再引入 jquery', !html.includes('jquery'), '')
 }
 
