@@ -107,7 +107,7 @@ node test/dual-install.mjs        # 在原版、转发版 genshin 的隔离框�
 | 场景 | 命令 | 断言 |
 |------|------|------|
 | `00-load` | （不发命令） | 日志出现 `Axiu-Plugin载入成功`，且 `apps/` 下每个 app 都**没有** `载入插件错误：<name>` |
-| `01-signin-status` | `#签到状态` | `云游戏：云原神 开启` + `#云游戏扫码登陆`（默认 `signin.cloud.genshin=true`，CI 无授权 → 未授权）、`社区签到：`、`定时：` |
+| `01-signin-status` | `#签到状态` | `云游戏：云原神、云绝区零 开启` + `#云游戏扫码登陆`（默认 `cloud.genshin` / `cloud.zzz` 均 true，CI 无授权 → 未授权）、`社区签到：`、`定时：` |
 | `02-account-group` | 群 `#我的ck` | `请私聊查看`（凭据不进群） |
 | `03-account-private` | 私聊 `#我的sk` → `#我的cookie` | `当前未绑定 sk`、`当前未绑定 CK`（**不用 `#我的ck`**：与 02 场景同文本会被框架的 1 秒节流丢弃，见场景注释） |
 | `04-uid-empty` | `#uid` | `当前没有绑定账号或 UID`（空库出文本，不出空图） |
