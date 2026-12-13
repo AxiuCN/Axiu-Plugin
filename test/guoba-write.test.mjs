@@ -99,6 +99,35 @@ check('插件侧读到的是新值', getPluginConfig().signin.schedule === '*/30
 check('注释骨架与模板一致（渲染保注释）', commentLines(cfgPath) === commentLines(templatePath))
 check('行数与模板一致（带换行的值没撑破骨架）', fs.readFileSync(cfgPath, 'utf8').split('\n').length === fs.readFileSync(templatePath, 'utf8').split('\n').length)
 
+console.log('\n【2b】多选字段：面板给数组、配置文件仍存逗号串')
+{
+  data = panel().getConfigData()
+  check('版块默认读成数字数组', Array.isArray(data['signin.bbs.gids']) && data['signin.bbs.gids'].join(',') === '5,2', JSON.stringify(data['signin.bbs.gids']))
+  check('报告群默认是空数组', Array.isArray(data['signin.reportGroups']) && data['signin.reportGroups'].length === 0, JSON.stringify(data['signin.reportGroups']))
+  data['signin.bbs.gids'] = [2, 5, 6]
+  data['signin.reportGroups'] = [123456, 234567]
+  res = await save(data)
+  check('多选保存成功', res.status === 'ok', res.msg)
+  check('版块落盘仍是逗号串', readCfg().signin?.bbs?.gids === '2,5,6', String(readCfg().signin?.bbs?.gids))
+  check('报告群落盘仍是逗号串', readCfg().signin?.reportGroups === '123456,234567', String(readCfg().signin?.reportGroups))
+  const back = panel().getConfigData()
+  check('版块再读回来仍是数字数组', Array.isArray(back['signin.bbs.gids']) && back['signin.bbs.gids'].join(',') === '2,5,6', JSON.stringify(back['signin.bbs.gids']))
+  check('报告群再读回来一致', back['signin.reportGroups'].join(',') === '123456,234567', JSON.stringify(back['signin.reportGroups']))
+  // 老调用方（脚本 / 直接 POST）可能还传字符串，不能因为换组件就坏
+  data = panel().getConfigData()
+  data['signin.bbs.gids'] = '5,2'
+  data['signin.reportGroups'] = '888888'
+  res = await save(data)
+  check('字符串入参也照收', res.status === 'ok' && readCfg().signin?.bbs?.gids === '5,2' && readCfg().signin?.reportGroups === '888888', res.msg)
+
+  /* 控件口径：版块是多选、报告群是选群；面板只做配置，不注册 actions */
+  const schemas = panel().schemas
+  const fieldOf = field => schemas.find(item => item?.field === field)
+  check('版块用多选 Select', fieldOf('signin.bbs.gids')?.component === 'Select' && fieldOf('signin.bbs.gids')?.componentProps?.mode === 'multiple', JSON.stringify(fieldOf('signin.bbs.gids')))
+  check('报告群用 GSelectGroup', fieldOf('signin.reportGroups')?.component === 'GSelectGroup', String(fieldOf('signin.reportGroups')?.component))
+  check('不注册 actions（面板只做配置）', panel().actions === undefined, String(panel().actions))
+}
+
 console.log('\n【3】表单没提交的键：沿用文件当前值，不写空串')
 data = panel().getConfigData()
 check('面板读到了刚存的值', data['api.key'] === 'appkey=abc: def')

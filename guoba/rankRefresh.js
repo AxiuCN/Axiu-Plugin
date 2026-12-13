@@ -1,6 +1,6 @@
 /** 排行榜定时刷新配置模块 — schema
  *
- *  主配置（config/config.yaml → rankRefresh: 段）通过 guoba/index.js 的 TEMPLATE_VARS 模板替换写入
+ *  主配置（config/config.yaml → rankRefresh: 段）通过 guoba/config-handler.js 的 TEMPLATE_VARS 模板替换写入
  */
 
 export function getSchema () {

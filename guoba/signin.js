@@ -52,9 +52,19 @@ export function getSchema () {
     {
       field: 'signin.bbs.gids',
       label: '签到版块',
-      bottomHelpMessage: '逗号分隔的版块 id：1 崩坏3 / 2 原神 / 5 大别野 / 6 星铁 / 8 绝区零',
-      component: 'Input',
-      componentProps: { placeholder: '5,2' }
+      bottomHelpMessage: '米游社讨论区的版块；默认 大别野 + 原神（配置文件里存成逗号串）',
+      component: 'Select',
+      componentProps: {
+        mode: 'multiple',
+        placeholder: '选择要签到的版块',
+        options: [
+          { label: '大别野 (5)', value: 5 },
+          { label: '原神 (2)', value: 2 },
+          { label: '崩坏3 (1)', value: 1 },
+          { label: '星铁 (6)', value: 6 },
+          { label: '绝区零 (8)', value: 8 }
+        ]
+      }
     },
     {
       field: 'signin.bbs.read',
@@ -129,10 +139,10 @@ export function getSchema () {
     },
     {
       field: 'signin.reportGroups',
-      label: '报告群号',
-      bottomHelpMessage: '逗号分隔，为空则只发 master 私聊',
-      component: 'Input',
-      componentProps: { placeholder: '123456,234567' }
+      label: '报告群',
+      bottomHelpMessage: '从机器人所在的群里选；留空则只发 master 私聊（配置文件里存成逗号串）',
+      component: 'GSelectGroup',
+      componentProps: { placeholder: '选择接收每日签到报告的群' }
     },
     {
       field: 'signin.captchaRetries',
