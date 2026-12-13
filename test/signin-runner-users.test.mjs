@@ -159,7 +159,7 @@ console.log('=== 云原神参与条件：该账号要有原神 CK ===')
   writeStoken('30004', '97000004', '100000004')
   cloudCalls.length = 0
   const withGs = await signUser({ qq: '30004', config: cloudOnly })
-  check('有原神 CK → 云原神参与并成功', withGs.cloud?.status === 'ok', JSON.stringify(withGs.cloud))
+  check('有原神 CK → 云原神参与并成功', withGs.cloud?.genshin?.status === 'ok', JSON.stringify(withGs.cloud))
   check('走了 stoken 自扫描（建码 + 换票）',
     cloudCalls.some(u => u.includes('createQRLogin')) && cloudCalls.some(u => u.includes('webLogin')),
     cloudCalls.map(u => u.split('/').pop()).join(','))

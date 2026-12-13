@@ -53,9 +53,10 @@ signin:
     share: ${signin_bbs_share}
     readNum: ${signin_bbs_readNum}
     likeNum: ${signin_bbs_likeNum}
-  # 云游戏（当前只支持云原神）；默认开：只在已授权账号上参与，未授权算未参与
+  # 云游戏：默认开；只签该账号有对应游戏 CK 的那款（云星铁每版本一次性补满 10 小时，不做每日签到）
   cloud:
     genshin: ${signin_cloud_genshin}
+    zzz: ${signin_cloud_zzz}
   # 自动签到完成后是否在群内通知（关闭后只发 master 私聊）
   notifyGroup: ${signin_notifyGroup}
   # 签到报告发送的目标群号，逗号分隔，为空则只发 master

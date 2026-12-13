@@ -10,14 +10,36 @@
  * 没有参与任何链路的人不进统计；没有 yunToken 的云游戏算「没参与」，不算失败。
  */
 import { GAME_INFO } from '../../model/signin/client.js'
+import { CLOUD_GAMES } from '../../model/signin/cloudGame.js'
 
 const GAMES = ['gs', 'sr', 'zzz']
+/** 云游戏链路（按 CLOUD_GAMES 注册顺序出报告）；云星铁不做每日签到，故不在这里 */
+const CLOUD_KEYS = Object.keys(CLOUD_GAMES)
 
 /** 需要本人重新扫码的失败文案（群/个人都只用这一句） */
 export const RESCAN_TEXT = '登录已失效，请重新 #扫码登录'
 
 /** 云游戏固定提示 */
 export const CLOUD_TIP = '云游戏签到需 #云游戏扫码登陆'
+
+/**
+ * 是否有任一云游戏签到开着
+ * @param {object} [config] signin 配置
+ * @returns {boolean}
+ */
+export function anyCloudEnabled (config = {}) {
+  return CLOUD_KEYS.some(key => config.cloud?.[key] === true)
+}
+
+/**
+ * 该用户本轮云游戏是否「全都没参与」（用于汇总日志）
+ * @param {object} [result] signUser 的返回值
+ * @returns {boolean}
+ */
+export function cloudAllSkipped (result = {}) {
+  const items = CLOUD_KEYS.map(key => result.cloud?.[key]).filter(Boolean)
+  return items.length > 0 && items.every(item => item.status === 'skipped')
+}
 
 /**
  * 单个结果单元的归类
@@ -49,7 +71,10 @@ export function classifyUser (r = {}) {
   }
 
   if (r.bbs && r.bbs.status !== 'skipped') take(r.bbs.status, r.bbs.needsRescan)
-  if (r.cloud && r.cloud.status !== 'skipped') take(r.cloud.status, false)
+  for (const key of CLOUD_KEYS) {
+    const item = r.cloud?.[key]
+    if (item && item.status !== 'skipped') take(item.status, false)
+  }
 
   return {
     complete: ok > 0 && bad === 0,
@@ -77,7 +102,7 @@ export function summarize (results = []) {
     rescanUsers: [],
     games: {},
     bbs: { total: 0, signed: 0, already: 0, failed: 0, rescan: 0 },
-    cloud: { total: 0, signed: 0, already: 0, failed: 0 },
+    cloud: Object.fromEntries(CLOUD_KEYS.map(key => [key, { total: 0, signed: 0, already: 0, failed: 0 }])),
     /** 逐条失败（给日志与 master 用，含原文） */
     failures: []
   }
@@ -130,14 +155,16 @@ export function summarize (results = []) {
       }
     }
 
-    if (r.cloud && r.cloud.status !== 'skipped') {
-      const chain = agg.cloud
+    for (const key of CLOUD_KEYS) {
+      const item = r.cloud?.[key]
+      if (!item || item.status === 'skipped') continue
+      const chain = agg.cloud[key]
       chain.total++
-      if (r.cloud.status === 'ok') chain.signed++
-      else if (r.cloud.status === 'already') chain.already++
+      if (item.status === 'ok') chain.signed++
+      else if (item.status === 'already') chain.already++
       else {
         chain.failed++
-        agg.failures.push({ qq: String(r.qq), chain: 'cloud', retcode: r.cloud.retcode ?? null, message: r.cloud.message })
+        agg.failures.push({ qq: String(r.qq), chain: 'cloud', game: key, retcode: item.retcode ?? null, message: item.message })
       }
     }
   }
@@ -182,7 +209,12 @@ export function chainLines (agg, { withCloud = true } = {}) {
     lines.push(`${GAME_INFO[game].name} ${item.total} 个UID：${partsText(item)}`)
   }
   if (agg.bbs.total) lines.push(`社区 ${agg.bbs.total} 个Stoken：${partsText(agg.bbs)}`)
-  if (withCloud && agg.cloud.total) lines.push(`云原神 ${agg.cloud.total} 个UID：${cloudParts(agg.cloud)}`)
+  if (withCloud) {
+    for (const key of CLOUD_KEYS) {
+      const item = agg.cloud?.[key]
+      if (item?.total) lines.push(`${CLOUD_GAMES[key].name} ${item.total} 个UID：${cloudParts(item)}`)
+    }
+  }
   return lines
 }
 
@@ -225,7 +257,8 @@ export function buildGroupReport (agg, { date = '', cloudEnabled = false } = {})
 export function buildMasterReport (agg, { date = '', logHint = '', cloudEnabled = false } = {}) {
   const lines = [buildHeader(agg, date, { scope: 'master' }), '']
   lines.push(...chainLines(agg))
-  if (cloudEnabled && agg.cloud.total === 0) lines.push('', '云游戏：本轮没有已授权账号，未参与')
+  const cloudTotal = CLOUD_KEYS.reduce((sum, key) => sum + (agg.cloud?.[key]?.total || 0), 0)
+  if (cloudEnabled && cloudTotal === 0) lines.push('', '云游戏：本轮没有已授权账号，未参与')
   lines.push('', `需重新扫码 ${agg.rescanUsers.length} 个账号`)
   if (logHint) lines.push(`明细见日志：${logHint}`)
   return lines.join('\n')
@@ -263,17 +296,21 @@ export function buildPersonalReport (result = {}, { date = '', cloudEnabled = fa
   }
 
   pushChain('社区', result.bbs)
-  if (result.cloud && result.cloud.status === 'skipped' && cloudEnabled) {
-    lines.push('云原神：未授权（#云游戏扫码登陆）')
-  } else if (result.cloud && result.cloud.status !== 'skipped') {
-    const c = result.cloud
+  for (const key of CLOUD_KEYS) {
+    const c = result.cloud?.[key]
+    if (!c) continue
+    const name = CLOUD_GAMES[key].name
+    if (c.status === 'skipped') {
+      if (cloudEnabled) lines.push(`${name}：未授权（#云游戏扫码登陆）`)
+      continue
+    }
     if (c.status === 'ok') {
       const minutes = Number(c.gainMinutes || 0)
-      lines.push(`云原神：加时长${minutes > 0 ? ` ${minutes} 分钟` : ''}`)
+      lines.push(`${name}：加时长${minutes > 0 ? ` ${minutes} 分钟` : ''}`)
     } else if (c.status === 'already') {
-      lines.push('云原神：不加时长')
+      lines.push(`${name}：不加时长`)
     } else {
-      lines.push('云原神：失败')
+      lines.push(`${name}：失败`)
     }
   }
   return lines.join('\n')
@@ -299,9 +336,9 @@ export function buildStatus ({ user, config = {}, cloudAuthorized = false }) {
   const bbs = config.bbs || {}
   const tasks = [bbs.read && '看帖', bbs.like && '点赞', bbs.cancelLike && '取消点赞', bbs.share && '分享'].filter(Boolean)
   lines.push(`社区签到：${bbs.enable === false ? '关闭' : `开启（${tasks.length ? tasks.join('/') : '仅版块签到'}）`}`)
-  const cloudOn = config.cloud?.genshin === true
-  lines.push(cloudOn
-    ? `云游戏：云原神 开启（${cloudAuthorized ? '已授权' : '未授权，发 #云游戏扫码登陆'}）`
+  const cloudNames = CLOUD_KEYS.filter(key => config.cloud?.[key] === true).map(key => CLOUD_GAMES[key].name)
+  lines.push(cloudNames.length
+    ? `云游戏：${cloudNames.join('、')} 开启（${cloudAuthorized ? '已授权' : '未授权，发 #云游戏扫码登陆'}）`
     : '云游戏：关闭')
   lines.push(`定时：${config.schedule || '0 0 5 * * ?'}`)
   return lines.join('\n')

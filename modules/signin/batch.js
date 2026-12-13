@@ -14,6 +14,8 @@ import {
   buildMasterReport,
   buildGroupReport,
   summarize,
+  anyCloudEnabled,
+  cloudAllSkipped,
   RESCAN_TEXT
 } from './report.js'
 import { numericIds, sleepRandom } from '../../components/targets.js'
@@ -52,7 +54,7 @@ export function logResults (results = []) {
     logger?.info(`${LOG_PREFIX}[签到][失败] qq=${item.qq} ${where} kind=${item.needsRescan ? 'skInvalid' : 'failed'} retcode=${item.retcode ?? '-'} message=${String(item.message || '').slice(0, 120)}`)
   }
   let cloudSkipped = 0
-  for (const r of results) if (r.cloud?.status === 'skipped') cloudSkipped++
+  for (const r of results) if (cloudAllSkipped(r)) cloudSkipped++
   logger?.info(`${LOG_PREFIX}[签到][汇总] users=${agg.users} complete=${agg.complete} partial=${agg.partial} failed=${agg.failed} needRescan=${agg.rescanUsers.length} cloudSkipped=${cloudSkipped}`)
 }
 
@@ -102,7 +104,7 @@ export async function notifyStart (count, cfg = {}) {
  * @param {object} cfg signin 配置
  */
 export async function sendReports (results, cfg = {}) {
-  const cloudEnabled = cfg.cloud?.genshin === true
+  const cloudEnabled = anyCloudEnabled(cfg)
   const date = today()
   logResults(results)
 

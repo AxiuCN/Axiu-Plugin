@@ -15,7 +15,7 @@ import NoteUser from '../model/mys/NoteUser.js'
 import { getPluginConfig } from '../components/config.js'
 import { signUser, hasAnyCk } from '../modules/signin/runner.js'
 import { getCloudCookie } from '../model/cloudStore.js'
-import { buildStatus, buildPersonalReport } from '../modules/signin/report.js'
+import { buildStatus, buildPersonalReport, anyCloudEnabled } from '../modules/signin/report.js'
 import { runBatchSignin, logResults, today } from '../modules/signin/batch.js'
 import { tryAcquireUser, releaseUser } from '../modules/signin/lock.js'
 
@@ -70,7 +70,7 @@ export class SigninApp extends plugin {
       await e.reply('正在签到，请稍候…')
       const result = await signUser({ qq, user, config: cfg })
       logResults([result])
-      await e.reply(buildPersonalReport(result, { date: today(), cloudEnabled: cfg.cloud?.genshin === true }))
+      await e.reply(buildPersonalReport(result, { date: today(), cloudEnabled: anyCloudEnabled(cfg) }))
       return true
     } finally {
       releaseUser(qq)

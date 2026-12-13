@@ -233,9 +233,10 @@ export function randomDeviceId () {
  * 无实名要求（need_realperson=false）、无 x-rpc-aigis 风控；口径见 docs/模块-签到.md。
  * ------------------------------------------------------------------ */
 
-/** 自动凭据链的建码参数：每款游戏一套 passport app_id / game_biz */
+/** 自动凭据链的建码参数：每款游戏一套 passport app_id / game_biz（云星铁不做签到，故不登记） */
 export const CLOUD_AUTH_GAMES = {
-  genshin: { appId: 'c76ync6mutq8', biz: 'hk4e_cn' }
+  genshin: { appId: 'c76ync6mutq8', biz: 'hk4e_cn' },
+  zzz: { appId: 'd47umitaylmo', biz: 'nap_cn' }
 }
 
 /** App 侧「扫码确认」的身份（米游社 App，与建码那条链刻意不同） */

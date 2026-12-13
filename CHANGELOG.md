@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.12.1
+
+- **云绝区零接入签到**：与云原神同构的自动凭据（v2 stoken 自扫码）+ 信封缓存，参与条件同样是「该账号有绝区零 CK」；新增 `signin.cloud.zzz`（默认开）与锅巴开关，报告各自一行（`云原神 N 个UID` / `云绝区零 N 个UID`）。钱包在 `cg-nap-api.mihoyo.com/nap_cn/cg/wallet/wallet/get`（nap 那套头），**没有弹窗通知接口**——发放判定走 `send_freetime` 与二次读差值，已在上限时自然判「不加时长」，掉下来之后次日读钱包补发。
+- **云星铁不做每日签到，并纠正 2.12.0 的混淆**：畅玩卡（`play_card`）与免费时长（`free_time`）是**两套机制**，三家都有畅玩卡；差别在免费时长——云原神 / 云绝区零每天 15 分钟，**云星铁是每个版本一次性补满 10 小时（600 分钟）**，日常读钱包永远没有增量，做成签到只是空转。（2.12.0 里「600 来自畅玩卡」的说法作废，以本条为准。）
+- 测试：`cloud-auto` 45 → 52（云绝区零信封 `ai=12`/`bi=nap_cn` 与 si、建码 passport `d47umitaylmo`、换票打 nap-sdk、钱包走 cg-nap-api 且不发通知请求）；`signin-cloud` 67（注册表按两款断言、runner 循环接线）；`signin-report` 61（两款分别计数与分行、`#签到状态` 点名）；`signin-runner-users` 20；全量 59 套通过。
+
 ## 2.12.0
 
 - **云原神签到不再需要手工扫码**：用已存的米游社 v2 stoken「自扫自的登录码」换云游戏凭据——`web/createQRLogin(token_type=4)` → `app/scanQRLogin` + `app/confirmQRLogin`（App 身份 + stoken 冒充本人确认）→ `web/queryQRLoginStatus` 拿网页会话 → `combo/granter/login/webLogin` 换 combo 信封。`#扫码登录` 过的账号直接能签，`#云游戏扫码登录` 退为兜底（stoken 过期 / 风控 / 未实名时仍可用）。2026-12-14 真机取证：五步全 `retcode 0`，无实名要求、无 `x-rpc-aigis`，一轮三游戏 15 个请求未触发频控。

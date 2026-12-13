@@ -23,7 +23,7 @@ const completeUser = {
   qq: '10001',
   games: { gs: { total: 2, signed: 1, already: 1, failed: [] } },
   bbs: { status: 'ok', message: '成功 2、已签 0、失败 0', points: { canGet: 20 } },
-  cloud: { status: 'skipped', reason: 'no-token', message: '未授权云游戏' }
+  cloud: { genshin: { status: 'skipped', reason: 'no-token', message: '未授权云游戏' } }
 }
 
 /** 部分成功：星铁成功、社区失败（验证码），云游戏已签 */
@@ -31,7 +31,7 @@ const partialUser = {
   qq: '10002',
   games: { sr: { total: 1, signed: 1, already: 0, failed: [] } },
   bbs: { status: 'failed', message: '大别野：触发验证码', retcode: 1034 },
-  cloud: { status: 'already', message: '未获得免费时长' }
+  cloud: { genshin: { status: 'already', message: '未获得免费时长' } }
 }
 
 /** 失败：游戏 sk 失效（需重扫码） */
@@ -39,7 +39,7 @@ const failedUser = {
   qq: '10003',
   games: { gs: { total: 1, signed: 0, already: 0, failed: [{ uid: '100000009', message: '登录已失效', retcode: -100, needsRescan: true }] } },
   bbs: { status: 'failed', message: '任务列表：登录失效(-100)', retcode: -100, needsRescan: true },
-  cloud: { status: 'skipped', reason: 'no-token', message: '未授权云游戏' }
+  cloud: { genshin: { status: 'skipped', reason: 'no-token', message: '未授权云游戏' } }
 }
 
 console.log('=== 用户三分类 ===')
@@ -50,9 +50,9 @@ console.log('=== 用户三分类 ===')
   check('部分成功：有成功也有失败', b.partial && !b.complete && !b.failed, JSON.stringify(b))
   const c = classifyUser(failedUser)
   check('失败：全失败且标记需重扫码', c.failed && c.needsRescan, JSON.stringify(c))
-  const d = classifyUser({ qq: '1', games: {}, bbs: { status: 'skipped' }, cloud: { status: 'skipped' } })
+  const d = classifyUser({ qq: '1', games: {}, bbs: { status: 'skipped' }, cloud: { genshin: { status: 'skipped' } } })
   check('全部未参与 → empty（不进统计）', d.empty, JSON.stringify(d))
-  check('云游戏未授权不算失败', classifyUser({ ...failedUser, cloud: { status: 'skipped' } }).failed)
+  check('云游戏未授权不算失败', classifyUser({ ...failedUser, cloud: { genshin: { status: 'skipped' }, zzz: { status: 'skipped' } } }).failed)
 }
 
 console.log('=== 汇总 ===')
@@ -62,9 +62,13 @@ console.log('=== 汇总 ===')
   check('三分类计数', agg.complete === 1 && agg.partial === 1 && agg.failed === 1, JSON.stringify(agg))
   check('需重扫码名单', agg.rescanUsers.join(',') === '10003', JSON.stringify(agg.rescanUsers))
   check('原神 UID 汇总', agg.games.gs.total === 3 && agg.games.gs.signed === 1 && agg.games.gs.already === 1 && agg.games.gs.failed === 1, JSON.stringify(agg.games.gs))
-  check('云游戏只算参与账号', agg.cloud.total === 1 && agg.cloud.already === 1, JSON.stringify(agg.cloud))
+  check('云游戏只算参与账号（按游戏分别统计）', agg.cloud.genshin.total === 1 && agg.cloud.genshin.already === 1 && agg.cloud.zzz.total === 0, JSON.stringify(agg.cloud))
   check('失败明细带 retcode（只给日志）', agg.failures.some(f => f.retcode === -100 && f.needsRescan), JSON.stringify(agg.failures))
   check('未参与用户不进任何分类', summarize([{ qq: '2', games: {}, bbs: null, cloud: null }]).users === 0)
+  const both = summarize([{ qq: '3', games: {}, bbs: null, cloud: { genshin: { status: 'ok', gainMinutes: 15 }, zzz: { status: 'already' } } }])
+  check('两款云游戏分别计数', both.cloud.genshin.signed === 1 && both.cloud.zzz.already === 1, JSON.stringify(both.cloud))
+  const bothLines = chainLines(both).join('\n')
+  check('两款云游戏各出一行', bothLines.includes('云原神 1 个UID：加时长 1') && bothLines.includes('云绝区零 1 个UID：不加时长 1'), bothLines)
 }
 
 console.log('=== 群报告 ===')
@@ -102,12 +106,14 @@ console.log('=== 个人回复 ===')
   check('个人：失效只给行动项', bad.includes(`原神：${RESCAN_TEXT}`) && !bad.includes('retcode') && !bad.includes('-100'), bad)
   const partial = buildPersonalReport(partialUser, { date: 'd', cloudEnabled: true })
   check('个人：失败不出现接口原文', !/触发验证码/.test(partial), partial)
-  const gained = buildPersonalReport({ ...completeUser, cloud: { status: 'ok', gainMinutes: 15 } }, { date: 'd', cloudEnabled: true })
+  const gained = buildPersonalReport({ ...completeUser, cloud: { genshin: { status: 'ok', gainMinutes: 15 } } }, { date: 'd', cloudEnabled: true })
   check('个人：云原神加时长带分钟数', gained.includes('云原神：加时长 15 分钟'), gained)
-  const noGain = buildPersonalReport({ ...completeUser, cloud: { status: 'already', message: '未获得' } }, { date: 'd', cloudEnabled: true })
+  const noGain = buildPersonalReport({ ...completeUser, cloud: { genshin: { status: 'already', message: '未获得' } } }, { date: 'd', cloudEnabled: true })
   check('个人：云原神不加时长', noGain.includes('云原神：不加时长'), noGain)
-  const cloudFail = buildPersonalReport({ ...completeUser, cloud: { status: 'failed', message: '钱包接口失败' } }, { date: 'd', cloudEnabled: true })
+  const cloudFail = buildPersonalReport({ ...completeUser, cloud: { genshin: { status: 'failed', message: '钱包接口失败' } } }, { date: 'd', cloudEnabled: true })
   check('个人：云原神失败只说失败', cloudFail.trim().endsWith('云原神：失败'), cloudFail)
+  const zzzOnly = buildPersonalReport({ ...completeUser, cloud: { zzz: { status: 'ok', gainMinutes: 15 } } }, { date: 'd', cloudEnabled: true })
+  check('个人：云绝区零单独一行', zzzOnly.includes('云绝区零：加时长 15 分钟'), zzzOnly)
 }
 
 console.log('=== 发送工具 ===')
@@ -127,6 +133,8 @@ console.log('=== 状态文本 ===')
   check('原神显示 CK 与 UID 数', text.includes('原神：CK 已绑定，2 个 UID'), text)
   check('星铁显示未绑定', text.includes('星铁：未绑定 CK'))
   check('云游戏开关与未授权提示', text.includes('云游戏：云原神 开启') && text.includes('#云游戏扫码登陆'), text)
+  const bothOn = buildStatus({ user, config: { bbs: { enable: false }, cloud: { genshin: true, zzz: true } } })
+  check('两款云游戏都开时点名', bothOn.includes('云游戏：云原神、云绝区零 开启'), bothOn)
   const off = buildStatus({ user, config: { bbs: { enable: false }, cloud: {} } })
   check('社区关闭 / 云游戏关闭', off.includes('社区签到：关闭') && off.includes('云游戏：关闭'), off)
 }

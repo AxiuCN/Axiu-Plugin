@@ -67,6 +67,31 @@ export const CLOUD_GAMES = {
       'x-rpc-device_id': deviceId,
       'x-rpc-combo_token': comboToken
     })
+  },
+  // 云绝区零：每天一次 15 分钟，和云原神同构；没有弹窗通知，只能按「send_freetime / 二次读差值」判发
+  zzz: {
+    key: 'zzz',
+    name: '云绝区零',
+    gameBiz: 'nap_cn',
+    sdkHost: 'https://nap-sdk.mihoyo.com',
+    loginPath: '/nap_cn/combo/granter/login/webLogin',
+    comboAppId: 12,
+    comboChannelId: 1,
+    comboKey: '8844b676f3268c082a56021d9f47a206',
+    origin: '',
+    referer: '',
+    miReferrer: '',
+    walletUrl: 'https://cg-nap-api.mihoyo.com/nap_cn/cg/wallet/wallet/get?cost_method=0&get_type=0',
+    notifyUrl: '',
+    walletHeaders: (comboToken, deviceId) => ({
+      accept: 'application/json',
+      'x-rpc-combo_token': comboToken,
+      'x-rpc-client_type': '2',
+      'x-rpc-app_version': '3.3.0',
+      'x-rpc-cg_game_biz': 'nap_cn',
+      'x-rpc-op_biz': 'clgm_nap-cn',
+      'x-rpc-device_id': deviceId
+    })
   }
 }
 
@@ -120,8 +145,8 @@ export async function verifyForGame ({ ck, deviceId = '', gameKey = 'genshin' })
     method: 'POST',
     headers: {
       cookie: ck,
-      origin: game.origin,
-      referer: game.referer,
+      ...(game.origin ? { origin: game.origin } : {}),
+      ...(game.referer ? { referer: game.referer } : {}),
       'x-rpc-app_id': PASSPORT_APP_ID,
       'x-rpc-sdk_version': SDK_VERSION,
       'x-rpc-client_type': COMBO_CLIENT_TYPE,
@@ -152,8 +177,8 @@ export async function webLogin ({ ck, deviceId = '', gameKey = 'genshin', client
     headers: {
       'content-type': 'application/json',
       cookie: ck,
-      origin: game.origin,
-      referer: game.referer,
+      ...(game.origin ? { origin: game.origin } : {}),
+      ...(game.referer ? { referer: game.referer } : {}),
       'x-rpc-client_type': clientType,
       'x-rpc-game_biz': game.gameBiz,
       'x-rpc-channel_id': String(game.comboChannelId),
@@ -244,6 +269,8 @@ export async function getWallet ({ comboToken, deviceId = '', gameKey = 'genshin
  */
 export async function getNotifications ({ comboToken, deviceId = '', gameKey = 'genshin', status = 'NotificationStatusUnread' }) {
   const game = resolveCloudGame(gameKey)
+  // 只有云原神有弹窗通知；其余游戏按钱包字段判发，不请求
+  if (!game.notifyUrl) return { retcode: -1, list: [] }
   const url = game.notifyUrl.replace(/status=[^&]*/, 'status=' + status)
   const res = await requestJson(url, { headers: game.walletHeaders(comboToken, deviceId) })
   const json = res.json || {}

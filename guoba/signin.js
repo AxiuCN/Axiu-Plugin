@@ -97,7 +97,13 @@ export function getSchema () {
     {
       field: 'signin.cloud.genshin',
       label: '云原神签到',
-      bottomHelpMessage: '需先发 #云游戏扫码登陆 授权一次（combo_token 由网页会话现换）',
+      bottomHelpMessage: '只签绑定了原神 CK 的账号；凭据用 v2 stoken 自动获取，失败才回落到 #云游戏扫码登陆',
+      component: 'Switch'
+    },
+    {
+      field: 'signin.cloud.zzz',
+      label: '云绝区零签到',
+      bottomHelpMessage: '只签绑定了绝区零 CK 的账号；每日 15 分钟，凭据同上',
       component: 'Switch'
     },
 

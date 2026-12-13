@@ -18,6 +18,7 @@ import {
 } from '../model/cloudAuth.js'
 import { webLogin } from '../model/signin/cloudGenshin.js'
 import { saveCloudCookie } from '../model/cloudStore.js'
+import { anyCloudEnabled } from '../modules/signin/report.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
@@ -56,7 +57,7 @@ export class CloudQrApp extends plugin {
   async cloudQrLogin (e) {
     const cfg = getPluginConfig()?.signin || {}
     // 允许先授权后开开关：开关只管签到，不影响这次授权
-    const cloudEnabled = cfg.cloud?.genshin === true
+    const cloudEnabled = anyCloudEnabled(cfg)
 
     const deviceId = cloudDeviceId(e.user_id)
     const guardKey = 'Axiu-Plugin:cloudQr:' + e.user_id

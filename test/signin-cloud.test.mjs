@@ -29,15 +29,18 @@ globalThis.fetch = async (url, options = {}) => {
 const { buildComboToken, signCloudGenshin, parseDailyReward, CLOUD_GAMES } = await importMod('model/signin/cloudGenshin.js')
 const { getPluginConfig } = await importMod('components/config.js')
 
-console.log('=== 只启用云原神 ===')
+console.log('=== 云游戏注册：云原神 + 云绝区零（云星铁不做） ===')
 {
-  check('CLOUD_GAMES 只有 genshin', Object.keys(CLOUD_GAMES).join(',') === 'genshin', Object.keys(CLOUD_GAMES).join(','))
+  check('CLOUD_GAMES 有 genshin 与 zzz', Object.keys(CLOUD_GAMES).join(',') === 'genshin,zzz', Object.keys(CLOUD_GAMES).join(','))
+  check('云星铁不注册（每版本一次补满 10 小时，不做每日签到）', !('starrail' in CLOUD_GAMES), Object.keys(CLOUD_GAMES).join(','))
   const cloud = getPluginConfig().signin.cloud
-  check('配置里没有 cloud.zzz', !('zzz' in cloud), JSON.stringify(cloud))
+  check('配置里 cloud.zzz 默认开', cloud.zzz === true, JSON.stringify(cloud))
+  check('配置里没有 cloud.starrail', !('starrail' in cloud), JSON.stringify(cloud))
   const runner = fs.readFileSync(mod('modules/signin/runner.js'), 'utf8')
-  check('runner 不再有云绝区零分支', !runner.includes('cloudZzz') && !runner.includes("gameKey: 'zzz'"), '')
+  check('runner 按游戏循环且不含星铁', runner.includes("[['genshin', 'gs'], ['zzz', 'zzz']]") && !runner.includes('starrail'), '')
   const game = fs.readFileSync(mod('model/signin/cloudGame.js'), 'utf8')
-  check('cloudGame 没有 zzz 参数表', !/^  zzz: \{/m.test(game), '')
+  check('cloudGame 有 zzz 参数表', /^  zzz: \{/m.test(game), '')
+  check('云绝区零钱包走 cg-nap-api', game.includes('cg-nap-api.mihoyo.com/nap_cn/cg/wallet/wallet/get'), '')
 }
 
 console.log('=== combo_token 组装（对齐抓包 fixture） ===')

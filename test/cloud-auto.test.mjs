@@ -179,6 +179,36 @@ console.log('=== 签到集成：自动凭据 / 缓存 / 回退 ===')
   check('自动链失效但旧会话还活着 → 仍能签', fallback.status === 'signed' && fallback.credential === 'ck', JSON.stringify({ status: fallback.status, credential: fallback.credential }))
 }
 
+console.log('=== 云绝区零：信封与钱包 ===')
+{
+  const zzzRoutes = {
+    createQRLogin: { retcode: 0, data: { ticket: 'TK-Z' } },
+    scanQRLogin: { retcode: 0, data: {} },
+    confirmQRLogin: { retcode: 0, data: {} },
+    queryQRLoginStatus: { retcode: 0, data: { status: 'Confirmed' }, __setCookie: SESSION },
+    webLogin: { retcode: 0, data: { open_id: STUID, combo_token: 'v2_zzz' } },
+    'wallet/get': { retcode: 0, data: { free_time: { free_time: 300, send_freetime: 15 }, play_card: { short_msg: '' } } },
+    listNotifications: { retcode: 0, data: { list: [] } }
+  }
+  calls.length = 0
+  routes = zzzRoutes
+  const res = await fetchAutoComboToken({ gameKey: 'zzz', stuid: STUID, stoken: 'v2_s', mid: 'M', deviceId: 'DEV-1' })
+  const zsi = crypto.createHmac('sha256', '8844b676f3268c082a56021d9f47a206')
+    .update('app_id=12&channel_id=1&combo_token=v2_zzz&open_id=' + STUID).digest('hex')
+  check('信封 ai=12 / bi=nap_cn', res.ok && res.token === 'ai=12;ci=1;oi=' + STUID + ';ct=v2_zzz;si=' + zsi + ';bi=nap_cn', String(res.token))
+  check('建码用绝区零 passport app_id', calls[0].options.headers['x-rpc-app_id'] === 'd47umitaylmo', String(calls[0].options.headers['x-rpc-app_id']))
+  check('换票打 nap-sdk 域', calls.some(c => c.url.startsWith('https://nap-sdk.mihoyo.com/nap_cn/')), calls.map(c => c.url).join(','))
+
+  calls.length = 0
+  routes = zzzRoutes
+  const signed = await signCloudGame({ gameKey: 'zzz', auto: { stuid: STUID, stoken: 'v2_s', mid: 'M' }, deviceId: 'DEV-1', pace: false })
+  const wallet = calls.find(c => c.url.includes('wallet/get'))
+  check('钱包走 cg-nap-api', String(wallet?.url).startsWith('https://cg-nap-api.mihoyo.com/nap_cn/cg/wallet/wallet/get'), String(wallet?.url))
+  check('钱包头是 nap 那套', wallet?.options?.headers?.['x-rpc-cg_game_biz'] === 'nap_cn' && wallet?.options?.headers?.['x-rpc-op_biz'] === 'clgm_nap-cn', JSON.stringify(wallet?.options?.headers || {}))
+  check('没有弹窗通知也判得出签到（send_freetime=15）', signed.status === 'signed' && signed.gainMinutes === 15, JSON.stringify({ status: signed.status, gain: signed.gainMinutes }))
+  check('云绝区零不发通知请求', !calls.some(c => c.url.includes('listNotifications')), calls.map(c => c.url.split('/').pop()).join(','))
+}
+
 console.log('=== 信封落盘 ===')
 {
   check('初始为空', getCloudToken('90001', STUID) === '')
@@ -209,7 +239,10 @@ console.log('=== 模块自洽：签名与参数表 ===')
   check('自动链不调用 webVerifyForGame（stoken 在那里一律 -100）', autoFn.length > 0 && !autoFn.includes('verifyForGame'),
     autoFn.length ? '' : '没找到函数')
   const auth = fs.readFileSync(mod('model/cloudAuth.js'), 'utf8')
-  check('自动链只注册云原神', /CLOUD_AUTH_GAMES = \{\s*genshin:/.test(auth) && !/CLOUD_AUTH_GAMES = \{[\s\S]{0,80}zzz:/.test(auth), '')
+  const authTable = /CLOUD_AUTH_GAMES = \{([\s\S]*?)\n\}/.exec(auth)?.[1] || ''
+  check('自动链注册原神与绝区零、不注册星铁',
+    authTable.includes("genshin: { appId: 'c76ync6mutq8'") && authTable.includes("zzz: { appId: 'd47umitaylmo'") &&
+    !authTable.includes('starrail'), authTable)
   check('App 侧扫码身份与建码身份不同', auth.includes("const QR_APP_ID = 'bll8iq97cem8'") && auth.includes("'x-rpc-client_type': '22'"), '')
 }
 

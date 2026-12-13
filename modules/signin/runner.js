@@ -23,7 +23,7 @@ import { runBbs } from '../../model/signin/bbsSign.js'
 import { refreshCkByLtuid, findStokenByLtuid } from '../../model/mys/ckRefresh.js'
 import { solveGeetest } from '../../model/signin/captcha.js'
 import { getCloudCookie, getCloudToken, saveCloudToken, removeCloudToken } from '../../model/cloudStore.js'
-import { signCloudGame } from '../../model/signin/cloudGame.js'
+import { signCloudGame, resolveCloudGame } from '../../model/signin/cloudGame.js'
 import stokenStore from '../../model/stokenStore.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
@@ -179,53 +179,58 @@ export async function signUser ({ qq, user = null, config = {} }) {
     }
   }
 
-  // 云游戏（当前只支持云原神）
+  // 云游戏（云原神 / 云绝区零）
   //
-  // 参与条件两条：① `signin.cloud.genshin` 开着 ② 该账号有**原神 CK**——没有原神的人不需要云原神时长，
-  // 不拿别人的账号凑数。凭据来源见 docs/模块-签到.md 8.4：缓存 → v2 stoken 自扫码 → 旧扫码会话兜底。
-  const cloudCk = owner.getMysUser('gs')?.ck
-  if (config.cloud?.genshin === true && cloudCk) {
+  // 参与条件两条：① 该游戏的 `signin.cloud.<game>` 开着 ② 该账号有**对应游戏的 CK**。
+  // 凭据来源见 docs/模块-签到.md 8.4：缓存 → v2 stoken 自扫码 → 旧扫码会话兜底。
+  // 云星铁不做：每版本一次性补满 10 小时（600 分钟），日常读钱包看不到增量。
+  const CLOUD_GAMES = [['genshin', 'gs'], ['zzz', 'zzz']]
+  const wanted = CLOUD_GAMES.filter(([key, ckGame]) => config.cloud?.[key] === true && owner.getMysUser(ckGame)?.ck)
+  if (wanted.length) {
     const mys = GAMES.map(game => owner.getMysUser(game)).find(item => item?.ltuid)
     const stuid = mys?.ltuid ? String(mys.ltuid) : ''
-    if (!stuid) {
-      result.cloud = { status: 'skipped', reason: 'no-token', message: '未授权云游戏' }
-    } else {
-      // 自动凭据只要 v2 stoken + mid：两者齐了才走自扫码，否则回落到手工扫码会话
-      const stokens = await stokenStore.getUserStoken(result.qq)
-      // 只按 stuid 匹配：uid 是游戏 UID，与 ltuid 撞号时会误用别人的 stoken
-      const entry = Object.values(stokens || {}).find(item => String(item?.stuid || '') === stuid)
-      const auto = entry?.stoken && String(entry.stoken).startsWith('v2_') && entry.mid
-        ? { stuid, stoken: String(entry.stoken), mid: String(entry.mid) }
-        : null
-      const session = getCloudCookie(result.qq, stuid)
-      if (!auto && !session) {
-        result.cloud = { status: 'skipped', reason: 'no-token', message: '未授权云游戏' }
+    // 自动凭据只要 v2 stoken + mid：两者齐了才走自扫码，否则回落到手工扫码会话
+    const stokens = stuid ? await stokenStore.getUserStoken(result.qq) : {}
+    // 只按 stuid 匹配：uid 是游戏 UID，与 ltuid 撞号时会误用别人的 stoken
+    const entry = Object.values(stokens || {}).find(item => String(item?.stuid || '') === stuid)
+    const auto = entry?.stoken && String(entry.stoken).startsWith('v2_') && entry.mid
+      ? { stuid, stoken: String(entry.stoken), mid: String(entry.mid) }
+      : null
+    const session = stuid ? getCloudCookie(result.qq, stuid) : ''
+    const cloud = {}
+    for (let i = 0; i < wanted.length; i++) {
+      const [key] = wanted[i]
+      const gameName = resolveCloudGame(key).name
+      if (i > 0) await pause()
+      if (!stuid || (!auto && !session)) {
+        cloud[key] = { status: 'skipped', reason: 'no-token', message: '未授权云游戏' }
+        continue
+      }
+      const ret = await signCloudGame({
+        gameKey: key,
+        ck: session,
+        auto,
+        cachedToken: getCloudToken(result.qq, stuid, key),
+        pace
+      })
+      // 换出来的信封存下来：下一次签到直接复用，不重复打 5 个请求
+      if (ret.token) saveCloudToken(result.qq, stuid, key, ret.token)
+      logger?.info('[Axiu-Plugin][签到] ' + gameName + ' 凭据=' + (ret.credential || '-') + ' status=' + ret.status +
+        ' stuid=' + stuid + ' free_time=' + (ret.freeMinutes ?? '-'))
+      if (ret.status === 'ckExpired') {
+        removeCloudToken(result.qq, stuid, key)
+        cloud[key] = { status: 'failed', message: gameName + '授权已过期', retcode: ret.retcode ?? null }
       } else {
-        const ret = await signCloudGame({
-          gameKey: 'genshin',
-          ck: session,
-          auto,
-          cachedToken: getCloudToken(result.qq, stuid, 'genshin'),
-          pace
-        })
-        // 换出来的信封存下来：下一次签到直接复用，不重复打 5 个请求
-        if (ret.token) saveCloudToken(result.qq, stuid, 'genshin', ret.token)
-        logger?.info('[Axiu-Plugin][签到] 云原神 凭据=' + (ret.credential || '-') + ' status=' + ret.status +
-          ' stuid=' + stuid + ' free_time=' + (ret.freeMinutes ?? '-'))
-        if (ret.status === 'ckExpired') {
-          removeCloudToken(result.qq, stuid, 'genshin')
-          result.cloud = { status: 'failed', message: '云原神授权已过期', retcode: ret.retcode ?? null }
-        } else {
-          result.cloud = {
-            status: ret.status === 'signed' ? 'ok' : (ret.status === 'none' ? 'already' : 'failed'),
-            message: ret.message,
-            retcode: ret.retcode ?? null,
-            freeMinutes: ret.freeMinutes ?? null,
-            gainMinutes: ret.gainMinutes ?? null
-          }
+        cloud[key] = {
+          status: ret.status === 'signed' ? 'ok' : (ret.status === 'none' ? 'already' : 'failed'),
+          message: ret.message,
+          retcode: ret.retcode ?? null,
+          freeMinutes: ret.freeMinutes ?? null,
+          gainMinutes: ret.gainMinutes ?? null
         }
       }
     }
+    result.cloud = Object.keys(cloud).length ? cloud : null
   }
 
   return result
