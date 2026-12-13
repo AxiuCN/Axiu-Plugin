@@ -109,4 +109,62 @@ console.log('=== 社区版块 gids 分割 ===')
   check('没有把 \\s 写成 s 的旧写法', !/split\(\/\[,，s\]\+\/\)/.test(src), '')
 }
 
+console.log('=== 云原神参与条件：该账号要有原神 CK ===')
+{
+  const stokenDir = path.dirname(tmpFile('signin-runner-stoken/x.yaml'))
+  fs.rmSync(stokenDir, { recursive: true, force: true })
+  fs.mkdirSync(stokenDir, { recursive: true })
+  process.env.AXIU_STOKEN_DIR = stokenDir + '/'
+  process.env.AXIU_CLOUD_DIR = stokenDir + '/cloud/'
+  const writeStoken = (qq, stuid, uid) => fs.writeFileSync(stokenDir + '/' + qq + '.yaml',
+    JSON.stringify({ [uid]: { stuid, stoken: 'v2_fixture', mid: 'MID', uid } }), 'utf8')
+
+  const cloudCalls = []
+  globalThis.fetch = async (url, options = {}) => {
+    const u = String(url)
+    cloudCalls.push(u)
+    const payload = u.includes('createQRLogin') ? { retcode: 0, data: { ticket: 'TK' } }
+      : u.includes('queryQRLoginStatus') ? { retcode: 0, data: { status: 'Confirmed' } }
+      : u.includes('webLogin') ? { retcode: 0, data: { open_id: '97000004', combo_token: 'v2_ct' } }
+      : u.includes('wallet/get') ? { retcode: 0, data: { free_time: { free_time: 100, send_freetime: 15 }, coin: { coin_num: 0 } } }
+      : { retcode: 0, data: { list: [] } }
+    const setCookie = u.includes('queryQRLoginStatus')
+      ? ['account_id_v2=97000004; Path=/', 'ltoken_v2=v2_l; Path=/'] : []
+    return { ok: true, status: 200, text: async () => JSON.stringify(payload), headers: { getSetCookie: () => setCookie } }
+  }
+
+  const { signUser } = await importMod('modules/signin/runner.js')
+  const cloudOnly = { games: { gs: false, sr: false, zzz: false }, bbs: { enable: false }, cloud: { genshin: true }, pace: false }
+
+  // 只有星铁 CK：不该碰云原神（没有原神的人不需要云原神时长）
+  const srUser = await NoteUser.create('30003')
+  const srMys = await MysUser.create('97000003')
+  srMys.setCkData({ ck: 'ltuid=97000003;account_id=97000003;cookie_token=z;' })
+  srMys.addUid('100000003', 'sr')
+  await srMys.save()
+  await srUser.addMysUser(srMys)
+  writeStoken('30003', '97000003', '100000003')
+  cloudCalls.length = 0
+  const noGs = await signUser({ qq: '30003', config: cloudOnly })
+  check('没有原神 CK → 云原神不参与（cloud 为 null）', noGs.cloud === null, JSON.stringify(noGs.cloud))
+  check('一个云游戏请求都不发', cloudCalls.length === 0, cloudCalls.join(' | '))
+
+  // 有原神 CK + 有效 sk：自动绑定云凭据并完成签到
+  const gsUser = await NoteUser.create('30004')
+  const gsMys = await MysUser.create('97000004')
+  gsMys.setCkData({ ck: 'ltuid=97000004;account_id=97000004;cookie_token=z;' })
+  gsMys.addUid('100000004', 'gs')
+  await gsMys.save()
+  await gsUser.addMysUser(gsMys)
+  writeStoken('30004', '97000004', '100000004')
+  cloudCalls.length = 0
+  const withGs = await signUser({ qq: '30004', config: cloudOnly })
+  check('有原神 CK → 云原神参与并成功', withGs.cloud?.status === 'ok', JSON.stringify(withGs.cloud))
+  check('走了 stoken 自扫描（建码 + 换票）',
+    cloudCalls.some(u => u.includes('createQRLogin')) && cloudCalls.some(u => u.includes('webLogin')),
+    cloudCalls.map(u => u.split('/').pop()).join(','))
+  const cacheFile = path.join(process.env.AXIU_CLOUD_DIR, '30004.yaml')
+  check('信封写入缓存供下次复用', fs.existsSync(cacheFile) && fs.readFileSync(cacheFile, 'utf8').includes('tokens:'), String(cacheFile))
+}
+
 finish()

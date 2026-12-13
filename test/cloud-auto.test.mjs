@@ -201,9 +201,13 @@ console.log('=== 信封落盘 ===')
 
 console.log('=== 模块自洽：签名与参数表 ===')
 {
+  // 按函数边界切，不用正则匹配换行：Windows 上 Git 会把 LF 转成 CRLF，`\n}\n` 那种写法会假阴
   const src = fs.readFileSync(mod('model/signin/cloudGame.js'), 'utf8')
-  const autoFn = /export async function fetchAutoComboToken[\s\S]*?\n}\n/.exec(src)
-  check('自动链不调用 webVerifyForGame（stoken 在那里一律 -100）', !!autoFn && !autoFn[0].includes('verifyForGame'), autoFn ? '' : '没找到函数')
+  const start = src.indexOf('export async function fetchAutoComboToken')
+  const next = start < 0 ? -1 : src.indexOf('export async function', start + 1)
+  const autoFn = start < 0 ? '' : src.slice(start, next < 0 ? src.length : next)
+  check('自动链不调用 webVerifyForGame（stoken 在那里一律 -100）', autoFn.length > 0 && !autoFn.includes('verifyForGame'),
+    autoFn.length ? '' : '没找到函数')
   const auth = fs.readFileSync(mod('model/cloudAuth.js'), 'utf8')
   check('自动链只注册云原神', /CLOUD_AUTH_GAMES = \{\s*genshin:/.test(auth) && !/CLOUD_AUTH_GAMES = \{[\s\S]{0,80}zzz:/.test(auth), '')
   check('App 侧扫码身份与建码身份不同', auth.includes("const QR_APP_ID = 'bll8iq97cem8'") && auth.includes("'x-rpc-client_type': '22'"), '')

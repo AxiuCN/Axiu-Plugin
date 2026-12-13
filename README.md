@@ -57,7 +57,7 @@ JS 自实现（2.10.0 起不依赖 Python / MihoyoBBSTools），判定门是「�
 - 每天 5:00 自动签到（cron 可配，支持 `randomDelayMin` 随机延迟）
 - 报告分三层：群发本群成员统计 + 云游戏提示 + 需重新扫码的人（末尾 @ 本人）；master 私聊全局汇总；逐条 retcode 只写日志
 - 社区签到默认开启；看帖 / 点赞 / 分享默认关闭，可在锅巴单独打开
-- 云游戏签到（当前只支持云原神）默认开启：`#扫码登录` 过的账号会用 stoken 自动取得云游戏凭据并缓存，过期自动重换一次；手工 `#云游戏扫码登录` 退为兜底
+- 云游戏签到（当前只支持云原神）默认开启：**只对绑定了原神 CK 的账号参与**；`#扫码登录` 过的账号会用 stoken 自动取得云游戏凭据并缓存，过期自动重换一次；手工 `#云游戏扫码登录` 退为兜底
 - CK 失效会自动用 stoken 换票重试一次；换不到只记失败，不删你的凭据
 - 不需要 `#注册自动签到` / `#刷新自动签到` / `#删除签到`，也没有 `{qq}_n.yaml`
 - 配置在 `config/config.yaml` → `signin:`（schedule / games / bbs / cloud / notifyGroup / reportGroups / randomDelayMin）；旧版 `config/MihoyoBBSTools_config.yaml` 升级时自动删除
