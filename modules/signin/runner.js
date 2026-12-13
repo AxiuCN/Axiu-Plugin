@@ -22,8 +22,9 @@ import { signOne } from '../../model/signin/gameSign.js'
 import { runBbs } from '../../model/signin/bbsSign.js'
 import { refreshCkByLtuid, findStokenByLtuid } from '../../model/mys/ckRefresh.js'
 import { solveGeetest } from '../../model/signin/captcha.js'
-import { getCloudCookie } from '../../model/cloudStore.js'
+import { getCloudCookie, getCloudToken, saveCloudToken, removeCloudToken } from '../../model/cloudStore.js'
 import { signCloudGame } from '../../model/signin/cloudGame.js'
+import stokenStore from '../../model/stokenStore.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
 const GAMES = ['gs', 'sr', 'zzz']
@@ -178,23 +179,44 @@ export async function signUser ({ qq, user = null, config = {} }) {
     }
   }
 
-  // 云游戏（当前只支持云原神）：只对「已扫码授权」的账号参与，没授权算未参与（B 方案）
+  // 云游戏（当前只支持云原神）：有 v2 stoken 就自动取凭据，扫码会话退为兜底
   if (config.cloud?.genshin === true) {
     const mys = GAMES.map(game => owner.getMysUser(game)).find(item => item?.ltuid)
-    const cloudCk = mys?.ltuid ? getCloudCookie(result.qq, mys.ltuid) : ''
-    if (!mys?.ltuid || !cloudCk) {
+    const stuid = mys?.ltuid ? String(mys.ltuid) : ''
+    if (!stuid) {
       result.cloud = { status: 'skipped', reason: 'no-token', message: '未授权云游戏' }
     } else {
-      const ret = await signCloudGame({ gameKey: 'genshin', ck: cloudCk, pace })
-      if (ret.status === 'ckExpired') {
-        result.cloud = { status: 'failed', message: '云原神授权已过期', retcode: ret.retcode ?? null }
+      // 自动凭据只要 v2 stoken + mid：两者齐了才走自扫码，否则回落到手工扫码会话
+      const stokens = await stokenStore.getUserStoken(result.qq)
+      // 只按 stuid 匹配：uid 是游戏 UID，与 ltuid 撞号时会误用别人的 stoken
+      const entry = Object.values(stokens || {}).find(item => String(item?.stuid || '') === stuid)
+      const auto = entry?.stoken && String(entry.stoken).startsWith('v2_') && entry.mid
+        ? { stuid, stoken: String(entry.stoken), mid: String(entry.mid) }
+        : null
+      const cloudCk = getCloudCookie(result.qq, stuid)
+      if (!auto && !cloudCk) {
+        result.cloud = { status: 'skipped', reason: 'no-token', message: '未授权云游戏' }
       } else {
-        result.cloud = {
-          status: ret.status === 'signed' ? 'ok' : (ret.status === 'none' ? 'already' : 'failed'),
-          message: ret.message,
-          retcode: ret.retcode ?? null,
-          freeMinutes: ret.freeMinutes ?? null,
-          gainMinutes: ret.gainMinutes ?? null
+        const ret = await signCloudGame({
+          gameKey: 'genshin',
+          ck: cloudCk,
+          auto,
+          cachedToken: getCloudToken(result.qq, stuid, 'genshin'),
+          pace
+        })
+        // 换出来的信封存下来：下一次签到直接复用，不重复打 5 个请求
+        if (ret.token) saveCloudToken(result.qq, stuid, 'genshin', ret.token)
+        if (ret.status === 'ckExpired') {
+          removeCloudToken(result.qq, stuid, 'genshin')
+          result.cloud = { status: 'failed', message: '云原神授权已过期', retcode: ret.retcode ?? null }
+        } else {
+          result.cloud = {
+            status: ret.status === 'signed' ? 'ok' : (ret.status === 'none' ? 'already' : 'failed'),
+            message: ret.message,
+            retcode: ret.retcode ?? null,
+            freeMinutes: ret.freeMinutes ?? null,
+            gainMinutes: ret.gainMinutes ?? null
+          }
         }
       }
     }

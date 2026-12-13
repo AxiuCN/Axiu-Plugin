@@ -108,3 +108,70 @@ export function removeCloudCookie (qq, stuid) {
     return false
   }
 }
+/** 信封缓存的顶层键：与 stuid（纯数字）不冲突，老存档不用迁移 */
+const TOKENS_KEY = 'tokens'
+
+/**
+ * 读缓存的服务号信封（`ai=..;ci=1;oi=..;ct=..;si=..;bi=..`）
+ * @param {string|number} qq
+ * @param {string} stuid 米游社账号 ID
+ * @param {string} [game] 游戏键
+ * @returns {string} 没有返回空串
+ */
+export function getCloudToken (qq, stuid, game = 'genshin') {
+  if (!stuid) return ''
+  const all = getAllCloudAuth(qq)
+  const value = all?.[TOKENS_KEY]?.[String(stuid)]?.[game]?.value
+  return typeof value === 'string' ? value : ''
+}
+
+/**
+ * 保存信封
+ *
+ * 存完整信封而不是 combo_token：si 是本地算的，重算一次没有收益。
+ * @param {string|number} qq
+ * @param {string} stuid
+ * @param {string} [game]
+ * @param {string} token 信封
+ * @returns {boolean}
+ */
+export function saveCloudToken (qq, stuid, game = 'genshin', token = '') {
+  const value = String(token || '').trim()
+  if (!stuid || !value) return false
+  try {
+    const all = getAllCloudAuth(qq)
+    const tokens = all[TOKENS_KEY] && typeof all[TOKENS_KEY] === 'object' ? all[TOKENS_KEY] : {}
+    const account = tokens[String(stuid)] && typeof tokens[String(stuid)] === 'object' ? tokens[String(stuid)] : {}
+    tokens[String(stuid)] = { ...account, [game]: { value, updatedAt: new Date().toISOString() } }
+    all[TOKENS_KEY] = tokens
+    fs.writeFileSync(fileOf(qq), YAML.stringify(all), { encoding: 'utf8', mode: 0o600 })
+    return true
+  } catch (err) {
+    logger?.error('[Axiu-Plugin][云原神] 保存信封失败: ' + err.message)
+    return false
+  }
+}
+
+/**
+ * 删除某账号某游戏的缓存信封
+ * @param {string|number} qq
+ * @param {string} stuid
+ * @param {string} [game]
+ * @returns {boolean}
+ */
+export function removeCloudToken (qq, stuid, game = 'genshin') {
+  try {
+    const all = getAllCloudAuth(qq)
+    const tokens = all?.[TOKENS_KEY]
+    if (!tokens?.[String(stuid)]?.[game]) return false
+    delete tokens[String(stuid)][game]
+    if (!Object.keys(tokens[String(stuid)]).length) delete tokens[String(stuid)]
+    if (Object.keys(tokens).length) all[TOKENS_KEY] = tokens
+    else delete all[TOKENS_KEY]
+    fs.writeFileSync(fileOf(qq), YAML.stringify(all), { encoding: 'utf8', mode: 0o600 })
+    return true
+  } catch (err) {
+    logger?.error('[Axiu-Plugin][云原神] 删除信封失败: ' + err.message)
+    return false
+  }
+}

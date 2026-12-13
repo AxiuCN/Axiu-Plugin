@@ -9,7 +9,8 @@
  * 会话 cookie 存 data/cloud/<QQ>.yaml（见 model/cloudStore.js），签到直接复用。
  */
 import crypto from 'node:crypto'
-import { requestJson, uuidV3 } from './signin/client.js'
+import { requestJson, uuidV3, dsV2 } from './signin/client.js'
+import { passSalt } from './mys/passportTool.js'
 
 /** 云·原神在 passport 域的 app_id / 客户端类型（与 .dsh/yunyuanshen-api 取证一致） */
 export const CLOUD_APP_ID = 'c76ync6mutq8'
@@ -220,4 +221,134 @@ export async function probeCloudCandidates ({ candidates = [], deviceId }) {
 /** 随机 uuid（建码设备号兜底） */
 export function randomDeviceId () {
   return crypto.randomUUID()
+}
+
+/* ------------------------------------------------------------------
+ * 自动凭据：用已存的 v2 stoken 自扫自的登录码
+ *
+ * 云游戏要的是「网页登录会话」，stoken 直接喂 webVerifyForGame 会被判 -100。
+ * 通行证允许 App 侧替本人确认二维码：建一张 token_type=4 的码，用 stoken 冒充
+ * 「手机扫码 + 确认」，query 就下发这次的网页会话 cookie，之后照旧换 combo_token。
+ * 2026-12-14 真机取证（stuid=335986593）：原神 / 星铁 / 绝区零三款换票全部 retcode 0，
+ * 无实名要求（need_realperson=false）、无 x-rpc-aigis 风控；口径见 docs/模块-签到.md。
+ * ------------------------------------------------------------------ */
+
+/** 自动凭据链的建码参数：每款游戏一套 passport app_id / game_biz */
+export const CLOUD_AUTH_GAMES = {
+  genshin: { appId: 'c76ync6mutq8', biz: 'hk4e_cn' }
+}
+
+/** App 侧「扫码确认」的身份（米游社 App，与建码那条链刻意不同） */
+const QR_APP_ID = 'bll8iq97cem8'
+const QR_APP_VERSION = '2.102.1'
+const QR_ACCOUNT_VERSION = '1.3.1.2'
+
+/** 鉴权失败码 / 风控码：只有前者值得换凭据重试 */
+const AUTH_CODES = [-100, -101, -103, 10001, 10101, 10102, 10103]
+const RISK_CODES = [1034, -3101, -3503, 10035, 10041]
+
+/**
+ * 自动凭据链的网页头：不认 DS，只认 app_id + client_type 22
+ * @param {{deviceId: string, appId: string, biz: string}} p
+ * @returns {object}
+ */
+function webAuthHeaders ({ deviceId, appId, biz }) {
+  return {
+    'content-type': 'application/json',
+    origin: 'https://user.mihoyo.com',
+    referer: 'https://user.mihoyo.com/',
+    'x-rpc-app_id': appId,
+    'x-rpc-client_type': '22',
+    'x-rpc-device_id': deviceId,
+    'x-rpc-game_biz': biz
+  }
+}
+
+/**
+ * 建码（自动链）：token_type=4 只要「网页登录会话」这一档
+ * @param {{deviceId: string, appId: string, biz: string, tokenType?: number}} p
+ * @returns {Promise<{ok: boolean, ticket: string, retcode: number, message: string}>}
+ */
+export async function createCloudQrWeb ({ deviceId, appId, biz, tokenType = 4 }) {
+  const res = await requestJson(PASSPORT + '/account/ma-cn-passport/web/createQRLogin', {
+    method: 'POST',
+    headers: webAuthHeaders({ deviceId, appId, biz }),
+    body: JSON.stringify({ token_type: tokenType })
+  })
+  const data = res.json?.data || {}
+  return {
+    ok: Number(res.json?.retcode) === 0 && !!data.ticket,
+    ticket: String(data.ticket || ''),
+    retcode: Number(res.json?.retcode ?? -1),
+    message: String(res.json?.message || '')
+  }
+}
+
+/**
+ * 用 stoken 替本人「扫码 + 确认」
+ *
+ * 两个 stage 用同一份 body 与同一份 cookie，DS 也只需算一次。
+ * @param {{ticket: string, stuid: string, stoken: string, mid: string, deviceId: string}} p
+ * @returns {Promise<{ok: boolean, stage: string, reason: string, retcode: number, message: string}>}
+ */
+export async function confirmCloudQrByStoken ({ ticket, stuid, stoken, mid, deviceId }) {
+  const body = JSON.stringify({ ticket, token_types: [4] })
+  const headers = {
+    accept: 'application/json',
+    'content-type': 'application/json',
+    'user-agent': 'okhttp/4.8.0',
+    'x-rpc-app_id': QR_APP_ID,
+    'x-rpc-client_type': '2',
+    'x-rpc-game_biz': 'bbs_cn',
+    'x-rpc-app_version': QR_APP_VERSION,
+    'x-rpc-sdk_version': QR_ACCOUNT_VERSION,
+    'x-rpc-account_version': QR_ACCOUNT_VERSION,
+    'x-rpc-aigis': '',
+    'x-rpc-channel': 'appstore',
+    'x-rpc-device_id': deviceId,
+    'x-rpc-sys_version': '11',
+    DS: dsV2(passSalt, '', body),
+    cookie: 'stuid=' + stuid + '; stoken=' + stoken + '; mid=' + mid
+  }
+  for (const stage of ['scan', 'confirm']) {
+    const res = await requestJson(PASSPORT + '/account/ma-cn-passport/app/' + stage + 'QRLogin', {
+      method: 'POST',
+      headers,
+      body
+    })
+    const retcode = Number(res.json?.retcode ?? -1)
+    if (retcode !== 0) {
+      return {
+        ok: false,
+        stage,
+        retcode,
+        reason: AUTH_CODES.includes(retcode) ? 'credentials' : (RISK_CODES.includes(retcode) ? 'risk' : 'response'),
+        message: String(res.json?.message || '') || '接口无响应'
+      }
+    }
+  }
+  return { ok: true, stage: 'confirm', reason: '', retcode: 0, message: '' }
+}
+
+/**
+ * 查询扫码结果（自动链）：拿到的是这次下发的网页会话 cookie
+ * @param {{ticket: string, deviceId: string, appId: string, biz: string, tokenType?: number}} p
+ * @returns {Promise<{ok: boolean, status: string, realname: boolean, userInfo: object|null, setCookie: string[], retcode: number, message: string}>}
+ */
+export async function queryCloudQrWeb ({ ticket, deviceId, appId, biz, tokenType = 4 }) {
+  const res = await requestJson(PASSPORT + '/account/ma-cn-passport/web/queryQRLoginStatus', {
+    method: 'POST',
+    headers: webAuthHeaders({ deviceId, appId, biz }),
+    body: JSON.stringify({ ticket, token_type: tokenType })
+  })
+  const data = res.json?.data || {}
+  return {
+    ok: Number(res.json?.retcode) === 0,
+    status: String(data.status || ''),
+    realname: data.need_realperson === true || data.realname_info?.required === true,
+    userInfo: data.user_info || null,
+    setCookie: res.setCookie || [],
+    retcode: Number(res.json?.retcode ?? -1),
+    message: String(res.json?.message || '')
+  }
 }

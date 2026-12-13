@@ -14,7 +14,14 @@
  */
 import crypto from 'node:crypto'
 import { requestJson, uuidV3, ltuidFromCookie } from './client.js'
-import { mergeCookies } from '../cloudAuth.js'
+import {
+  mergeCookies,
+  cookieFromSetCookie,
+  createCloudQrWeb,
+  confirmCloudQrByStoken,
+  queryCloudQrWeb,
+  CLOUD_AUTH_GAMES
+} from '../cloudAuth.js'
 import { buildStokenCookie } from '../../components/mysCookie.js'
 
 /** passport 域的 app_id（webVerifyForGame 用，与云游戏 app_id 不是同一个） */
@@ -138,7 +145,7 @@ export async function verifyForGame ({ ck, deviceId = '', gameKey = 'genshin' })
  * @param {{ck: string, deviceId?: string, gameKey?: string}} p
  * @returns {Promise<{ok: boolean, retcode: number, openId: string, comboToken: string, message: string}>}
  */
-export async function webLogin ({ ck, deviceId = '', gameKey = 'genshin' }) {
+export async function webLogin ({ ck, deviceId = '', gameKey = 'genshin', clientType = COMBO_CLIENT_TYPE }) {
   const game = resolveCloudGame(gameKey)
   const res = await requestJson(game.sdkHost + game.loginPath, {
     method: 'POST',
@@ -147,7 +154,7 @@ export async function webLogin ({ ck, deviceId = '', gameKey = 'genshin' }) {
       cookie: ck,
       origin: game.origin,
       referer: game.referer,
-      'x-rpc-client_type': COMBO_CLIENT_TYPE,
+      'x-rpc-client_type': clientType,
       'x-rpc-game_biz': game.gameBiz,
       'x-rpc-channel_id': String(game.comboChannelId),
       'x-rpc-mdk_version': '2.57.0',
@@ -166,6 +173,55 @@ export async function webLogin ({ ck, deviceId = '', gameKey = 'genshin' }) {
     openId,
     comboToken,
     message: String(json.message || '')
+  }
+}
+
+
+/**
+ * 自动换票：用已存 v2 stoken 自扫自的登录码，换出 combo 信封
+ *
+ * 顺序与取证口径见 model/cloudAuth.js 的「自动凭据」注释。这条链**不调用**
+ * webVerifyForGame —— stoken 在那里会被判 -100，正是先前判「换不出票」的原因。
+ *
+ * @param {{gameKey?: string, stuid: string, stoken: string, mid: string, deviceId?: string}} p
+ * @returns {Promise<{ok: boolean, token?: string, stage: string, reason: string, retcode: number, message: string}>}
+ */
+export async function fetchAutoComboToken ({ gameKey = 'genshin', stuid, stoken, mid, deviceId }) {
+  const auth = CLOUD_AUTH_GAMES[gameKey]
+  const fail = (stage, reason, message, retcode = 0) => ({ ok: false, stage, reason, message, retcode })
+  if (!auth) return fail('precheck', 'unsupported', '该游戏未接入自动凭据')
+  if (!stuid || !stoken || !/^v2_/.test(stoken) || !mid) return fail('precheck', 'credentials', '缺少可用的 stoken / mid')
+  const device = deviceId || signinDeviceId(stuid)
+
+  const created = await createCloudQrWeb({ deviceId: device, appId: auth.appId, biz: auth.biz })
+  if (!created.ok || !created.ticket) return fail('create', 'response', '建码失败(' + created.retcode + ')', created.retcode)
+
+  const confirmed = await confirmCloudQrByStoken({ ticket: created.ticket, stuid, stoken, mid, deviceId: device })
+  if (!confirmed.ok) return fail(confirmed.stage, confirmed.reason, confirmed.message, confirmed.retcode)
+
+  const queried = await queryCloudQrWeb({ ticket: created.ticket, deviceId: device, appId: auth.appId, biz: auth.biz })
+  if (!queried.ok) return fail('query', 'response', queried.message, queried.retcode)
+  if (queried.realname) return fail('query', 'realname', '账号需要先完成实名')
+  if (queried.status !== 'Confirmed') return fail('query', 'response', '扫码状态异常(' + (queried.status || '空') + ')')
+
+  const session = cookieFromSetCookie(queried.setCookie)
+  if (!session) return fail('query', 'response', '没有拿到会话 cookie')
+  // 归属校验：服务端下发的 account_id 必须是本人，否则等于拿到了别人的会话
+  const owner = /(?:^|[;&]\s*)(?:account_id_v2|ltuid_v2|account_id|ltuid)=(\d+)/i.exec(session)
+  if (owner && owner[1] !== String(stuid)) return fail('query', 'credentials', '会话账号与 stuid 不一致')
+
+  const login = await webLogin({ ck: session, deviceId: device, gameKey, clientType: '22' })
+  if (!login.ok) {
+    return fail('combo', AUTH_RETCODES.includes(login.retcode) ? 'credentials' : 'response',
+      ('换票失败(' + login.retcode + ') ' + login.message).trim(), login.retcode)
+  }
+  return {
+    ok: true,
+    stage: 'combo',
+    reason: '',
+    retcode: 0,
+    message: '',
+    token: buildComboTokenFor(gameKey, { openId: login.openId, comboToken: login.comboToken })
   }
 }
 
@@ -316,53 +372,121 @@ export function signinDeviceId (stuid) {
 }
 
 /**
- * 云游戏签到（当前只启用云原神）
- * @param {{gameKey: string, ck: string, stoken?: object|null, deviceId?: string, pace?: boolean}} p
- * @returns {Promise<{status: 'signed'|'none'|'failed'|'ckExpired', message: string,
- *   freeMinutes?: number, playCard?: string, coin?: number, credential?: string}>}
+ * 取一份能用的 combo 信封
+ *
+ * 顺序：自动凭据（有 stoken 时）→ 旧扫码会话（ck / stoken cookie 变体）。
+ * 自动凭据失败不直接判死——旧会话还活着的话仍然能签。
+ * @param {{gameKey: string, ck: string, stoken: object|null, deviceId: string, auto: object|null}} p
+ * @returns {Promise<{ok: boolean, token: string, credential: string, reason: string, message: string, retcode: number}>}
  */
-export async function signCloudGame ({ gameKey = 'genshin', ck, stoken = null, deviceId = '', pace = true }) {
-  const game = resolveCloudGame(gameKey)
-  const device = deviceId || signinDeviceId(stoken?.stuid || ltuidFromCookie(ck))
-  const variants = cookieVariants({ ck, stoken })
+async function acquireComboToken ({ gameKey, ck, stoken, deviceId, auto }) {
+  const autoRes = auto
+    ? await fetchAutoComboToken({ gameKey, stuid: auto.stuid, stoken: auto.stoken, mid: auto.mid, deviceId })
+    : null
+  if (autoRes?.ok) return { ok: true, token: autoRes.token, credential: 'auto', reason: '', message: '', retcode: 0 }
 
-  let verified = { ok: false, retcode: -1, cookie: ck }
-  let credential = variants[0].label
-  for (const variant of variants) {
-    verified = await verifyForGame({ ck: variant.cookie, deviceId: device, gameKey: game.key })
-    credential = variant.label
-    if (!AUTH_RETCODES.includes(verified.retcode)) break
-  }
-
-  if (!verified.ok && AUTH_RETCODES.includes(verified.retcode)) {
-    return { status: 'ckExpired', message: '通行证会话失效(' + verified.retcode + '，凭据 ' + credential + ')', credential }
-  }
-
-  const loginCookie = verified.cookie || ck
-  const login = await webLogin({ ck: loginCookie, deviceId: device, gameKey: game.key })
-  if (!login.ok) {
-    const expired = AUTH_RETCODES.includes(login.retcode)
+  // 自动链没有可用凭据（或没给 auto）时才回落手工扫码会话：
+  // 两条都没有就必须判掉，否则 cookieVariants 会拿空 cookie 白打一轮接口
+  if (!ck && !stoken?.stoken) {
     return {
-      status: expired ? 'ckExpired' : 'failed',
-      message: expired
-        ? '登录状态失效(' + login.retcode + '，凭据 ' + credential + ')'
-        : ('换 combo_token 失败(' + login.retcode + ') ' + login.message).trim(),
-      credential
+      ok: false,
+      token: '',
+      credential: 'none',
+      reason: autoRes?.reason || 'credentials',
+      message: autoRes?.message || '没有可用的云游戏凭据',
+      retcode: autoRes?.retcode || 0
     }
   }
 
-  let comboToken = buildComboTokenFor(game.key, { openId: login.openId, comboToken: login.comboToken })
+  const variants = cookieVariants({ ck, stoken })
+  let verified = { ok: false, retcode: -1, cookie: ck }
+  let credential = variants[0].label
+  for (const variant of variants) {
+    verified = await verifyForGame({ ck: variant.cookie, deviceId, gameKey })
+    credential = variant.label
+    if (!AUTH_RETCODES.includes(verified.retcode)) break
+  }
+  if (!verified.ok && AUTH_RETCODES.includes(verified.retcode)) {
+    return {
+      ok: false, token: '', credential, reason: 'credentials', retcode: verified.retcode,
+      message: '通行证会话失效(' + verified.retcode + '，凭据 ' + credential + ')'
+    }
+  }
+
+  const login = await webLogin({ ck: verified.cookie || ck, deviceId, gameKey })
+  if (!login.ok) {
+    const expired = AUTH_RETCODES.includes(login.retcode)
+    return {
+      ok: false, token: '', credential,
+      reason: expired ? 'credentials' : 'response',
+      retcode: login.retcode,
+      message: expired
+        ? '登录状态失效(' + login.retcode + '，凭据 ' + credential + ')'
+        : ('换 combo_token 失败(' + login.retcode + ') ' + login.message).trim()
+    }
+  }
+  return {
+    ok: true, credential, reason: '', message: '', retcode: 0,
+    token: buildComboTokenFor(gameKey, { openId: login.openId, comboToken: login.comboToken })
+  }
+}
+
+/**
+ * 云游戏签到（当前只启用云原神）
+ *
+ * 凭据来源两条：① 自动凭据（stoken 自扫描，2026-12-14 起）② 旧的手工扫码会话。
+ * 当天第二次起直接用存下的 combo 信封；钱包回 -100 才重取一次。
+ *
+ * @param {{gameKey: string, ck?: string, stoken?: object|null, deviceId?: string, pace?: boolean,
+ *   auto?: {stuid: string, stoken: string, mid: string}|null, cachedToken?: string}} p
+ * @returns {Promise<{status: 'signed'|'none'|'failed'|'ckExpired', message: string,
+ *   freeMinutes?: number, playCard?: string, coin?: number, credential?: string, token?: string}>}
+ */
+export async function signCloudGame ({
+  gameKey = 'genshin', ck = '', stoken = null, deviceId = '', pace = true, auto = null, cachedToken = ''
+}) {
+  const game = resolveCloudGame(gameKey)
+  const device = deviceId || signinDeviceId(stoken?.stuid || auto?.stuid || ltuidFromCookie(ck))
+
+  // 存下来的信封先试：换票一次要打 5 个请求，能复用就别重换
+  let acquired = cachedToken
+    ? { ok: true, token: cachedToken, credential: 'cache', reason: '', message: '', retcode: 0 }
+    : await acquireComboToken({ gameKey, ck, stoken, deviceId: device, auto })
+  if (!acquired.ok) {
+    return {
+      status: acquired.reason === 'credentials' ? 'ckExpired' : 'failed',
+      message: acquired.message,
+      credential: acquired.credential,
+      retcode: acquired.retcode
+    }
+  }
+
+  let comboToken = acquired.token
   let wallet = await getWallet({ comboToken, deviceId: device, gameKey: game.key })
 
   if (wallet.retcode === -100) {
-    const again = await webLogin({ ck: loginCookie, deviceId: device, gameKey: game.key })
-    if (!again.ok) return { status: 'ckExpired', message: '云游戏凭据失效，重换失败', credential }
-    comboToken = buildComboTokenFor(game.key, { openId: again.openId, comboToken: again.comboToken })
+    // 信封过期（含缓存过期）：不带缓存重取一次
+    acquired = await acquireComboToken({ gameKey, ck, stoken, deviceId: device, auto })
+    if (!acquired.ok) {
+      return {
+        status: acquired.reason === 'credentials' ? 'ckExpired' : 'failed',
+        message: acquired.message,
+        credential: acquired.credential,
+        retcode: acquired.retcode
+      }
+    }
+    comboToken = acquired.token
     wallet = await getWallet({ comboToken, deviceId: device, gameKey: game.key })
   }
   if (wallet.retcode !== 0 || !wallet.data) {
-    return { status: 'failed', message: ('钱包接口失败(' + wallet.retcode + ') ' + wallet.message).trim() }
+    return {
+      status: 'failed',
+      message: ('钱包接口失败(' + wallet.retcode + ') ' + wallet.message).trim(),
+      credential: acquired.credential,
+      token: comboToken
+    }
   }
+  const credential = acquired.credential
 
   const freeTime = Number(wallet.data?.free_time?.free_time || 0)
   const playCard = String(wallet.data?.play_card?.short_msg || '')
@@ -375,7 +499,7 @@ export async function signCloudGame ({ gameKey = 'genshin', ck, stoken = null, d
   const periodGrant = notify.retcode === 0
     ? findGrantInPeriod([...(notify.list || []), ...(readList.list || [])])
     : { granted: false, num: 0, at: null }
-  const base = { freeMinutes: freeTime, playCard, coin, credential }
+  const base = { freeMinutes: freeTime, playCard, coin, credential, token: comboToken }
 
   logger?.info('[Axiu-Plugin][签到] ' + game.name + '钱包 free_time=' + freeTime + ' send_freetime=' + sendFree +
     ' 通知=' + (notify.retcode === 0 ? notify.list.length : '失败(' + notify.retcode + ')'))
@@ -404,7 +528,7 @@ export async function signCloudGame ({ gameKey = 'genshin', ck, stoken = null, d
     const gained = Math.max(latest - freeTime, 0)
     logger?.info('[Axiu-Plugin][签到] ' + game.name + '二次读 free_time=' + latest + ' 增量=' + gained)
     if (again.retcode === 0 && gained > 0) {
-      return { status: 'signed', message: '签到成功：获得 ' + gained + ' 分钟免费时长', gainMinutes: gained, freeMinutes: latest, playCard, coin, credential }
+      return { status: 'signed', message: '签到成功：获得 ' + gained + ' 分钟免费时长', gainMinutes: gained, freeMinutes: latest, playCard, coin, credential, token: comboToken }
     }
   }
 

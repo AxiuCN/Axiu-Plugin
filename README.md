@@ -57,7 +57,7 @@ JS 自实现（2.10.0 起不依赖 Python / MihoyoBBSTools），判定门是「�
 - 每天 5:00 自动签到（cron 可配，支持 `randomDelayMin` 随机延迟）
 - 报告分三层：群发本群成员统计 + 云游戏提示 + 需重新扫码的人（末尾 @ 本人）；master 私聊全局汇总；逐条 retcode 只写日志
 - 社区签到默认开启；看帖 / 点赞 / 分享默认关闭，可在锅巴单独打开
-- 云游戏签到（当前只支持云原神）默认关闭，需先 `#云游戏扫码登录` 授权；`combo_token` 只能由网页会话换出
+- 云游戏签到（当前只支持云原神）默认开启：`#扫码登录` 过的账号会用 stoken 自动取得云游戏凭据并缓存，过期自动重换一次；手工 `#云游戏扫码登录` 退为兜底
 - CK 失效会自动用 stoken 换票重试一次；换不到只记失败，不删你的凭据
 - 不需要 `#注册自动签到` / `#刷新自动签到` / `#删除签到`，也没有 `{qq}_n.yaml`
 - 配置在 `config/config.yaml` → `signin:`（schedule / games / bbs / cloud / notifyGroup / reportGroups / randomDelayMin）；旧版 `config/MihoyoBBSTools_config.yaml` 升级时自动删除
@@ -168,7 +168,7 @@ JS 自实现（2.10.0 起不依赖 Python / MihoyoBBSTools），判定门是「�
 
 - `#扫码登录` — 生成二维码，扫码后绑定 stoken 并查找游戏角色，同时自动绑定 CK 到 cookie 池
 - `#刷新ck` — 遍历已绑定的 stoken，用换票接口换取新的 `ltoken_v2` / `cookie_token_v2`
-- `#云游戏扫码登录` — 云游戏授权（当前启用云原神），会话保存后 `combo_token` 由会话现换
+- `#云游戏扫码登录` — 云游戏手工扫码授权（兜底：有 v2 stoken 的账号签到时会自动取凭据，一般不需要这一步）
 - 换 ck 只认 `v2_` 开头的 stoken，老格式会提示重新扫码
 - 登录结果会广播一次，xiaoyao-cvs-plugin 等能接住，不必重复扫码；反过来别的插件扫码 Axiu 也会静默接住
 - 也可直接把 `stoken=…` 或整串 cookie 私聊发给机器人（整串发送，无需命令）

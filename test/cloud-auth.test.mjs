@@ -178,7 +178,8 @@ console.log('=== 落盘权限：目录 0700 / 文件 0600 ===')
   // 静态兜底：Windows 上看不到 POSIX 权限位，改坏了也得有人拦
   const storeSrc = fs.readFileSync(mod('model/cloudStore.js'), 'utf8')
   check('建目录显式 0700', storeSrc.includes('mkdirSync(dir, { recursive: true, mode: 0o700 })'), '')
-  check('两处写文件都显式 0600', (storeSrc.match(/mode: 0o600/g) || []).length === 2, '')
+  // cookie 与信封各有保存/删除两处写盘，四处都必须显式 0600
+  check('四处写文件都显式 0600', (storeSrc.match(/mode: 0o600/g) || []).length === 4, '')
   if (process.platform === 'win32') {
     check('Windows 不校验 POSIX 权限位（跳过）', true, '')
   } else {
@@ -221,7 +222,9 @@ console.log('=== 接线 ===')
   check('未开启云游戏签到时给出提示', app.includes('云游戏签到还没开启'), '')
 
   const runner = fs.readFileSync(mod('modules/signin/runner.js'), 'utf8')
-  check('签到读已授权会话', runner.includes('getCloudCookie(result.qq, mys.ltuid)'), '')
+  check('签到读已授权会话（兜底）', runner.includes('getCloudCookie(result.qq, stuid)'), '')
+  check('签到优先自动凭据', runner.includes('stokenStore.getUserStoken(result.qq)') && runner.includes('auto,'), '')
+  check('签到复用并保存信封', runner.includes("getCloudToken(result.qq, stuid, 'genshin')") && runner.includes('saveCloudToken(result.qq, stuid'), '')
   check('未授权 = 未参与（不是失败）', runner.includes("status: 'skipped', reason: 'no-token'"), '')
   check('过期只记失败状态，行动提示交给报告', runner.includes("message: '云原神授权已过期'") && !runner.includes('请重发 #云游戏扫码登陆'), '')
   const report = fs.readFileSync(mod('modules/signin/report.js'), 'utf8')
