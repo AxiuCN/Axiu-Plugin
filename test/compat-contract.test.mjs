@@ -243,6 +243,32 @@ const MysInfo = (await importMod('compat/mys/mysInfo.js')).default
   check('checkUidBing 无账号时 false', await MysInfo.checkUidBing('100000001', 'gs') === false)
 }
 
+console.log('\n【5a】@ 别人时用目标账号的 CK（不能拿发送者的账号）')
+{
+  const { default: NoteUser } = await importMod('model/mys/NoteUser.js')
+  const { default: MysUser } = await importMod('model/mys/MysUser.js')
+  const seed = async (qq, ltuid, uid) => {
+    const user = await NoteUser.create(qq)
+    const mys = await MysUser.create(ltuid)
+    mys.setCkData({ ck: `ltuid=${ltuid};account_id=${ltuid};cookie_token=z;` })
+    mys.addUid(uid, 'gs')
+    await mys.save()
+    await user.addMysUser(mys)
+  }
+  await seed('40021', '9700021', '100000021')
+  await seed('40022', '9700022', '100000022')
+  await NoteUser.create('40023')
+
+  const self = await MysInfo.getSelfUid({ user_id: '40021', msg: '#mys更新面板' })
+  check('本人查询取自己的 UID', self === '100000021', String(self))
+  const atOther = await MysInfo.getSelfUid({ user_id: '40021', at: '40022', msg: '#mys更新面板' })
+  check('@ 别人时取目标账号的 UID', atOther === '100000022', String(atOther))
+  const noMsg = await MysInfo.getSelfUid({ user_id: '40021' })
+  check('没有消息文本时直接 false（后台调用不猜 UID）', noMsg === false, String(noMsg))
+  const noCk = await MysInfo.getSelfUid({ user_id: '40021', at: '40023', msg: '#mys更新面板' })
+  check('目标没绑 CK 时不回落到发送者', noCk === false, String(noCk))
+}
+
 /* ==================== 【5b】checkCode（验证码与错误码） ==================== */
 
 console.log('\n【5b】checkCode（验证码 / 错误码 / 来源记录）')

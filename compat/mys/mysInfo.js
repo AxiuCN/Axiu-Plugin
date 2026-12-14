@@ -66,13 +66,20 @@ export default class MysInfo {
    * @returns {Promise<string|false>}
    */
   static async getSelfUid (e) {
+    const { msg = '', at = '' } = e || {}
+    // 没有消息文本的是后台调用（定时 / 内部预取）：不猜 UID，与 genshin 原版一致
+    if (!msg) return false
+
     const user = await NoteUser.create(e)
+    // @ 别人时用**目标账号**的 CK：米游社 detail 系列只认 UID 本人的 CK，
+    // 用发送者的账号会把别人的角色数据写进目标 player（#mys更新面板 @某人 实测）
+    const selfUser = at ? await NoteUser.create(String(at)) : user
     const game = MysInfo.gameOf(e)
-    if (!user.hasCk) return false
+    if (!selfUser.hasCk) return false
 
     const uid = e?.mysSelfUid ? String(e.uid || '') : ''
-    if (uid && user.getUidData(uid, game)?.type === 'ck') return uid
-    return user.getUid(game) || false
+    if (uid && selfUser.getUidData(uid, game)?.type === 'ck') return uid
+    return selfUser.getUid(game) || false
   }
 
   /**

@@ -68,6 +68,7 @@
 ### 4.1 `MysInfo`
 
 - **取 UID 静默**：不回复「请发送 #扫码登录」；回执由调用方决定
+- **`getSelfUid` 认 `@` 目标**：`e.at` 存在时用**目标账号**的 CK 与 UID（米游社 `detail` 系列只认 UID 本人的 CK）；不认 `@` 会把别人的角色数据写进目标 player。没有消息文本（后台调用）直接返回 `false`，与 genshin 原版一致（2026-12-14 修）
 - **没有公共 CK 池**：只用 UID 本人账号的 CK（`MysUser.getByQueryUid(uid, game, onlySelfCk)`），取不到返回 `false`
 - **`checkCode` 必须实现（P0）**：miao 的 `models/MysApi.getData` 会把接口结果交给 `e.runtime.getMysInfo()` 返回的实例做 `checkCode`，B 层转发后就是本类；缺了它 miao 遇验证码会**静默跳过**（`if (mysInfo.checkCode)` 判假，不报错也不处理）。现在覆盖：
   - `1034` / `10035` → `e.runtime.handler.call('mys.req.err', e, { mysApi, type, res, data, mysInfo })`（Axiu 的 captchaHandler 已注册该 handler；过码成功则采用 handler 的返回）

@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.1
+
+- **锅巴配置读写拆出独立层**：`guoba/index.js` 收缩为 pluginInfo + schemas 聚合（300 → 52 行），模板渲染 / 写前校验 / 原子替换 / 群规则读写全部搬到 `guoba/config-handler.js`；面板只做配置，不注册 `actions`、不挂自定义页（2026-12-14 决定）。
+- **签到版块与报告群改用选择控件**：`signin.bbs.gids` 改多选 `Select`（1 / 2 / 5 / 6 / 8 固定选项）、`signin.reportGroups` 改 `GSelectGroup`（从机器人所在群选）；**配置文件里仍存逗号串**，读时转数组，老脚本直接传字符串也照收。
+- **cron 字段改用 EasyCron**：`signin.schedule` / `rankRefresh.schedule` 认 5 段（分 时 日 月 周）或 6 段（含秒），面板给出下次触发说明；模板里 7 段（带年份）在面板上去掉年份位、保存时压成 6 段；段数既不是 5 也不是 6 时拒绝保存并点明当前段数。`rankRefresh` 默认 cron 由 `0 40 4 * * ? *` 改为 `0 40 4 * * ?`。
+- **安全（CodeQL #5 / #12）**：`apps/ledger.js` 的入参正则去掉嵌套量词（`([0-9]|[一二…]+)*` → 单层），消除指数回溯；`model/GT-Manual/GT-Manual.js` 的静态资源白名单改用 `Object.hasOwn` + `path.basename`，堵住原型链名字与目录穿越。另把三处测试里的 host 子串判断改成 URL 解析 / 整串正则（#9 / #10 / #11）。
+- **修 `@` 别人更新面板时拿错账号**：`compat/mys/mysInfo.js` 的 `getSelfUid` 原来只取发送者的账号，`#mys更新面板 @某人` 会用发送者的 CK 查发送者自己的角色，再把数据写进目标 player，目标最后只拿到列表兜底图。现在 `e.at` 存在时改用**目标账号**的 CK / UID，并补回「无消息文本直接返回 false」的护栏；目标未绑 CK 时返回 false，不回落到发送者。
+- 测试：`guoba-write` 46 → 64（多选字段往返、cron 7 段去年份位 / 5-6 段往返 / 段数不对拒绝、控件与「不注册 actions」断言）；`compat-contract` 112 → 119（本人 / @ 目标 / 无 msg / 目标无 CK）；`ledger` 28（新增 ReDoS 回归）；`gt-manual-guard` 45（白名单补 constructor / __proto__ / toString）；全量 59 套通过。
+
 ## 3.0.0
 
 > 2.7.0 ~ 2.12.1 是 3.0 的预发布迭代：功能面在这几版里逐块落地，本版只做收口与文档整理。以下按主题汇总，逐版明细见下方各节。
