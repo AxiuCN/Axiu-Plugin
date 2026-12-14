@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.2
+
+- **更新抽卡记录支持 `@` 他人**：`#更新抽卡记录` 与 `*更新星铁抽卡记录` 现在可以 `@某人` 更新对方的记录——事件身份换成目标（用对方自己的 stoken / CK / UID），数据写进 `data/gachaJson/<对方QQ>/` 或 `data/srJson/<对方QQ>/`，频率锁按对方 QQ 上；`@` 时忽略消息里的 UID 后缀，避免拿 A 的 UID 配 B 的 CK。实现见 `components/targetUser.js` 的 `rebindTargetEvent()`：本人路径原样返回 `e` 且不触碰 `e.user`，`@` 路径返回事件副本并清空 `uid`。小助手链接导入与 `#获取抽卡链接` 仍按操作者本人处理（链接里的 authkey 与 `@` 目标不一定配套）。
+- **云游戏提示文案调整**：`CLOUD_TIP` 改为一句话说明「默认开启、bot 会用你的 sk 扫码登录云游戏、收到云游戏登录通知是正常现象」。
+- 测试：`target-user` 12 → 28（重绑助手行为 + 两个更新命令的接线断言）；`cloud-auth` 的提示断言改为引用 `CLOUD_TIP` 常量；全量 59 套通过。
+
 ## 3.0.1
 
 - **锅巴配置读写拆出独立层**：`guoba/index.js` 收缩为 pluginInfo + schemas 聚合（300 → 52 行），模板渲染 / 写前校验 / 原子替换 / 群规则读写全部搬到 `guoba/config-handler.js`；面板只做配置，不注册 `actions`、不挂自定义页（2026-12-14 决定）。

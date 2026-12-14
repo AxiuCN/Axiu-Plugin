@@ -13,6 +13,7 @@ import QrUser from '../model/qrUser.js'
 import { getServer } from '../model/mys/passportUtils.js'
 import { LOG_PREFIX } from '../components/constants.js'
 import { tryAcquireGachaLock, gachaLockRemaining, getUidFromNoteUser, getAuthKey, mergeRecords } from '../components/gachaUtils.js'
+import { rebindTargetEvent, noDataTip } from '../components/targetUser.js'
 import GachaStore from '../model/mys/gachaStore.js'
 
 /** 卡池类型 → 中文名 */
@@ -56,7 +57,15 @@ export class gsGachaLog extends plugin {
   // ==================== 命令1: #更新抽卡记录（从 qrLogin 迁移，仅保留更新） ====================
 
   async gachaLog (e) {
-    // 任务开始前原子占锁（SET NX EX），并发重复命令只有一个能执行
+    // `@` 他人时把身份换成目标账号（未 @ / @ 自己时 event 就是 e）
+    const { target, event, uid, isSelf } = await rebindTargetEvent(e, 'gs')
+    if (!isSelf && !uid) {
+      e.reply(noDataTip({ isSelf: false, game: 'gs', hasCk: target.user.hasCk }))
+      return true
+    }
+    e = event
+
+    // 任务开始前原子占锁（SET NX EX），并发重复命令只有一个能执行；@ 时按目标账号上锁
     const lockKey = `Axiu-Plugin:gachaLog:update:${e.user_id}`
     if (!await tryAcquireGachaLock(lockKey)) {
       e.reply(`请求过快，请${await gachaLockRemaining(lockKey) || 5 * 60}秒后重试...`)
@@ -66,9 +75,9 @@ export class gsGachaLog extends plugin {
     const user = new QrUser(e)
     await user.cookie(e)
 
-    // 获取 authkey
+    // 获取 authkey：本人沿用运行时绑定的 UID，@ 他人时用目标账号自己的 UID
     if (!e.uid) {
-      e.uid = e?.runtime?.user?._regUid
+      e.uid = isSelf ? e?.runtime?.user?._regUid : uid
     }
     e.region = getServer(e.uid)
 
@@ -77,7 +86,11 @@ export class gsGachaLog extends plugin {
     })
     if (!authkeyRes?.data) {
       // 命中登录失效类错误时给出明确指引（API 原文为「登录状态失效，请重新登录」，需放宽匹配）
-      e.reply(`uid:${e.uid},authkey获取失败：${/登录(状态)?失效/.test(authkeyRes?.message || '') ? '请重新绑定stoken' : authkeyRes?.message}`)
+      if (isSelf) {
+        e.reply(`uid:${e.uid},authkey获取失败：${/登录(状态)?失效/.test(authkeyRes?.message || '') ? '请重新绑定stoken' : authkeyRes?.message}`)
+      } else {
+        e.reply('对方 authkey 获取失败，可能没有可用的 stoken')
+      }
       return true
     }
 
@@ -90,7 +103,7 @@ export class gsGachaLog extends plugin {
       await new GachaStore(e).logUrl()
     } catch (err) {
       logger.error(`${LOG_PREFIX} 更新抽卡记录失败: ${err.message}`)
-      e.reply(`更新抽卡记录失败：${err.message}`)
+      e.reply(isSelf ? `更新抽卡记录失败：${err.message}` : `对方抽卡记录更新失败：${err.message}`)
     }
     return true
   }

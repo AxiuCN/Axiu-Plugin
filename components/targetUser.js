@@ -26,6 +26,34 @@ export async function resolveTarget (e) {
 }
 
 /**
+ * 把事件身份换成 `@` 目标（给「按目标账号读写」的命令用，如更新抽卡记录）
+ *
+ * 未 `@` / `@` 自己时**原样返回 e**，调用方不用写分支；`@` 他人时返回事件副本：
+ * `user_id` / `user` 换成目标、`uid` 清空（发送者的命令参数不许串进来），
+ * 其余字段（msg / group_id / reply / bot）沿用原事件，所以回执仍发回同一个会话。
+ * @param {object} e 事件对象
+ * @param {'gs'|'sr'|'zzz'} game 游戏
+ * @returns {Promise<{target: object, event: object, uid: string, isSelf: boolean}>}
+ */
+export async function rebindTargetEvent (e, game = 'gs') {
+  const self = String(e?.user_id ?? '')
+  const at = e?.at ? String(e.at) : ''
+  // 本人路径不调 resolveTarget：NoteUser.create(e) 会把 e.user 换成库里的实例，
+  // 对已注入过用户的调用方（以及回归套件里的替身）是副作用，这里保持原样。
+  if (!at || at === self) {
+    return { target: { qq: self, user: e?.user, isSelf: true }, event: e, uid: String(e?.uid || ''), isSelf: true }
+  }
+  const user = await NoteUser.create(at)
+  const event = Object.assign(Object.create(Object.getPrototypeOf(e)), e, {
+    user_id: at,
+    user,
+    uid: '',
+    at: ''
+  })
+  return { target: { qq: at, user, isSelf: false }, event, uid: String(user.getUid(game) || ''), isSelf: false }
+}
+
+/**
  * 「查不到目标用户数据」的提示
  *
  * 三种情况分开说，行动项只给真正能操作的人：

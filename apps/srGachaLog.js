@@ -14,6 +14,7 @@ import { getSrServer } from '../model/mys/passportUtils.js'
 import { StarRailGachaService } from '../model/srGacha.js'
 import { tryAcquireGachaLock, gachaLockRemaining, getUidFromNoteUser } from '../components/gachaUtils.js'
 import { buildV2Cookie } from '../components/mysCookie.js'
+import { rebindTargetEvent, noDataTip } from '../components/targetUser.js'
 
 export class srGachaLog extends plugin {
   constructor () {
@@ -45,15 +46,25 @@ export class srGachaLog extends plugin {
   // ==================== 命令1: *更新星铁抽卡记录 ====================
 
   async srGachaLog (e) {
-    // 任务开始前原子占锁（SET NX EX），并发重复命令只有一个能执行
+    // `@` 他人时把身份换成目标账号（未 @ / @ 自己时 event 就是 e）
+    const { target, event, uid, isSelf } = await rebindTargetEvent(e, 'sr')
+    if (!isSelf && !uid) {
+      e.reply(noDataTip({ isSelf: false, game: 'sr', hasCk: target.user.hasCk }))
+      return true
+    }
+    e = event
+
+    // 任务开始前原子占锁（SET NX EX），并发重复命令只有一个能执行；@ 时按目标账号上锁
     const lockKey = `Axiu-Plugin:gachaLog:sr:update:${e.user_id}`
     if (!await tryAcquireGachaLock(lockKey)) {
       e.reply(`请求过快，请${await gachaLockRemaining(lockKey) || 5 * 60}秒后重试...`)
       return true
     }
 
-    // 获取星铁 UID（优先 NoteUser 星铁绑定，回退消息内 UID）
-    if (!e.uid || !/^[1-9]\d{8}$/.test(String(e.uid))) {
+    // 获取星铁 UID：@ 他人只用目标自己的绑定，不认发送者消息里的 UID
+    if (!isSelf) {
+      e.uid = uid
+    } else if (!e.uid || !/^[1-9]\d{8}$/.test(String(e.uid))) {
       const msgMatch = e.msg.match(/\d{9,10}/)
       e.uid = msgMatch?.[0] || await getUidFromNoteUser(e, 'sr')
     }
@@ -106,7 +117,9 @@ export class srGachaLog extends plugin {
     }
 
     if (!cookie) {
-      e.reply(`未获取到星铁 UID ${e.uid} 的账号 cookie\n可用【#扫码登录】绑定该账号，或去掉命令里的 UID 后重试`)
+      e.reply(isSelf
+        ? `未获取到星铁 UID ${e.uid} 的账号 cookie\n可用【#扫码登录】绑定该账号，或去掉命令里的 UID 后重试`
+        : '对方没有可用的星铁账号 cookie')
       return true
     }
 
@@ -148,7 +161,10 @@ export class srGachaLog extends plugin {
     } catch (err) {
       logger?.error(`[Axiu-Plugin][星铁抽卡] 更新失败: retcode=${err?.retcode} msg=${err?.message}`)
       // 登录失效（retcode -100 / 登录字样）提示重绑；角色不存在提示检查 UID
-      if (err?.retcode === -100 || /登录|login|cookie|token/i.test(String(err?.message))) {
+      // @ 他人时行动项不在发送者身上：只说对方，不贴 UID、不让发送者去扫码
+      if (!isSelf) {
+        e.reply(`对方星铁抽卡记录更新失败：${err?.message}`)
+      } else if (err?.retcode === -100 || /登录|login|cookie|token/i.test(String(err?.message))) {
         e.reply(`星铁抽卡记录更新失败：${err?.message}\n账号 cookie 可能已失效，请重新发送【#扫码登录】`)
       } else if (/角色不存在|等级不符/i.test(String(err?.message))) {
         e.reply(`星铁抽卡记录更新失败：${err?.message}\n请确认目标 UID（${e.uid}）属于已绑定账号，或发送【#扫码登录】重新绑定`)

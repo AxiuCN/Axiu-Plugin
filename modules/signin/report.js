@@ -20,7 +20,7 @@ const CLOUD_KEYS = Object.keys(CLOUD_GAMES)
 export const RESCAN_TEXT = '登录已失效，请重新 #扫码登录'
 
 /** 云游戏固定提示 */
-export const CLOUD_TIP = '云游戏签到需 #云游戏扫码登陆'
+export const CLOUD_TIP = '云游戏签到默认开启，bot会用你的sk扫码登录云游戏，你会收到云游戏登录通知是正常现象'
 
 /**
  * 是否有任一云游戏签到开着

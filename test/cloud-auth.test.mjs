@@ -228,7 +228,8 @@ console.log('=== 接线 ===')
   check('未授权 = 未参与（不是失败）', runner.includes("status: 'skipped', reason: 'no-token'"), '')
   check('过期只记失败状态，行动提示交给报告', runner.includes("message: gameName + '授权已过期'") && !runner.includes('请重发 #云游戏扫码登陆'), '')
   const report = fs.readFileSync(mod('modules/signin/report.js'), 'utf8')
-  check('报告末尾提示授权命令', report.includes('云游戏签到需 #云游戏扫码登陆'), '')
+  const { CLOUD_TIP } = await importMod('modules/signin/report.js')
+  check('报告末尾带云游戏提示（文案取 CLOUD_TIP 常量）', report.includes('CLOUD_TIP') && typeof CLOUD_TIP === 'string' && CLOUD_TIP.length > 0, CLOUD_TIP)
 }
 
 finish()
