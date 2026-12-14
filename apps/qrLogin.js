@@ -12,6 +12,7 @@ import { render } from '../components/render.js'
 import { getPluginConfig } from '../components/config.js'
 import { buildV2Cookie } from '../components/mysCookie.js'
 import { bindCk } from '../model/mys/ckBind.js'
+import { parseCredential } from '../model/mys/qrInterop.js'
 import { LOG_PREFIX } from '../components/constants.js'
 import { broadcastLogin } from '../components/broadcast.js'
 
@@ -73,55 +74,41 @@ export class QrLoginApp extends plugin {
     const loginRes = await qr.GetQrCode(ticket, qrMsgId)
     if (!loginRes) return true
 
-    // 绑定 stoken + CK（对齐逍遥 bindSkCK）
-    await this._bindSkCK(e, loginRes)
-
-    // 广播登录结果：生态里「粘贴即绑定」的插件（xiaoyao / TRSS / xhh 等）会自行接住
-    broadcastLogin(e, { stoken: loginRes.stoken })
+    if (await this._bindSkCK(e, loginRes)) {
+      broadcastLogin(e, { stoken: loginRes.stoken })
+    }
     return true
   }
 
-  /** 扫码成功后绑定 stoken 并自动将 CK 注入 cookie 池（对齐逍遥 bindSkCK）
- *  绑定阶段（seachUid + bing）的提示合并为一条转发消息，避免扫码完成后连环刷屏
- */
+  /** 先校验 CK 和账号归属，再保存 SK。未完成的登录不广播。 */
   async _bindSkCK (e, loginRes) {
-    // 拦截绑定阶段的所有 reply（seachUid「stoken绑定成功」/ bing「绑定Cookie成功+使用说明」），收集后合并转发
-    const sendMsg = []
-    const origReply = e.reply
-    e.reply = (msg) => { sendMsg.push(msg) }
-
     try {
-      // 1. 绑定 stoken
-      e.msg = loginRes.stoken
-      e.raw_message = loginRes.stoken
-      await this._bindStoken(e, loginRes)
-
-      // 2. 绑定 CK 到 V3 cookie 池（GetQrCode 已返回完整 cookie，无需再次获取）
-      e.ck = loginRes.cookie
-      e.msg = loginRes.cookie
-      e.raw_message = loginRes.cookie
-      try {
-        await bindCk(e, loginRes.cookie)
-        logger?.info(`${LOG_PREFIX} 扫码登录自动绑定CK成功: QQ=${e.user_id}`)
-      } catch (err) {
-        logger?.warn(`${LOG_PREFIX} 自动绑定CK失败: QQ=${e.user_id} ${err.message}`)
-        e.reply(`自动绑定CK失败：${err.message}`)
-      }
-    } finally {
-      e.reply = origReply
+      await bindCk(e, loginRes.cookie)
+    } catch (err) {
+      logger?.warn(`${LOG_PREFIX} 自动绑定CK失败: QQ=${e.user_id} ${err.name}`)
+      const reason = /已绑定其他 QQ/.test(err.message) ? '该账号已绑定其他 QQ' : '请稍后重新扫码'
+      await e.reply(`自动绑定CK失败：${reason}`)
+      return false
     }
 
-    // 合并转发绑定提示
-    if (sendMsg.length > 0) {
-      const msgList = [
-        { message: '扫码登录成功，Bot大部分功能已开放' },
-        ...sendMsg.map(msg => ({ message: msg }))
-      ]
-      const forwardMsg = e.isGroup
-        ? await e.group.makeForwardMsg(msgList)
-        : await e.friend.makeForwardMsg(msgList)
-      await origReply(forwardMsg)
+    const sendMsg = []
+    // 避免把凭据和临时回执处理器留在原消息上。
+    const event = Object.create(e)
+    event.reply = msg => sendMsg.push({ message: msg })
+    let saved = false
+    try {
+      saved = await this._bindStoken(event, loginRes)
+    } catch (err) {
+      logger?.warn(`${LOG_PREFIX} 保存SK失败: QQ=${e.user_id} ${err.name}`)
     }
+    if (!saved) {
+      await e.reply('CK 已绑定，SK 未保存，请稍后重新扫码。')
+      return false
+    }
+    sendMsg.unshift({ message: '扫码登录成功，Bot大部分功能已开放' })
+    const target = e.isGroup ? e.group : e.friend
+    await e.reply(await target.makeForwardMsg(sendMsg))
+    return true
   }
 
   /** 扫码成功后绑定 stoken（对齐逍遥 bindStoken） */
@@ -140,19 +127,10 @@ export class QrLoginApp extends plugin {
     e.region = getServer(e.uid)
     e.raw_message = loginRes.stoken
 
-    // 老 getCookieAccountInfoBySToken 已废弃（-464），改用 exchange 换 cookie_token_v2，
-    // 再交给 seachUid（cookie 已带 ltoken_v2）查角色并保存 stoken
-    const stoken = e.sk.get('stoken')
-    const mid = e.sk.get('mid')
-    const ex4 = await user.getData('exchange', { token: stoken, mid, dstTokenType: 4 }, false)
-    const cookieToken = ex4?.data?.token?.token
-    if (cookieToken) {
-      await user.seachUid({ data: { cookie_token: cookieToken } })
-    } else if (!String(stoken || '').startsWith('v2_')) {
-      logger?.warn(`${LOG_PREFIX} 扫码返回的stoken不是v2_格式，无法换票，请重新扫码`)
-    } else {
-      logger?.warn(`${LOG_PREFIX} 扫码换cookie_token_v2失败: retcode=${ex4?.retcode} msg=${ex4?.message}`)
-    }
+    // GetQrCode 已换票，复用刚才校验过的 cookie。
+    const { cookieToken } = parseCredential(loginRes.cookie)
+    if (!cookieToken) return false
+    return user.seachUid({ data: { cookie_token: cookieToken } })
   }
 
   // ==================== #刷新ck ====================

@@ -102,8 +102,7 @@ export async function bindFromStoken (e, raw) {
 
   const cookie = buildV2Cookie({ stuid, mid, ltoken, cookieToken })
   await bindCk(e, cookie)
-  await user.seachUid({ data: { cookie_token: cookieToken } })
-  return true
+  return user.seachUid({ data: { cookie_token: cookieToken } })
 }
 
 /**

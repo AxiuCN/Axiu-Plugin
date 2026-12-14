@@ -38,14 +38,18 @@ const externalStokenDirs = () => {
  *  @param {string} file
  *  @returns {object|null}
  */
-function readStokenFile (file) {
+function readStokenFile (file, { forUpdate = false } = {}) {
   try {
-    const ck = YAML.parse(fs.readFileSync(file, 'utf8'))
-    if (!ck || typeof ck !== 'object' || Array.isArray(ck)) return null
+    const raw = fs.readFileSync(file, 'utf8')
+    if (!raw.trim()) return null
+    const ck = YAML.parse(raw)
+    if (!ck || typeof ck !== 'object' || Array.isArray(ck)) throw new Error('SK 记录格式错误')
     // 旧格式：顶层就是单账号（含 uid + stoken）
     if (ck.uid && ck.stoken) return { [ck.uid]: ck }
+    if (ck.uid && forUpdate) throw new Error('旧 SK 记录不完整')
     return Object.keys(ck).length > 0 ? ck : null
-  } catch {
+  } catch (err) {
+    if (forUpdate && err.code !== 'ENOENT') throw new Error('SK 记录读取失败，已保留原文件')
     return null
   }
 }
@@ -184,19 +188,13 @@ class StokenStore {
     const dir = stokenDir()
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
 
-    let ck = {}
-    if (fs.existsSync(file)) {
-      try {
-        ck = YAML.parse(fs.readFileSync(file, 'utf8')) || {}
-      } catch { ck = {} }
-    }
-    if (ck?.uid || Object.keys(ck).length === 0) {
-      // 空文件/旧结构：整体写入新数据
-      fs.writeFileSync(file, YAML.stringify(data), { encoding: 'utf8', mode: 0o600 })
-    } else {
-      // 对象合并后整体序列化（原实现 yaml + ck 字符串拼接会生成非法多文档 YAML，YAML.parse 只取首文档导致前序键丢失）
-      Object.assign(ck, data)
-      fs.writeFileSync(file, YAML.stringify(ck), { encoding: 'utf8', mode: 0o600 })
+    const merged = { ...readStokenFile(file, { forUpdate: true }), ...data }
+    const temp = `${file}.${process.pid}.tmp`
+    try {
+      fs.writeFileSync(temp, YAML.stringify(merged), { encoding: 'utf8', mode: 0o600 })
+      fs.renameSync(temp, file)
+    } finally {
+      fs.rmSync(temp, { force: true })
     }
   }
 

@@ -213,8 +213,8 @@ export default class QrUser {
       }
       const uids = []
       const missing = []
+      const datalist = {}
       for (const s of list) {
-        const datalist = {}
         // uid 字段换过名也给过空串：统一走 pickUid，取不到就记下来别静默丢账号
         const uid = pickUid(s)
         if (!uid) {
@@ -235,17 +235,19 @@ export default class QrUser {
           // 显式记游戏：绝区零的 region 也是 prod_*，只靠前缀会被当成星铁
           game: s.game
         }
-        await gsCfg.saveBingStoken(this.e.user_id, datalist)
       }
       if (missing.length) {
         logger.warn(`[Axiu-Plugin] seachUid 角色缺 uid，已跳过 game=${missing.join(',')}`)
       }
+      if (!uids.length) return false
+      await gsCfg.saveBingStoken(this.e.user_id, datalist)
       const msg = `${uids.join('\n')}\nstoken绑定成功您可通过下列指令进行操作:` +
         '\n【#更新抽卡记录】更新抽卡记录' +
         '\n【#刷新ck】刷新失效cookie' +
         '\n【#我的stoken】查看绑定信息' +
         '\n【#删除sk】删除绑定信息'
       this.e.reply(msg)
+      return true
     }
   }
 
