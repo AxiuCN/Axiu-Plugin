@@ -6,6 +6,7 @@
 import QrUser from './qrUser.js'
 import { sleepAsync, randomString } from './mys/passportUtils.js'
 import { buildV2Cookie } from '../components/mysCookie.js'
+import { withAt } from '../components/atSegment.js'
 
 export default class QrLogin {
   constructor (e) {
@@ -26,7 +27,7 @@ export default class QrLogin {
     const redisKey = `Axiu-Plugin:qrLogin:${this.e.user_id}`
     const acquired = await redis.set(redisKey, JSON.stringify({ GetQrCode: 1 }), { EX: 300, NX: true })
     if (acquired !== 'OK') {
-      this.e.reply([segment.at(this.e.user_id), '前置二维码未扫描，请勿重复触发指令'])
+      this.e.reply(withAt(this.e, '前置二维码未扫描，请勿重复触发指令'))
       return false
     }
 

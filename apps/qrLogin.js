@@ -14,6 +14,7 @@ import { buildV2Cookie } from '../components/mysCookie.js'
 import { bindCk } from '../model/mys/ckBind.js'
 import { parseCredential } from '../model/mys/qrInterop.js'
 import { LOG_PREFIX } from '../components/constants.js'
+import { withAt } from '../components/atSegment.js'
 import { broadcastLogin } from '../components/broadcast.js'
 
 export class QrLoginApp extends plugin {
@@ -66,8 +67,8 @@ export class QrLoginApp extends plugin {
       e.reply('QR码渲染失败，请稍后再试')
       return true
     }
-    // 发送 QR 码，@绑定者（对齐逍遥：at用户 + 捕获消息ID用于扫码后撤回）
-    const replyResult = await e.reply([segment.at(e.user_id), '\n请使用米游社扫描二维码登录', imgRet])
+    // 发送 QR 码；群聊 @ 绑定者（对齐逍遥），私聊不能带 at 段（OneBot 1400）
+    const replyResult = await e.reply(withAt(e, '\n请使用米游社扫描二维码登录', imgRet))
     const qrMsgId = replyResult?.message_id || replyResult
 
     // 轮询等待扫码（传入消息ID，扫码后自动撤回QR码）

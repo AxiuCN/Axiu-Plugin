@@ -20,6 +20,7 @@ import { webLogin } from '../model/signin/cloudGenshin.js'
 import { saveCloudCookie } from '../model/cloudStore.js'
 import { anyCloudEnabled } from '../modules/signin/report.js'
 import { LOG_PREFIX } from '../components/constants.js'
+import { withAt } from '../components/atSegment.js'
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 const POLL_INTERVAL = 2000
@@ -82,7 +83,8 @@ export class CloudQrApp extends plugin {
         await e.reply('二维码渲染失败，请稍后再试')
         return true
       }
-      const sent = await e.reply([segment.at(e.user_id), '请使用米游社 App 扫描二维码授权云原神', img])
+      // 群聊 @ 发送者，私聊不能带 at 段（OneBot 1400）
+      const sent = await e.reply(withAt(e, '请使用米游社 App 扫描二维码授权云原神', img))
       qrMsgId = sent?.message_id || sent
 
       let confirmed = null
