@@ -83,8 +83,8 @@ export class gsGachaLog extends plugin {
 
     const authkeyRes = await user.getData('authKey', {
       auth_appid: 'webview_gacha'
-    })
-    if (!authkeyRes?.data) {
+    }, false)
+    if (!authkeyRes?.data?.authkey) {
       // 命中登录失效类错误时给出明确指引（API 原文为「登录状态失效，请重新登录」，需放宽匹配）
       if (isSelf) {
         e.reply(`uid:${e.uid},authkey获取失败：${/登录(状态)?失效/.test(authkeyRes?.message || '') ? '请重新绑定stoken' : authkeyRes?.message}`)
@@ -103,7 +103,13 @@ export class gsGachaLog extends plugin {
       await new GachaStore(e).logUrl()
     } catch (err) {
       logger.error(`${LOG_PREFIX} 更新抽卡记录失败: ${err.message}`)
-      e.reply(isSelf ? `更新抽卡记录失败：${err.message}` : `对方抽卡记录更新失败：${err.message}`)
+      if (!isSelf) {
+        e.reply('对方抽卡记录更新失败，请稍后重试')
+      } else if (e.isGroup || e.group_id) {
+        e.reply('更新抽卡记录失败，请私聊重试或联系管理员检查存档')
+      } else {
+        e.reply(`更新抽卡记录失败：${err.message}`)
+      }
     }
     return true
   }

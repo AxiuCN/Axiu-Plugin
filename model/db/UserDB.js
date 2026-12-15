@@ -63,10 +63,10 @@ class UserDB extends BaseModel {
    * @param {string} type 用户类型
    * @returns {Promise<UserDB>}
    */
-  static async find (id, type = 'qq') {
+  static async find (id, type = 'qq', transaction) {
     await ready()
     id = type === 'qq' ? '' + id : type + id
-    let user = await UserDB.findByPk(id)
+    let user = await UserDB.findByPk(id, { transaction })
     if (!user) {
       user = await UserDB.build({ id, type })
     }
@@ -78,7 +78,7 @@ class UserDB extends BaseModel {
    * @param {object} user NoteUser 实例
    * @returns {Promise<void>}
    */
-  async saveDB (user) {
+  async saveDB (user, transaction) {
     let ltuids = []
     lodash.forEach(user.mysUsers, mys => {
       if (mys.ck && mys.ltuid) ltuids.push(mys.ltuid)
@@ -99,7 +99,7 @@ class UserDB extends BaseModel {
       })
     })
     this.games = games
-    await this.save()
+    await this.save({ transaction })
   }
 }
 

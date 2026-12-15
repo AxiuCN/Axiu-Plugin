@@ -68,9 +68,9 @@ console.log('=== 启动补跑：失败不谎报结束 ===')
   warns.length = 0
   const now = new Date()
   const res = await resumeMissedSignin({
-    config: { enable: true, schedule: '0 0 5 * * ?' },
+    // 每日零点触发，任意测试时刻都满足今天已有计划且没有剩余计划。
+    config: { enable: true, schedule: '0 0 0 * * ?' },
     now,
-    createJob: () => ({ nextInvocation: () => new Date(now.getTime() + 24 * 3600 * 1000), cancel: () => {} }),
     waitForAdapter: async () => true,
     runBatch: async () => ({ ok: false, count: 0, results: [], error: '读取用户表失败: SQLITE_BUSY' })
   })
@@ -87,7 +87,6 @@ console.log('=== 对照组：真的空表照常结束 ===')
 
   const again = await resumeMissedSignin({
     config: { enable: true },
-    createJob: () => { throw new Error('当天已完成时不该算 cron') },
     waitForAdapter: async () => true,
     runBatch: async () => { throw new Error('当天已完成时不该补跑') }
   })

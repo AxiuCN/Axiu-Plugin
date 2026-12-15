@@ -30,9 +30,13 @@ const tables = {
 }
 
 export default class MysUser extends BaseModel {
-  constructor (ltuid) {
+  constructor (ltuid, { cache = true } = {}) {
     super()
     if (!ltuid) return false
+    if (!cache) {
+      this.ltuid = ltuid
+      return
+    }
     // 检查实例缓存
     const self = this._getThis('mys', ltuid)
     if (!self) {
@@ -236,7 +240,7 @@ export default class MysUser extends BaseModel {
    * 刷新账号的 UID 列表（一个 CK 可能绑定多个角色）
    * @returns {Promise<{status: number, msg: string}>}
    */
-  async reqMysUid () {
+  async reqMysUid ({ save = true } = {}) {
     const err = (msg = 'error', status = 1) => ({ status, msg })
 
     let res = null
@@ -272,7 +276,9 @@ export default class MysUser extends BaseModel {
     if (missing.length) {
       logger?.warn(`[Axiu-Plugin][账号] 角色列表缺 uid，已跳过 game_biz=${missing.join(',')}`)
     }
-    await this.save()
+    // 旧账号可能已经有 UID，判断本次凭据时只能看这次实际取到的角色。
+    if (missing.length === playerList.length) return err('本次未取得有效角色 UID，请稍后重试')
+    if (save) await this.save()
     return { status: 0, msg: '' }
   }
 

@@ -31,6 +31,10 @@ export default class QrUser {
       await this.cookie(this.e)
     }
     this.passportApi = new PassportApi(this.e)
+    // 手动登记的 UID 仍可能有独立 SK。等客户端按 UID 找过 SK 后再判断能否取数。
+    if (type === 'authKey' && (!this.e.uid || !this.passportApi.cookies)) {
+      return { message: '请先绑定当前角色的 stoken' }
+    }
     const res = await this.passportApi.getData(type, data)
     return res
   }
@@ -68,7 +72,12 @@ export default class QrUser {
     // 从 V3 用户模型取（框架 Proxy 或本插件 NoteUser，接口同形）：UID 与 CK 都按目标游戏取
     if (e?.user?.getUid) {
       uid = e.user.getUid(game)
-      cookie = (e.user.getMysUser ? e.user.getMysUser(game) : e.user.mysUser)?.ck
+      // 主 UID 仅手动登记时，getMysUser 会回退到另一个已登录的 UID。
+      // 旧运行时没有 getCkUid，仍沿用它提供的当前账号。
+      const ckUid = e.user.getCkUid ? e.user.getCkUid(game) : uid
+      if (uid && String(ckUid) === String(uid)) {
+        cookie = (e.user.getMysUser ? e.user.getMysUser(game) : e.user.mysUser)?.ck
+      }
     }
 
     // 以下两条回退只对原神成立：MysCookie 目录与 _regUid 都是原神旧数据
@@ -213,8 +222,8 @@ export default class QrUser {
       }
       const uids = []
       const missing = []
+      const datalist = {}
       for (const s of list) {
-        const datalist = {}
         // uid 字段换过名也给过空串：统一走 pickUid，取不到就记下来别静默丢账号
         const uid = pickUid(s)
         if (!uid) {
@@ -235,17 +244,19 @@ export default class QrUser {
           // 显式记游戏：绝区零的 region 也是 prod_*，只靠前缀会被当成星铁
           game: s.game
         }
-        await gsCfg.saveBingStoken(this.e.user_id, datalist)
       }
       if (missing.length) {
         logger.warn(`[Axiu-Plugin] seachUid 角色缺 uid，已跳过 game=${missing.join(',')}`)
       }
+      if (!uids.length) return false
+      await gsCfg.saveBingStoken(this.e.user_id, datalist)
       const msg = `${uids.join('\n')}\nstoken绑定成功您可通过下列指令进行操作:` +
         '\n【#更新抽卡记录】更新抽卡记录' +
         '\n【#刷新ck】刷新失效cookie' +
         '\n【#我的stoken】查看绑定信息' +
         '\n【#删除sk】删除绑定信息'
       this.e.reply(msg)
+      return true
     }
   }
 

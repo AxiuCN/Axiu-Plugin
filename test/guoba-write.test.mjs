@@ -148,12 +148,33 @@ console.log('\n【2c】cron 字段：EasyCron 只认 5~6 段，7 段在面板上
   res = await save(data)
   check('5 段 cron 原样落盘', res.status === 'ok' && readCfg().signin?.schedule === '30 4 * * *', String(readCfg().signin?.schedule))
 
+  res = await save({ 'signin.schedule': '0  0 8 ? * 1', 'rankRefresh.schedule': '0 0 0 1 * ?' })
+  check('合法的每周 / 每月计划可保存', res.status === 'ok' &&
+    readCfg().signin?.schedule === '0 0 8 ? * 1' && readCfg().rankRefresh?.schedule === '0 0 0 1 * ?', res.msg)
+
   const beforeBad = fs.readFileSync(cfgPath, 'utf8')
   data = panel().getConfigData()
   data['signin.schedule'] = '0 0 5'   // 3 段：段数不对
   res = await save(data)
   check('段数不对被拒并点明要求', res.status === 'error' && /5 段/.test(res.msg) && /现在是 3 段/.test(res.msg), res.msg)
   check('被拒时配置文件零改动', fs.readFileSync(cfgPath, 'utf8') === beforeBad)
+
+  const groupBefore = () => fs.existsSync(groupPath) ? fs.readFileSync(groupPath, 'utf8') : null
+  const beforeBadGroup = groupBefore()
+  for (const [field, value] of [
+    ['signin.schedule', ''],
+    ['signin.schedule', '  '],
+    ['signin.schedule', '80 88 32 15 9'],
+    ['signin.schedule', '0 0 0 31 2 ?'],
+    ['rankRefresh.schedule', ' '],
+    ['rankRefresh.schedule', '0 60 4 * * ?'],
+    ['rankRefresh.schedule', '0 40 4 * * 8 *']
+  ]) {
+    res = await save({ [field]: value, 'api.key': 'must-not-commit', groups: [] })
+    check(`${field} 拒绝无效计划 ${JSON.stringify(value)}，主配置和群配置均不变`,
+      res.status === 'error' && res.msg.includes(field) &&
+      fs.readFileSync(cfgPath, 'utf8') === beforeBad && groupBefore() === beforeBadGroup, res.msg)
+  }
 }
 
 console.log('\n【3】表单没提交的键：沿用文件当前值，不写空串')

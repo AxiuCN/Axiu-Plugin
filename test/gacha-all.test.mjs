@@ -114,6 +114,35 @@ console.log('【1】单池统计')
   check('五星数同步扣减', stats.fiveNum === 1, String(stats.fiveNum))
 }
 
+for (const [game, type] of [['gs', 301], ['sr', 12]]) {
+  const stats = analysePool([
+    rec(6, 4, '凝光'), rec(5, 3, '三星'), rec(4, 3, '三星'),
+    rec(3, 3, '三星'), rec(2, 4, '凝光'), rec(1, 3, '三星')
+  ], { game, type })
+  check(game + ' 最新抽是四星，未出为零', stats.noFourNum === 0)
+  check(game + ' 两个已完成区间分别为 2 和 4 抽', stats.fourAvg === 3)
+  const none = analysePool([rec(2, 5, '莫娜'), rec(1, 3, '三星')], { game, type })
+  check(game + ' 尚无四星，未出等于有效总抽数', none.noFourNum === 2 && none.fourAvg === 0)
+}
+{
+  const stats = analysePool([
+    rec(6, 5, '胡桃'), rec(5, 5, '未知'), rec(4, 3, '三星'),
+    rec(3, 3, '三星'), rec(2, 3, '三星'), rec(1, 4, '凝光')
+  ], { game: 'gs', type: 301 })
+  check('扣除未知五星区间，四星统计不混入被扣的抽数',
+    stats.allNum === 1 && stats.noFourNum === 1 && stats.fourNum === 0 && stats.fourAvg === 0)
+  check('未知五星不计入歪和保底', stats.wai === 0 && stats.bigNum === 0 && stats.noWaiRate === '100.0')
+}
+{
+  const latest = rec(3, 4, '保留角色', '角色', '2026-12-01 00:00:00')
+  const list = [latest, rec(2, 5, '未知', '光锥'), rec(1, 4, '剔除光锥', '光锥')]
+  const stats = analysePool(list, { game: 'sr', type: 12 })
+  check('四星最多、光锥数和时间只使用保留记录', stats.allNum === 1 && stats.fourNum === 1 &&
+    stats.maxFour.name === '保留角色' && stats.weaponFourNum === 0 && stats.weaponNum === 0 &&
+    stats.firstTime === '2026-12-01 00:00' && stats.lastTime === stats.firstTime)
+  check('原始导入记录未删改', list.length === 3 && list[1].name === '未知')
+}
+
 /* ==================== 【2】UP 判定 ==================== */
 
 console.log('\n【2】UP 判定')

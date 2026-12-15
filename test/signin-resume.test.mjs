@@ -1,7 +1,7 @@
 /**
  * 签到断点重跑（modules/startup/tasks/signinResume.js + modules/signin/state.js）
  *
- * 判定「今天错过了」的口径：问 node-schedule 下一次触发是不是还落在今天。
+ * 用本机时间和框架调度器的实际解析器检查当天是否已有计划且没有剩余计划。
  * 覆盖：
  * - 未到计划点 / 已过计划点 / 一天多次触发 / cron 非法 / 取不到下次触发
  * - 开关（resumeMissed / enable）、当天已跑过（done 标记）、适配器未就绪
@@ -19,37 +19,31 @@ const { check, finish } = checker()
 const { missedToday, resumeMissedSignin } = await importMod('modules/startup/tasks/signinResume.js')
 const state = await importMod('modules/signin/state.js')
 
-/** 伪造 node-schedule 的 scheduleJob：只提供 nextInvocation / cancel */
-const jobAt = date => () => ({
-  nextInvocation: () => (date ? new Date(date) : null),
-  cancel: () => {}
-})
-const throwingJob = () => { throw new Error('invalid cron') }
-
 console.log('=== missedToday ===')
 {
-  const now = new Date(2026, 11, 9, 3, 0, 0) // 本地 12-09 03:00
-  check('计划点还没到 → 不补', missedToday({ cron: '0 0 5 * * ?', now, createJob: jobAt(new Date(2026, 11, 9, 5, 0, 0)) }) === false)
-  check('计划点已过（下次落到明天）→ 补', missedToday({ cron: '0 0 5 * * ?', now, createJob: jobAt(new Date(2026, 11, 10, 5, 0, 0)) }) === true)
-
-  const now6 = new Date(2026, 11, 9, 6, 0, 0)
-  check('一天多次触发不补（下次还在今天）', missedToday({ cron: '0 */30 * * * ?', now: now6, createJob: jobAt(new Date(2026, 11, 9, 6, 30, 0)) }) === false)
-
-  // 锅巴模板默认给的是 7 段（带年份位），框架注册时会截到 6 段；判定也必须同样截，
-  // 否则 node-schedule 会返回一个没有 nextInvocation 的 job，补跑永远不触发（2026-12-13 现场）
-  const seven = '0 0 5 * * ? *'
-  let seen = ''
-  const capAt = date => cron => { seen = cron; return { nextInvocation: () => new Date(date), cancel: () => {} } }
-  const capNow = missedToday({ cron: seven, now: new Date(2026, 11, 9, 6, 0, 0), createJob: capAt(new Date(2026, 11, 10, 5, 0, 0)) })
-  check('7 段 cron 在交给调度前被截成 6 段（与框架注册口径一致）', seen === '0 0 5 * * ?', '实际传入: ' + seen)
-  check('7 段 cron 截断后照常判定：计划点已过 → 补', capNow === true)
-  seen = ''
-  const capNotYet = missedToday({ cron: seven, now: new Date(2026, 11, 9, 3, 0, 0), createJob: capAt(new Date(2026, 11, 9, 5, 0, 0)) })
-  check('7 段 cron 计划点还没到 → 不补', capNotYet === false && seen === '0 0 5 * * ?', String(capNotYet))
-
-  check('cron 非法时不动', missedToday({ cron: 'not-a-cron', now, createJob: throwingJob }) === false)
-  check('取不到下次触发时不动', missedToday({ cron: '0 0 5 * * ?', now, createJob: jobAt(null) }) === false)
-  check('没配 cron 时不动', missedToday({ cron: '', now, createJob: jobAt(new Date(2026, 11, 10, 5, 0, 0)) }) === false)
+  const tue = new Date(2026, 11, 15, 12)
+  const mon = new Date(2026, 11, 14, 12)
+  const early = new Date(2026, 11, 15, 3)
+  const midnight = new Date(2026, 11, 1)
+  for (const [label, cron, now, expected] of [
+    ['计划点还没到 → 不补', '0 0 5 * * ?', early, false],
+    ['当天计划已过 → 补', '0 0 5 * * ?', tue, true],
+    ['当天仍有下一次 → 不补', '0 */30 * * * ?', tue, false],
+    ['七段 cron 去年份后正常判定已过计划', '0 0 5 * * ? *', tue, true],
+    ['七段 cron 计划点还没到 → 不补', '0 0 5 * * ? *', early, false],
+    ['每周一的计划，周二不补', '0 0 8 ? * 1', tue, false],
+    ['每周一的计划，周一已过计划点 → 补', '0 0 8 ? * 1', mon, true],
+    ['五段周计划，周二不补', '0 8 * * 1', tue, false],
+    ['五段周计划，周一已过计划点 → 补', '0 8 * * 1', mon, true],
+    ['每月一号的计划，月中不补', '0 0 0 1 * ?', tue, false],
+    ['月初零点任务在准点也能识别', '0 0 0 1 * ?', midnight, true],
+    ['月末任务在当月没有 31 日时不补', '0 0 8 31 * ?', new Date(2026, 10, 30, 12), false],
+    ['cron 非法时不动', 'not-a-cron', tue, false],
+    ['日期不存在时不动', '0 0 0 31 2 ?', tue, false],
+    ['没配 cron 时不动', '', tue, false]
+  ]) {
+    check(label, missedToday({ cron, now }) === expected, cron)
+  }
 }
 
 console.log('=== 状态标记 ===')
@@ -66,7 +60,6 @@ console.log('=== resumeMissedSignin ===')
 {
   const now = new Date(2026, 11, 10, 6, 0, 0)
   const day = state.signinDay(now)
-  const missedJob = jobAt(new Date(2026, 11, 11, 5, 0, 0))
   const waitOk = async () => true
   const waitNo = async () => false
 
@@ -76,21 +69,24 @@ console.log('=== resumeMissedSignin ===')
   check('签到总开关关闭跳过', (await resumeMissedSignin({ config: { ...base, enable: false }, now })).skipped === 'signin-disabled')
 
   await state.markDone(day, { reason: 'cron', count: 1 })
-  check('当天已跑过 → 不补', (await resumeMissedSignin({ config: base, now, createJob: missedJob, waitForAdapter: waitOk })).skipped === 'done')
+  check('当天已跑过 → 不补', (await resumeMissedSignin({ config: base, now, waitForAdapter: waitOk })).skipped === 'done')
   await globalThis.redis.del(state.stateKey(day))
 
-  check('还没到计划点 → 不补', (await resumeMissedSignin({
-    config: base, now, waitForAdapter: waitOk,
-    createJob: jobAt(new Date(2026, 11, 10, 23, 0, 0))
-  })).skipped === 'not-missed')
+  for (const [label, schedule] of [['当天还没到计划点', '0 0 23 * * ?'], ['当天没有计划', '0 0 8 ? * 1']]) {
+    let waited = false
+    const res = await resumeMissedSignin({
+      config: { ...base, schedule }, now,
+      waitForAdapter: async () => { waited = true; return false }
+    })
+    check(label + ' → 不等适配器、不补跑', res.skipped === 'not-missed' && !waited)
+  }
 
-  check('适配器没就绪 → 放弃', (await resumeMissedSignin({ config: base, now, createJob: missedJob, waitForAdapter: waitNo })).skipped === 'no-adapter')
+  check('适配器没就绪 → 放弃', (await resumeMissedSignin({ config: base, now, waitForAdapter: waitNo })).skipped === 'no-adapter')
 
   let called = null
   const ok = await resumeMissedSignin({
     config: base,
     now,
-    createJob: missedJob,
     waitForAdapter: waitOk,
     runBatch: async args => { called = args; return { ok: true, count: 7, results: [] } }
   })
@@ -100,7 +96,7 @@ console.log('=== resumeMissedSignin ===')
   check('补跑不排队等锁（非阻塞）', called?.lock === 'try', String(called?.lock))
 
   const busy = await resumeMissedSignin({
-    config: base, now, createJob: missedJob, waitForAdapter: waitOk,
+    config: base, now, waitForAdapter: waitOk,
     runBatch: async () => ({ ok: false, skipped: 'busy', count: 0, results: [] })
   })
   check('批量锁被占用时记为跳过', busy.skipped === 'busy', JSON.stringify(busy))

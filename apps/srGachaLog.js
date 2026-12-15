@@ -163,7 +163,9 @@ export class srGachaLog extends plugin {
       // 登录失效（retcode -100 / 登录字样）提示重绑；角色不存在提示检查 UID
       // @ 他人时行动项不在发送者身上：只说对方，不贴 UID、不让发送者去扫码
       if (!isSelf) {
-        e.reply(`对方星铁抽卡记录更新失败：${err?.message}`)
+        e.reply('对方星铁抽卡记录更新失败，请稍后重试')
+      } else if (e.isGroup || e.group_id) {
+        e.reply('星铁抽卡记录更新失败，请私聊重试或联系管理员检查存档')
       } else if (err?.retcode === -100 || /登录|login|cookie|token/i.test(String(err?.message))) {
         e.reply(`星铁抽卡记录更新失败：${err?.message}\n账号 cookie 可能已失效，请重新发送【#扫码登录】`)
       } else if (/角色不存在|等级不符/i.test(String(err?.message))) {

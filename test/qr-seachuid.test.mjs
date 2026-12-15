@@ -96,8 +96,9 @@ console.log('=== 纯绝区零账号也照样落盘 ===')
 console.log('=== uid 缺失时跳过该条、不写空键 ===')
 {
   roles = { hk4e_cn: [{ game_uid: '', region: 'cn_gf01', region_name: '天空岛' }], hkrpg_cn: [], nap_cn: [] }
-  const { e } = mkUser('71003')
-  await new QrUser(e).seachUid({ data: { cookie_token: 'ct' } })
+  const { e, replies } = mkUser('71003')
+  const stored = await new QrUser(e).seachUid({ data: { cookie_token: 'ct' } })
+  check('角色全部无效时不回绑定成功', stored === false && replies.length === 0)
   const file = await stokenStore.getUserStoken('71003')
   check('不会写出空 uid 的条目', Object.keys(file).length === 0, JSON.stringify(Object.keys(file)))
 }
@@ -118,6 +119,26 @@ console.log('=== 旧数据（没有 game 字段）仍按 region 判 ===')
   check('cn_gf01 → 原神', gameOfRegion('cn_gf01') === 'gs', '')
   check('prod_gf_cn → 星铁', gameOfRegion('prod_gf_cn') === 'sr', '')
   check('显式 game 优先于前缀', gameOfRegion('prod_gf_cn', 'zzz') === 'zzz', '')
+}
+
+{
+  const file = path.join(stokenDir, '71005.yaml')
+  const raw = 'broken: ['
+  fs.writeFileSync(file, raw)
+  let failed = false
+  try {
+    stokenStore.saveBingStoken('71005', { 101000001: { uid: '101000001' } })
+  } catch { failed = true }
+  check('旧 SK 文件损坏时中止合并并保留原文', failed && fs.readFileSync(file, 'utf8') === raw)
+}
+
+{
+  const file = path.join(stokenDir, '71006.yaml')
+  fs.writeFileSync(file, 'uid: "101000002"\nstoken: local-a\n')
+  stokenStore.saveBingStoken('71006', { 101000003: { uid: '101000003', stoken: 'local-b' } })
+  const records = await stokenStore.getUserStoken('71006')
+  check('旧单账号文件追加另一角色后保留原账号', records['101000002']?.stoken === 'local-a' &&
+    records['101000003']?.stoken === 'local-b')
 }
 
 finish()
