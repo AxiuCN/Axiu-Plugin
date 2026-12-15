@@ -49,13 +49,18 @@ export function logHint () {
  */
 export function logResults (results = []) {
   const agg = summarize(results)
+  // 落盘日志只收 mark 及以上（`lib/config/log.js` 的 command appender level=warn，info 只进 stdout），
+  // 所以逐人失败与汇总必须用 mark，否则事后在 logs/ 里根本无法统计失败率。
   for (const item of agg.failures) {
     const where = item.uid ? `${item.chain} uid=${item.uid}` : item.chain
-    logger?.info(`${LOG_PREFIX}[签到][失败] qq=${item.qq} ${where} kind=${item.needsRescan ? 'skInvalid' : 'failed'} retcode=${item.retcode ?? '-'} message=${String(item.message || '').slice(0, 120)}`)
+    logger?.mark(`${LOG_PREFIX}[签到][失败] qq=${item.qq} ${where} kind=${item.needsRescan ? 'skInvalid' : 'failed'} retcode=${item.retcode ?? '-'} message=${String(item.message || '').slice(0, 120)}`)
   }
   let cloudSkipped = 0
   for (const r of results) if (cloudAllSkipped(r)) cloudSkipped++
-  logger?.info(`${LOG_PREFIX}[签到][汇总] users=${agg.users} complete=${agg.complete} partial=${agg.partial} failed=${agg.failed} needRescan=${agg.rescanUsers.length} cloudSkipped=${cloudSkipped}`)
+  const ratio = item => item.total ? `${item.signed + item.already}/${item.failed}` : ''
+  const games = ['gs', 'sr', 'zzz'].map(key => ratio(agg.games[key]) ? `${key}:${ratio(agg.games[key])}` : '').filter(Boolean).join(',')
+  const cloud = Object.entries(agg.cloud || {}).map(([key, item]) => ratio(item) ? `${key}:${ratio(item)}` : '').filter(Boolean).join(',')
+  logger?.mark(`${LOG_PREFIX}[签到][汇总] users=${agg.users} complete=${agg.complete} partial=${agg.partial} failed=${agg.failed} needRescan=${agg.rescanUsers.length} cloudSkipped=${cloudSkipped} games=${games || '-'} bbs=${ratio(agg.bbs) || '-'} cloud=${cloud || '-'}`)
 }
 
 /**
