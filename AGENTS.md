@@ -35,7 +35,8 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 抽卡记录导入导出 | `apps/gachaTransfer.js` | `message` | `rule[]`（`#导入记录` / `#导出记录`，星铁走 `*` 前缀；群聊需「强制」） | all |
 | 全部抽卡记录 | `apps/gachaAllLog.js` | `message` | `rule[]`（`#全部记录` / `#全部抽卡记录`，星铁走 `*` 前缀；可用 `@` 查他人的本地记录；单池记录与统计归 miao）。四星间隔按剔除未知五星区间后的记录计算 | all |
 | 兑换码 | `apps/exchange.js` | `message` | `rule[]`（`#兑换码` 四游戏查询；`#兑换码使用 <cdk>` 仅国际服） | all |
-| 米游社签到 | `apps/signin.js`（批量链在 `modules/signin/batch.js`） | `message` + `task[]` | `rule[]`（`#签到` / `#签到状态` / `#全部签到` + 1 个定时任务）；有 CK 才签，社区签到默认开、帖子任务默认关；云游戏（云原神 / 云绝区零）按「该游戏有 CK」参与，凭据由 v2 stoken 自动获取，云星铁不做。启动补签限当天有计划且已到最后一个计划点，锅巴保存时校验调度时间 | all（`#全部签到` 为 master） |
+| 米游社签到 | `apps/signin.js`（批量链在 `modules/signin/batch.js`） | `message` + `task[]` | `rule[]`（`#签到` / `#签到状态` / `#全部签到` + 1 个定时任务）；有 CK 才签，社区签到默认开、帖子任务默认关；云游戏（云原神 / 云绝区零）按「该游戏有 CK」参与，凭据由 v2 stoken 自动获取，云星铁不做。启动补签限当天有计划且已到最后一个计划点，锅巴保存时校验调度时间；批量只签「所在群成员 + 好友」（`signin.scopeFilter`），离群者跳过但保留凭据 | all（`#全部签到` 为 master） |
+| 离群凭证体检 | `apps/credential.js` | `message` | `rule[]`（`#凭证体检` / `#清理离群凭证 [qq]` + `确认清理` / `#保留凭证 <qq>` / `#取消保留凭证 <qq>` / `#保留凭证列表`），priority 5 | master |
 | 圣遗物/遗器总榜 | `apps/artisRank.js` | `message` | `rule[]`（本群 `#圣遗物总榜` / `#遗器总榜` + 全局 `#全局圣遗物总榜` / `#全局遗器总榜`，星铁走 `*` 前缀，2 条 rule 共用一个 fnc） | all |
 | 排行榜定时刷新 | `apps/rankRefresh.js` | `task[]` | `task[]`（`排行榜定时刷新`，cron 取 `rankRefresh.schedule`，默认关闭） | — |
 | 插件帮助 | `apps/help.js` | `message` | `rule[]`（`#Axiu帮助` / `#阿修帮助` / `#记录帮助` / `#抽卡帮助`；主图 8 组 22 条，**主人发 `#阿修帮助` 额外连发一张主人指令图**，配置同 `resources/help/help-cfg.js` 的 `helpList` / `masterList`） | all |

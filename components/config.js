@@ -44,6 +44,8 @@ const defaultConfig = {
     },
     // 云原神签到默认开：只在「已扫码授权」的账号上尝试，没授权算未参与（不是失败）
     cloud: { genshin: true, zzz: true },
+    // 只签「机器人所在群的成员 + 好友」：关掉则按用户表全量签
+    scopeFilter: true,
     // 群通知总开关（旧实现同名键，默认开：配了 reportGroups 就发）
     notifyGroup: true,
     // 随机延迟上限（分钟），0 = 不延迟：把签到摊开，避免整点同时打米游社

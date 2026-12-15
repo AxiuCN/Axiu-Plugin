@@ -69,6 +69,7 @@ const TEMPLATE_VARS = {
   'signin.bbs.likeNum': 'signin_bbs_likeNum',
   'signin.cloud.genshin': 'signin_cloud_genshin',
   'signin.cloud.zzz': 'signin_cloud_zzz',
+  'signin.scopeFilter': 'signin_scopeFilter',
   'signin.notifyGroup': 'signin_notifyGroup',
   'signin.reportGroups': 'signin_reportGroups',
   'signin.randomDelayMin': 'signin_randomDelayMin',

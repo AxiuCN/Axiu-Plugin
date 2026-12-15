@@ -25,6 +25,7 @@ import { solveGeetest } from '../../model/signin/captcha.js'
 import { getCloudCookie, getCloudToken, saveCloudToken, removeCloudToken } from '../../model/cloudStore.js'
 import { signCloudGame, resolveCloudGame } from '../../model/signin/cloudGame.js'
 import stokenStore from '../../model/stokenStore.js'
+import { inScope } from './scope.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
 const GAMES = ['gs', 'sr', 'zzz']
@@ -242,19 +243,23 @@ export async function signUser ({ qq, user = null, config = {} }) {
  * 先按用户表筛出「有 CK 的人」再开签：① 开始通知要报人数，② 避免把无 CK 用户也算进流程。
  * 筛人阶段只读一遍用户（后续复用同一 NoteUser 实例，不重复建）。
  *
+ * `scope`（群成员 ∪ 好友）在建模实例之前判：范围外的人不建实例、不发请求、不进分母。
+ * 传 null 表示范围不可信，一律放行。
+ *
  * **读库失败要抛出去**：空用户表是正常结果（真的没人有 CK），读库失败不是。
  * 两者混在一起会让批量层以为「今天没人要签」并写下完成标记，当天再也补不跑
  * （启动补跑只认这个标记）。
  *
  * @param {{config?: object, delayMs?: number, onUser?: Function, onStart?: Function,
- *          skipQq?: Set<string>, onUserStart?: Function}} p
+ *          skipQq?: Set<string>, onUserStart?: Function, scope?: object}} p
  *   onStart     - 拿到参与人数后、开始签之前调用（发「开始今日签到（N 个账号）」）
  *   skipQq      - 已完成的人（断点续跑时跳过）
  *   onUserStart - 每个人开始前调用（记断点游标）
+ *   scope       - 签到范围（scope.js 的返回值），null 表示不过滤
  * @throws {Error} 用户表读不出来（数据库异常，不是「空表」）
  * @returns {Promise<object[]>}
  */
-export async function signAllUsers ({ config = {}, delayMs = 1500, onUser = null, onStart = null, skipQq = null, onUserStart = null } = {}) {
+export async function signAllUsers ({ config = {}, delayMs = 1500, onUser = null, onStart = null, skipQq = null, onUserStart = null, scope = null } = {}) {
   const list = []
   let rows = []
   try {
@@ -266,13 +271,20 @@ export async function signAllUsers ({ config = {}, delayMs = 1500, onUser = null
   }
 
   const queue = []
+  let outOfScope = 0
   for (const row of rows) {
     const qq = String(row.id)
     if (skipQq?.has(qq)) continue
+    // 范围判定放在建实例之前：不在群也不是好友的人连用户行都不用读
+    if (!inScope(scope, qq)) {
+      outOfScope++
+      continue
+    }
     const user = await NoteUser.create(qq)
     if (!hasAnyCk(user)) continue
     queue.push({ qq, user })
   }
+  if (outOfScope) logger?.mark(`${LOG_PREFIX}[签到][范围] 不在范围内跳过 ${outOfScope} 人`)
   if (onStart) await onStart(queue.length)
 
   for (const { qq, user } of queue) {

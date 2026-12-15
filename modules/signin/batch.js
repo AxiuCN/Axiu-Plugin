@@ -10,6 +10,8 @@
  * - `reason: 'resume'` —— 启动补跑：**静默**，只写日志与运行标记，不发任何消息
  */
 import { signAllUsers } from './runner.js'
+import { collectScope } from './scope.js'
+import { scanOrphans } from './credentialAudit.js'
 import {
   buildMasterReport,
   buildGroupReport,
@@ -107,15 +109,19 @@ export async function notifyStart (count, cfg = {}) {
  * 报告发送：先 master 汇总，再各配置群；每两个目标之间随机 3-7 秒
  * @param {object[]} results
  * @param {object} cfg signin 配置
+ * @param {{orphan?: object}} [extra] orphan 为离群凭证体检结果（追加到主人报告）
  */
-export async function sendReports (results, cfg = {}) {
+export async function sendReports (results, cfg = {}, { orphan = null } = {}) {
   const cloudEnabled = anyCloudEnabled(cfg)
   const date = today()
   logResults(results)
 
   // 1) master 汇总（不逐人）
   const agg = summarize(results)
-  const masterText = `${buildMasterReport(agg, { date, logHint: logHint(), cloudEnabled })}\n\n${buildCopyrightText()}`
+  const orphanText = orphan?.ok && orphan.users
+    ? `\n\n离群凭证 ${orphan.users} 人（${orphan.accounts} 个账号），发 #清理离群凭证 可清理。`
+    : ''
+  const masterText = `${buildMasterReport(agg, { date, logHint: logHint(), cloudEnabled })}${orphanText}\n\n${buildCopyrightText()}`
   let masterTargets = []
   try {
     masterTargets = numericIds((await import('../../../../lib/config/config.js')).default?.masterQQ)
@@ -245,11 +251,42 @@ export async function runBatchSignin ({
       }
     }
 
+    // 签到范围：机器人所在全部群的成员 ∪ 全部好友。
+    // 取不到（群列表为空 / 全部群取成员表失败 / 并集为空）时 scope 为 null，本轮不过滤。
+    let scope = null
+    if (config.scopeFilter !== false) {
+      try {
+        scope = await collectScope()
+      } catch (err) {
+        logger?.warn(`${LOG_PREFIX}[签到] 取签到范围失败，本轮不按范围过滤: ${err.message}`)
+      }
+      if (scope) {
+        logger?.mark(
+          `${LOG_PREFIX}[签到][范围] 群=${scope.groups}（取到 ${scope.memberGroups}）好友=${scope.friends} 并集=${scope.reachable.size}` +
+          (scope.failed.length ? ` 失败群=${scope.failed.length}` : '')
+        )
+      }
+    }
+
+    // 离群凭证体检：只在定时任务里做（手动批量不重复报），只读库与文件，不发请求
+    let orphan = null
+    if (scope && reason === 'cron') {
+      try {
+        orphan = await scanOrphans(scope.reachable)
+        if (orphan.ok && orphan.users) {
+          logger?.mark(`${LOG_PREFIX}[签到][离群] users=${orphan.users} accounts=${orphan.accounts}`)
+        }
+      } catch (err) {
+        logger?.warn(`${LOG_PREFIX}[签到] 离群凭据体检失败: ${err.message}`)
+      }
+    }
+
     logger?.mark(`${LOG_PREFIX}[签到] ${name}开始`)
     let count = 0
     let warned = false
     const results = await runAll({
       config,
+      scope,
       skipQq,
       onUserStart: cumulative
         ? qq => setCursor(day, qq).catch(() => {})
@@ -278,7 +315,7 @@ export async function runBatchSignin ({
     }
 
     if (silent) logResults(merged)
-    else if (merged.length) await sendReports(merged, config)
+    else if (merged.length) await sendReports(merged, config, { orphan })
 
     await markDone(signinDay(), { reason, count, total: merged.length })
     logger?.mark(`${LOG_PREFIX}[签到] ${name}结束：本次 ${count} 个账号，累计 ${merged.length} 人`)

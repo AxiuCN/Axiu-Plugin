@@ -57,6 +57,8 @@ signin:
   cloud:
     genshin: true
     zzz: true
+  # 只签「机器人所在群的成员 + 好友」：范围外的人不签、不发请求；关掉则按用户表全量签
+  scopeFilter: true
   # 签到报告发送的目标群号，逗号分隔，为空则只发 master
   notifyGroup: true
   reportGroups: ""

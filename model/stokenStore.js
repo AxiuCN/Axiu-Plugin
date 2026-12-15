@@ -83,6 +83,15 @@ class StokenStore {
     return hit?.data || {}
   }
 
+  /** 只读自有目录（不跨插件回退）
+   *  离群体检要判「能删的 SK」：外部目录属别人的插件，只读不删，也不算进来。
+   *  @param {string} userId
+   *  @returns {object} 形如 `{ [uid]: {...} }`，没有则 `{}`
+   */
+  getOwnStoken (userId) {
+    return readStokenFile(`${stokenDir()}${userId}.yaml`) || {}
+  }
+
   /** 读取单个用户的 stoken 并给出命中来源
    *
    *  Axiu 自己的目录**永远优先**：同一个人只可能在自有目录里有完整数据（含 mid / ltoken），

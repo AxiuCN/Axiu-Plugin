@@ -119,6 +119,12 @@ export function getSchema () {
 
     { label: '通知', component: 'Divider' },
     {
+      field: 'signin.scopeFilter',
+      label: '只签在群/好友的用户',
+      bottomHelpMessage: '开启后只签「机器人所在群的成员 + 全部好友」，已退群且不是好友的人跳过（凭据保留）；关掉按用户表全量签',
+      component: 'Switch'
+    },
+    {
       field: 'signin.notifyGroup',
       label: '群通知',
       bottomHelpMessage: '自动签到完成后在 reportGroups 的群里发报告（失败用户能 @ 就 @）；关掉只发 master 私聊',
