@@ -118,7 +118,13 @@ function luckClass (num, max) {
  * @returns {object} 统计结果（不含 icon，图标由 buildAllLog 补）
  */
 export function analysePool (records = [], { game = 'gs', type } = {}) {
-  const list = Array.isArray(records) ? records : []
+  // 记录按新到旧排列。未知五星所属区间到下一条更旧的五星之前结束，
+  // 先统一剔除，避免四星数量、间隔与日期仍引用已从总抽数扣掉的记录。
+  let skip = false
+  const list = Array.isArray(records) ? records.filter(record => {
+    if (String(record?.rank_type) === '5') skip = record.name === '未知'
+    return !skip
+  }) : []
   const weaponWord = game === 'sr' ? '光锥' : '武器'
   const max = [302, 12, 22].includes(Number(type)) ? 80 : 90
 
@@ -127,27 +133,24 @@ export function analysePool (records = [], { game = 'gs', type } = {}) {
   let fiveNum = 0
   let fourNum = 0
   let fiveLogNum = 0
-  let fourLogNum = 0
   let noFiveNum = 0
-  let noFourNum = 0
+  let noFourNum = list.length
   let wai = 0
   let weaponNum = 0
   let weaponFourNum = 0
   let bigNum = 0
-  let allNum = list.length
+  const allNum = list.length
 
-  for (const record of list) {
+  for (const [index, record] of list.entries()) {
     const rank = String(record?.rank_type ?? '')
     const itemType = String(record?.item_type ?? '')
 
     if (rank === '4') {
+      if (fourNum === 0) noFourNum = index
       fourNum++
-      if (noFourNum === 0) noFourNum = fourLogNum
-      fourLogNum = 0
       fourLog[record.name] = (fourLog[record.name] || 0) + 1
       if (itemType === '武器' || itemType === '光锥') weaponFourNum++
     }
-    fourLogNum++
 
     if (rank === '5') {
       fiveNum++
@@ -170,15 +173,6 @@ export function analysePool (records = [], { game = 'gs', type } = {}) {
 
   if (fiveLog.length > 0) {
     fiveLog[fiveLog.length - 1].num = fiveLogNum
-
-    // 去掉「未知」五星（导入文件里可能有），并把它的抽数从总抽数里扣掉
-    for (let i = 0; i < fiveLog.length; i++) {
-      if (fiveLog[i].name !== '未知') continue
-      allNum -= fiveLog[i].num
-      fiveLog.splice(i, 1)
-      fiveNum--
-      i--
-    }
 
     // 大保底：上一个（更旧的）五星不是 UP，则这一个必是保底
     for (let i = 0; i < fiveLog.length; i++) {

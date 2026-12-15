@@ -2,8 +2,7 @@
  * 每日签到断点重跑 —— 只在插件启动时检测一次
  *
  * 场景：机器重启 / 进程崩溃 / 更新插件，导致 05:00 那次定时签到没跑成。
- * 判定「今天错过了」不再自己解析 cron，而是问 node-schedule（框架的定时器就是它）：
- * 今天还有下一次触发 ⇒ 没到点，别动；下一次已经落到明天 ⇒ 今天的点过去了。
+ * 必须今天确有计划，且今天最后一次触发已到，才允许补跑。
  *
  * 口径（2026-12-09 定）：
  * - 补跑**静默**：只写日志与运行标记，不发开始通知、不发报告
@@ -11,60 +10,35 @@
  *   不设运行中/过期阈值 —— 启动那一刻进程里不可能有正在跑的批量任务
  * - 补跑不写 done 之外的状态；崩了就不写，下次启动还有机会补
  */
-import schedule from 'node-schedule'
+import { normalizeCron, nextCronDate } from '../../../components/cron.js'
 import { getPluginConfig } from '../../../components/config.js'
 import { isDone, signinDay } from '../../signin/state.js'
 import { runBatchSignin } from '../../signin/batch.js'
 import { waitForAdapter } from '../adapter.js'
 
-const pad2 = v => String(v).padStart(2, '0')
-
 /** 关键节点用 mark（线上日志只落盘 MARK/WARN/ERROR，info 看不到补跑痕迹） */
 const say = (log, msg) => (log?.mark || log?.info)?.(msg)
 
 /**
- * 本机日期（与 node-schedule 的 cron 同一时区口径）
- * @param {Date} date
- * @returns {string}
- */
-function localDay (date) {
-  const d = date instanceof Date ? date : new Date(date)
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
-}
-
-/**
- * 今天这次定时是否已经过去
- *
- * 用 node-schedule 算「下一次触发」：还在今天 ⇒ 没到点；已经落到明天 ⇒ 今天那次错过了。
- * 一天触发多次的 cron（如每 30 分钟一次）下一次总在今天，因此不会触发补跑。
- * @param {{cron?: string, now?: Date, createJob?: Function}} [options]
+ * 按框架调度的本地时区判定。当天还有计划时，仍由定时任务执行。
+ * @param {{cron?: string, now?: Date}} [options]
  * @returns {boolean}
  */
-export function missedToday ({ cron, now = new Date(), createJob = schedule.scheduleJob } = {}) {
-  if (!cron) return false
-  // 与框架注册定时任务的口径一致（lib/plugins/loader.js 只取前 6 段）：
-  // 锅巴模板默认给 7 段（带年份位），node-schedule 直接吃 7 段不会抛错，
-  // 而是返回一个 nextInvocation 为空的 job —— 补跑判定于是永远「没到点」。
-  // 这里必须自己截，否则只要配置是 7 段，断点补跑就一次也不会触发。
-  const expr = String(cron).trim().split(/\s+/).slice(0, 6).join(' ')
+export function missedToday ({ cron, now = new Date() } = {}) {
+  const expr = normalizeCron(cron)
   if (!expr) return false
-  let job
-  try {
-    job = createJob(expr, () => {})
-  } catch {
+  const next = nextCronDate(expr, now)
+  if (!next) {
+    globalThis.logger?.warn?.('[Axiu-Plugin][启动] 无法解析签到 cron，跳过今日补跑判定')
     return false
   }
-  try {
-    const next = job?.nextInvocation?.()
-    if (!next) {
-      // 非法 cron / 被 node-schedule 静默拒绝：说一声，别当成「还没到点」咽回去
-      ;(globalThis.logger?.warn)?.('[Axiu-Plugin][启动] 无法解析签到 cron（' + expr + '），跳过今日补跑判定')
-      return false
-    }
-    return localDay(next) !== localDay(now)
-  } finally {
-    try { job?.cancel?.() } catch { /* 取不到就交给 GC */ }
-  }
+  if (next.toDateString() === now.toDateString()) return false
+
+  // 周、月计划可能整天都不触发。从午夜前一毫秒起算，包含零点任务。
+  const beforeToday = new Date(now)
+  beforeToday.setHours(0, 0, 0, -1)
+  const first = nextCronDate(expr, beforeToday)
+  return first !== null && first <= now
 }
 
 /**
@@ -72,7 +46,6 @@ export function missedToday ({ cron, now = new Date(), createJob = schedule.sche
  * @param {object} [deps] 依赖注入（测试用）
  * @param {object} [deps.config] signin 配置，缺省现读
  * @param {Date} [deps.now]
- * @param {Function} [deps.createJob] node-schedule 的 scheduleJob
  * @param {Function} [deps.waitForAdapter]
  * @param {Function} [deps.runBatch]
  * @param {object} [deps.log]
@@ -82,7 +55,6 @@ export async function resumeMissedSignin (deps = {}) {
   const {
     config,
     now = new Date(),
-    createJob,
     waitForAdapter: wait = waitForAdapter,
     runBatch = runBatchSignin,
     log = globalThis.logger
@@ -96,7 +68,7 @@ export async function resumeMissedSignin (deps = {}) {
   if (await isDone(day)) return { skipped: 'done', day }
 
   const cron = cfg.schedule || '0 0 5 * * ?'
-  if (!missedToday({ cron, now, createJob })) return { skipped: 'not-missed', day }
+  if (!missedToday({ cron, now })) return { skipped: 'not-missed', day }
 
   if (!(await wait())) {
     log?.warn?.('[Axiu-Plugin][启动] 适配器 10 分钟内未就绪，跳过今日签到的断点补跑')

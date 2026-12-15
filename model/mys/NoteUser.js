@@ -12,8 +12,12 @@ import MysUtil from './MysUtil.js'
 import { UserDB } from '../db/index.js'
 
 export default class NoteUser extends BaseModel {
-  constructor (qq) {
+  constructor (qq, { cache = true } = {}) {
     super()
+    if (!cache) {
+      this.qq = qq
+      return
+    }
     // 检查实例缓存
     const cacheObj = this._getThis('user', qq)
     if (cacheObj) return cacheObj
@@ -57,6 +61,15 @@ export default class NoteUser extends BaseModel {
 
   // ==================== 构造与持久化 ====================
 
+  static async resolveQq (e) {
+    const mainId = await redis.get(`Yz:NoteUser:mainId:${e.user_id}`)
+    if (mainId) {
+      e.mainUserId = mainId
+      e.originalUserId = e.originalUserId || e.user_id
+    }
+    return mainId || e.originalUserId || e.user_id
+  }
+
   /**
    * 创建 NoteUser 实例
    * @param {string|number|object} qq QQ 号或事件对象（传入事件时识别 e.user_id 并回写 e.user）
@@ -67,14 +80,7 @@ export default class NoteUser extends BaseModel {
     // 兼容处理传入 e
     if (qq && qq.user_id) {
       const e = qq
-      let id = e.originalUserId || e.user_id
-      const mainId = await redis.get(`Yz:NoteUser:mainId:${e.user_id}`)
-      if (mainId) {
-        id = mainId
-        e.mainUserId = mainId
-        e.originalUserId = e.originalUserId || e.user_id
-      }
-      const user = await NoteUser.create(id)
+      const user = await NoteUser.create(await NoteUser.resolveQq(e))
       e.user = user
       return user
     }
@@ -101,17 +107,17 @@ export default class NoteUser extends BaseModel {
    * @param {boolean|object} db 复用已读出的数据库行
    * @returns {Promise<void>}
    */
-  async initDB (db = false) {
+  async initDB (db = false, transaction) {
     if (this.db && !db) return
     if (db && db !== true) {
       this.db = db
     } else {
-      this.db = await UserDB.find(this.qq, 'qq')
+      this.db = await UserDB.find(this.qq, 'qq', transaction)
     }
     await this.initMysUser()
     this._games = this.db.games
     this._map = false
-    if (this.db.isNewRecord) await this.save()
+    if (this.db.isNewRecord && !transaction) await this.save()
   }
 
   /** 按 ltuids 装载 MysUser 实例 */
@@ -124,9 +130,9 @@ export default class NoteUser extends BaseModel {
     }
   }
 
-  async save () {
-    await this.db.saveDB(this)
-    invalidateGenshin('user', this.qq)
+  async save (transaction) {
+    await this.db.saveDB(this, transaction)
+    if (!transaction) invalidateGenshin('user', this.qq)
   }
 
   // ==================== UID 查询 ====================
@@ -307,19 +313,19 @@ export default class NoteUser extends BaseModel {
    * @param {object} mysUser MysUser 实例
    * @returns {Promise<void>}
    */
-  async addMysUser (mysUser) {
+  async addMysUser (mysUser, transaction) {
     const ltuid = mysUser?.ltuid
-    if (!ltuid) return this.save()
+    if (!ltuid) return this.save(transaction)
 
     // 自身已持有 → 覆盖更新（同一 QQ 重复绑定属正常更新 ck）
     if (this.mysUsers[ltuid]) {
       this.mysUsers[ltuid] = mysUser
       this._map = false
-      return this.save()
+      return this.save(transaction)
     }
 
     // 归属校验：账号已属于其他 QQ 时跳过挂载并告警（不阻断查询，仅防一个 CK 挂多个人）
-    const owners = await NoteUser.findOwnersByLtuid(ltuid)
+    const owners = await NoteUser.findOwnersByLtuid(ltuid, transaction)
     const others = owners.filter(qq => qq != String(this.qq))
     if (others.length > 0) {
       logger?.warn(
@@ -334,7 +340,7 @@ export default class NoteUser extends BaseModel {
       const uid = mysUser.getUid(game)
       if (uid && !this.getGameDs(game).uid) this.setMainUid(uid, game, false)
     })
-    await this.save()
+    await this.save(transaction)
   }
 
   /**
@@ -342,14 +348,16 @@ export default class NoteUser extends BaseModel {
    * @param {string|number} ltuid 米游社通行证ID
    * @returns {Promise<string[]>}
    */
-  static async findOwnersByLtuid (ltuid) {
+  static async findOwnersByLtuid (ltuid, transaction) {
     const owners = []
     try {
-      const dbs = await UserDB.findAll()
+      const dbs = await UserDB.findAll({ transaction })
       for (const db of dbs) {
         if ((db.ltuids || '').split(',').includes(String(ltuid))) owners.push(String(db.id))
       }
     } catch (err) {
+      // 绑定事务中的查询失败必须回滚两张表。独立调用保留原来的放行约定。
+      if (transaction) throw err
       // fail-open（2026-12 定口径）：查不到归属就按「无归属」放行，不因为数据库抖动卡死正常绑定。
       // 代价是「一 CK 一 QQ」可能漏拦，所以日志必须写明「已放行」，别让人以为拦截生效了。
       logger?.error(

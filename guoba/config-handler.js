@@ -9,6 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'url'
 import YAML from 'yaml'
 import gsCfg from '../model/gsCfg.js'
+import { normalizeCron, nextCronDate } from '../components/cron.js'
 import {
   readConfigWithStatus,
   readField,
@@ -87,35 +88,9 @@ const TEMPLATE_VARS = {
 }
 
 // ==================== 工具函数 ====================
-/**
- * 面板上的 cron：锅巴 EasyCron 只认 5~6 段（秒 分 时 日 月 周）
- *
- * 我们的模板里 rankRefresh 默认是 7 段（最后一位是年份，Quartz 写法），
- * 直接塞给 EasyCron 会标红；这里把年份位去掉，语义不变（每年都跑）。
- * @param {*} cron
- * @returns {string}
- */
+/** 兼容旧配置以数组保存时间的情况。 */
 function toCronForPanel (cron) {
-  const raw = Array.isArray(cron) ? cron[0] : cron
-  const text = String(raw ?? '').trim().replace(/\s+/g, ' ')
-  if (!text) return ''
-  const segments = text.split(' ')
-  return segments.length === 7 ? segments.slice(0, 6).join(' ') : text
-}
-
-/**
- * 保存回配置的 cron
- *
- * 顺手把多余空格压成一个、7 段压成 6 段——7 段是 node-schedule 的已知坑
- * （`nextInvocation` 为空、断点补跑永远判「没到点」），别让它再从面板写回文件。
- * @param {*} cron
- * @returns {string}
- */
-function normalizeCron (cron) {
-  const text = String(cron ?? '').trim().replace(/\s+/g, ' ')
-  if (!text) return ''
-  const segments = text.split(' ')
-  return segments.length === 7 ? segments.slice(0, 6).join(' ') : text
+  return normalizeCron(Array.isArray(cron) ? cron[0] : cron)
 }
 
 /**
@@ -246,9 +221,12 @@ export async function setConfigData (data, { Result }) {
           for (const field of ['signin.schedule', 'rankRefresh.schedule']) {
             if (!(field in data)) continue
             const cron = normalizeCron(data[field])
-            const segments = cron ? cron.split(' ').length : 0
-            if (segments && segments !== 5 && segments !== 6) {
-              return Result.error(`保存被拒绝：${field} 需要 5 段（分 时 日 月 周）或 6 段（含秒）的 cron，现在是 ${segments} 段（你的文件没有被改动）`)
+            if (!nextCronDate(cron)) {
+              const segments = cron ? cron.split(' ').length : 0
+              const reason = segments === 5 || segments === 6
+                ? 'cron 无效或没有下次触发时间'
+                : `需要 5 段（分 时 日 月 周）或 6 段（含秒）的 cron，现在是 ${segments} 段`
+              return Result.error(`保存被拒绝：${field} ${reason}（你的文件没有被改动）`)
             }
             data[field] = cron
           }

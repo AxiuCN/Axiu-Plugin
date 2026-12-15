@@ -63,13 +63,13 @@ class MysUserDB extends BaseModel {
    * @param {object} mys MysUser 实例
    * @returns {Promise<void>}
    */
-  async saveDB (mys) {
+  async saveDB (mys, transaction) {
     if (!mys.ck || !mys.device || !mys.db) return false
     this.ck = mys.ck
     this.type = mys.type
     this.device = mys.device
     this.uids = mys.uids
-    await this.save()
+    await this.save({ transaction })
   }
 }
 

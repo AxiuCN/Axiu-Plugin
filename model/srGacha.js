@@ -87,14 +87,13 @@ export class StarRailGachaService {
     }
 
     const previous = readSrJson(qq, uid)
-    const oldFiveMap = collectFiveStars(previous)
     let added = 0
     const poolResults = []
+    const pending = new Map()
 
     const typeEntries = Object.entries(STAR_RAIL_GACHA_TYPES)
     for (const [index, [, type]] of typeEntries.entries()) {
-      const prevPool = Array.isArray(previous?.[String(type)]) ? previous[String(type)] : []
-      const genuine = hasGenuineRecords(prevPool)
+      const prevPool = previous?.[type] ?? []
 
       const [poolStat, fiveStarPage] = await Promise.all([
         this.requestGacha('pool_stat', context, { gacha_type: type }).catch(() => null),
@@ -106,7 +105,7 @@ export class StarRailGachaService {
       const pity = fiveStarPage.pity != null ? fiveStarPage.pity : undefined
 
       // 池级保护：该池已有导入的真实完整数据 → 只在其后（时间更新方向）追加新记录，不覆盖原数据
-      if (genuine) {
+      if (!canRebuildPool(prevPool)) {
         const { records, added: addedInPool, order } = appendNewRecordsToGenuinePool({
           prevRecords: prevPool,
           fiveStars,
@@ -114,7 +113,7 @@ export class StarRailGachaService {
           uid,
           type
         })
-        if (records.length !== prevPool.length) writeSrJson(qq, uid, type, records)
+        if (records.length !== prevPool.length) pending.set(type, records)
         added += addedInPool
 
         poolResults.push({
@@ -135,7 +134,8 @@ export class StarRailGachaService {
         continue
       }
 
-      const oldIds = new Set((oldFiveMap[type] || []).map(recordKey))
+      const oldStars = prevPool.filter(r => r.rank_type === '5')
+      const oldIds = new Set(oldStars.map(recordKey))
       const addedInPool = fiveStars.filter(item => !oldIds.has(recordKey(item))).length
       added += addedInPool
 
@@ -146,9 +146,9 @@ export class StarRailGachaService {
         totalDraws,
         uid,
         type,
-        prevRecords: oldFiveMap[type] || []
+        prevRecords: oldStars
       })
-      writeSrJson(qq, uid, type, records)
+      pending.set(type, records)
 
       poolResults.push({
         type,
@@ -164,6 +164,8 @@ export class StarRailGachaService {
         await this.sleep(this.poolDelayMs)
       }
     }
+    // 所有池读档、取数和合并都完成后才落盘，避免末池失败时前面的池已被替换。
+    for (const [type, records] of pending) writeSrJson(qq, uid, type, records)
     writeSrJsonMetadata(qq, uid, region)
 
     return {
@@ -339,29 +341,11 @@ function randomHex32 () {
   return result
 }
 
-/** 上次 srJson 中各池五星 id 集合 */
-function collectFiveStars (existing) {
-  const map = {}
-  if (!existing) return map
-  for (const [type, records] of Object.entries(existing)) {
-    map[String(type)] = Array.isArray(records)
-      ? records.filter(r => r?.rank_type === '5').map(r => r)
-      : []
-  }
-  return map
-}
-
-/**
- * 判断该池 srJson 是否已含真实（非本插件占位）抽卡数据。
- * 本插件生成的占位恒为 name='占位记录' 的 3 星记录；真实导入（authkey/genshin gcLog）会有真实名字的 3/4 星。
- * @param {Array} records - 单池 srJson 记录
- * @returns {boolean} true = 已有完整真实数据，不应被本插件覆盖
- */
-function hasGenuineRecords (records) {
-  return Array.isArray(records) && records.some(r => {
-    const rank = String(r?.rank_type || '')
-    const name = String(r?.name || '')
-    return (rank === '3' || rank === '4') && name && name !== '占位记录'
+/** 仅重建本插件的三星占位和有 ID 的标准五星。无 ID 旧档、元数据不全的导入记录只追加。 */
+function canRebuildPool (records) {
+  return records.every(r => {
+    if (String(r.rank_type) === '3') return r.name === '占位记录'
+    return r.rank_type === '5' && r.name && r.name !== '占位记录' && recordKey(r)
   })
 }
 
@@ -371,19 +355,37 @@ function srJsonDir (qq, uid) {
   return path.join(process.cwd(), 'data', 'srJson', String(qq), String(uid))
 }
 
-/** 读取已有 srJson（返回 {池type: 记录数组}） */
+function isSavedDraw (row) {
+  // UIGF 导入时物品表可能暂不可用，只有 item_id 没有星级和名称仍是有效存档。
+  if (row?.item_id && row.id && row.time) return true
+  return [3, 4, 5, '3', '4', '5'].includes(row?.rank_type) &&
+    typeof row.name === 'string' && row.name.trim() !== ''
+}
+
+/** 更新前先读完已有卡池。只有不存在的存档可以按空池处理。 */
 export function readSrJson (qq, uid) {
   const dir = srJsonDir(qq, uid)
   const result = {}
-  if (!fs.existsSync(dir)) return null
-  for (const file of fs.readdirSync(dir)) {
+  let files
+  try {
+    files = fs.readdirSync(dir)
+  } catch (cause) {
+    if (cause.code === 'ENOENT') return null
+    throw new Error('无法读取星铁抽卡目录，已停止更新', { cause })
+  }
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  for (const file of files) {
     const match = file.match(/^(\d+)\.json$/)
-    if (!match) continue
+    if (!match || !Object.hasOwn(SR_POOL_TYPES, match[1])) continue
     const type = match[1]
     try {
-      const records = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'))
-      if (Array.isArray(records)) result[type] = records
-    } catch {}
+      // TextDecoder 接受 UTF-8 BOM，损坏的字节则拒绝，避免带替代字符写回。
+      const records = JSON.parse(decoder.decode(fs.readFileSync(path.join(dir, file))))
+      if (!Array.isArray(records) || !records.every(isSavedDraw)) throw new Error('存档结构不完整')
+      result[type] = records
+    } catch (cause) {
+      throw new Error(`无法读取${POOL_NAME[type]}的本地记录，已停止更新，请检查存档`, { cause })
+    }
   }
   return result
 }
@@ -769,7 +771,7 @@ export function currentPity (records, order = 'newest') {
   let pity = 0
   for (let k = 0; k < n; k++) {
     const r = records[order === 'oldest' ? n - 1 - k : k]
-    if (r?.rank_type === '5') break
+    if (String(r?.rank_type) === '5') break
     pity++
   }
   return pity

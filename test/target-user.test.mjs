@@ -8,19 +8,27 @@
  * - 文案不出现 UID（内部标识不进群消息）
  */
 import fs from 'node:fs'
+import path from 'node:path'
 import { importMod, installFrameworkStubs, checker, tmpFile, mod } from './_helper.mjs'
 
 const dbFile = tmpFile('target-user.db')
 fs.rmSync(dbFile, { force: true })
 process.env.AXIU_DB_STORAGE = dbFile
 
-globalThis.fetch = async () => ({
-  ok: true,
-  json: async () => ({
-    retcode: 0,
-    data: { list: [{ game_biz: 'hk4e_cn', game_uid: '100000002' }, { game_biz: 'hkrpg_cn', game_uid: '200000001' }] }
-  })
-})
+const requests = []
+globalThis.fetch = async (url, options) => {
+  if (String(url).endsWith('/genAuthKey')) {
+    requests.push({ uid: String(JSON.parse(options.body).game_uid), cookie: options.headers.Cookie })
+    return { ok: true, text: async () => JSON.stringify({ retcode: 0, data: { authkey: 'offline' } }) }
+  }
+  return {
+    ok: true,
+    json: async () => ({
+      retcode: 0,
+      data: { list: [{ game_biz: 'hk4e_cn', game_uid: '100000002' }, { game_biz: 'hkrpg_cn', game_uid: '200000001' }] }
+    })
+  }
+}
 
 installFrameworkStubs()
 const { check, finish } = checker()
@@ -89,6 +97,89 @@ console.log('=== 接线：两个「更新抽卡记录」都按目标账号读写
     check(`${file} 走 rebindTargetEvent('${game}')`, src.includes(`rebindTargetEvent(e, '${game}')`), '')
     check(`${file} @ 时用目标 UID（不回退发送者的 e.uid）`, /isSelf[\s\S]{0,40}uid/.test(src), '')
     check(`${file} 上锁按目标 QQ`, src.includes('e.user_id}`') && src.includes('const lockKey'), '')
+  }
+}
+
+console.log('=== 更新抽卡命令：主 UID、凭据和异常回执 ===')
+{
+  const { gsGachaLog } = await importMod('apps/gsGachaLog.js')
+  const { srGachaLog } = await importMod('apps/srGachaLog.js')
+  const { default: GachaStore } = await importMod('model/mys/gachaStore.js')
+  const { StarRailGachaService } = await importMod('model/srGacha.js')
+  const { user } = await resolveTarget({ user_id: '40001' })
+  const manual = '100000003'
+  const bound = '100000002'
+  const replies = []
+  const reply = msg => replies.push(String(msg))
+  const owner = { user_id: '40001', user, msg: '#更新抽卡记录', reply }
+  const other = { user_id: '40002', at: '40001', uid: '100000099', group_id: '90001', msg: '#更新抽卡记录', reply }
+  const app = new gsGachaLog()
+  const cwd = process.cwd()
+  const sandbox = fs.mkdtempSync(tmpFile('gacha-target-'))
+  const skDir = path.join(sandbox, 'plugins/Axiu-Plugin/data/stoken')
+  fs.mkdirSync(skDir, { recursive: true })
+  process.env.AXIU_STOKEN_DIR = skDir
+  const saveSk = entries => fs.writeFileSync(path.join(skDir, '40001.yaml'), JSON.stringify(entries))
+  const rawLog = GachaStore.prototype.logUrl
+  const rawSync = StarRailGachaService.prototype.updateByCookie
+  try {
+    // 客户端从框架工作目录读取 SK。只替换最终存储操作，真实构造请求并让两条命令走异常回执。
+    process.chdir(sandbox)
+    GachaStore.prototype.logUrl = async function () {
+      throw new Error(`EBUSY data/gachaJson/${this.userId}/${this.uid}/301.json`)
+    }
+    StarRailGachaService.prototype.updateByCookie = async ({ qq, uid }) => {
+      throw new Error(`EISDIR data/srJson/${qq}/${uid}/11.json`)
+    }
+    const secondary = { stuid: '90000040', stoken: 'secondary' }
+    await user.addRegUid(manual, 'gs')
+    saveSk({ [bound]: secondary })
+    await app.gachaLog({ ...other })
+    check('@ 手动主 UID：没有匹配的登录信息，不借用另一个 UID 的凭据发请求', !requests.length)
+    check('@ 无凭据：只提示对方，隐藏 UID', /对方/.test(replies.at(-1)) && !/\d{8,}/.test(replies.at(-1)))
+    requests.length = 0
+    await app.gachaLog({ ...owner })
+    check('本人手动主 UID 也不借用别的账号', !requests.length)
+
+    saveSk({ [bound]: secondary, [manual]: { stuid: '90000041', stoken: 'exact' } })
+    await app.gachaLog({ ...other })
+    check('手动主 UID 有独立 SK 时仍可取数', requests.at(-1)?.uid === manual && requests.at(-1).cookie.includes('stoken=exact'))
+    const safeFailure = text => /对方.*更新失败/.test(text) && !/40001|\d{8,}|EBUSY|EISDIR|data\/|\.json/.test(text)
+    check('@ 原神异常回执隐藏目标账号与文件路径', safeFailure(replies.at(-1)))
+    replies.length = 0
+    await new srGachaLog().srGachaLog({ ...other, msg: '*更新星铁抽卡记录 100000099' })
+    check('@ 星铁异常回执隐藏目标账号与文件路径', safeFailure(replies.at(-1)))
+
+    for (const [name, fn] of [
+      ['原神', () => app.gachaLog({ ...owner, group_id: '90001' })],
+      ['星铁', () => new srGachaLog().srGachaLog({ ...owner, group_id: '90001', msg: '*更新星铁抽卡记录' })]
+    ]) {
+      replies.length = 0
+      await fn()
+      const text = replies.at(-1)
+      check(name + '本人群内更新失败时也不回显文件路径', /更新失败|更新抽卡记录失败/.test(text) && !/40001|\d{8,}|EBUSY|EISDIR|data\/|\.json/.test(text))
+    }
+
+    saveSk({ uid: manual, stuid: '90000041', stoken: 'legacy' })
+    await app.gachaLog({ ...other })
+    check('旧版单账号 SK 仍按 UID 匹配', requests.at(-1)?.uid === manual && requests.at(-1).cookie.includes('stoken=legacy'))
+    user.setMainUid(bound, 'gs', false)
+    await user.save()
+    saveSk({ '200000001': secondary })
+    await app.gachaLog({ ...other })
+    check('同账号的另一角色仍可提供 SK', requests.at(-1)?.uid === bound && requests.at(-1).cookie.includes('stoken=secondary'))
+    saveSk({ [bound]: { stuid: '90000041', stoken: 'stale' } })
+    await app.gachaLog({ ...other })
+    check('UID 键下的 SK 归属冲突时只使用已绑定账号的 CK', requests.at(-1)?.uid === bound && requests.at(-1).cookie.includes('cookie_token=z'))
+    requests.length = 0
+    saveSk({})
+    await app.gachaLog({ ...owner })
+    check('本人绑定的 UID 仍可使用自己的 CK', requests.at(-1)?.uid === bound && requests.at(-1).cookie.includes('ltuid=90000040'))
+  } finally {
+    GachaStore.prototype.logUrl = rawLog
+    StarRailGachaService.prototype.updateByCookie = rawSync
+    process.chdir(cwd)
+    fs.rmSync(sandbox, { recursive: true, force: true })
   }
 }
 
