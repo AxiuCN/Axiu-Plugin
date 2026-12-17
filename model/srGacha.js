@@ -360,7 +360,7 @@ function srJsonDir (qq, uid) {
   return path.join(process.cwd(), 'data', 'srJson', String(qq), String(uid))
 }
 
-function isSavedDraw (row) {
+export function isSavedSrDraw (row) {
   // UIGF 导入时物品表可能暂不可用，只有 item_id 没有星级和名称仍是有效存档。
   if (row?.item_id && row.id && row.time) return true
   return [3, 4, 5, '3', '4', '5'].includes(row?.rank_type) &&
@@ -371,7 +371,7 @@ function isSavedDraw (row) {
 export function readSrPoolFile (file) {
   const decoder = new TextDecoder('utf-8', { fatal: true })
   const records = JSON.parse(decoder.decode(fs.readFileSync(file)))
-  if (!Array.isArray(records) || !records.every(isSavedDraw)) throw new Error('存档结构不完整')
+  if (!Array.isArray(records) || !records.every(isSavedSrDraw)) throw new Error('存档结构不完整')
   return records
 }
 

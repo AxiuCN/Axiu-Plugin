@@ -158,6 +158,20 @@ try {
   check('逐抽明细到齐后没有额外占位', JSON.parse(fragment.read('11.json')).length === 6 &&
     !fragment.read('11.json').includes('占位记录'))
 
+  const intact = fixture()
+  await intact.put(details)
+  const before = intact.read('11.json')
+  for (const type of ['11', '12']) {
+    const bad = { ...details[1], gacha_type: type }
+    delete bad.item_id
+    delete bad.rank_type
+    const res = await intact.put([{ ...details[0], name: '不应写入' }, bad])
+    check('首行有效、后续行无法读回时拒绝整次导入', res.ok === false && Boolean(res.reason))
+    check('无效数据不覆盖原记录，也不创建其他池', intact.read('11.json') === before && !fs.existsSync(intact.file('12.json')))
+  }
+  check('拒绝后仍能导入完整记录', (await intact.put(details)).ok)
+  await verify(intact, '拒绝后原记录可查')
+
   const bom = fixture({ '11.json': '\uFEFF' + JSON.stringify(details) })
   await bom.sync(batch)
   await verify(bom, '带 BOM 的存档可同步、查询')
