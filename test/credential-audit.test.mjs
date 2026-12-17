@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import YAML from 'yaml'
+import { isDeepStrictEqual } from 'node:util'
 import { checker, importMod, installFrameworkStubs, tmpFile } from './_helper.mjs'
 
 const { check, finish } = checker()
@@ -19,6 +20,7 @@ const dataDir = tmpFile('credential-data')
 fs.mkdirSync(dataDir, { recursive: true })
 process.env.AXIU_STOKEN_DIR = stokenDir
 process.env.AXIU_DATA_DIR = dataDir
+process.env.AXIU_DB_STORAGE = tmpFile('credential-audit.db')
 
 const audit = await importMod('modules/signin/credentialAudit.js')
 const stokenStore = (await importMod('model/stokenStore.js')).default
@@ -139,11 +141,29 @@ console.log('=== 清理：无凭据的人 ===')
 
 console.log('=== 保留名单文件 ===')
 {
-  fs.writeFileSync(path.join(dataDir, 'credential-keep.json'), JSON.stringify({ 12345678: { at: 'x' }, bad: {}, 99999999: {} }), 'utf8')
-  const map = audit.readKeep()
-  check('非数字键被过滤', Object.keys(map).join(',') === '12345678,99999999', Object.keys(map).join(','))
-  fs.writeFileSync(path.join(dataDir, 'credential-keep.json'), '{坏 json', 'utf8')
-  check('坏文件按空名单处理', Object.keys(audit.readKeep()).length === 0)
+  const file = audit.keepFile()
+  try {
+    for (const body of ['{坏 json', 'null', '[]', '{"bad":{}}', '{"12345678":null}']) {
+      fs.writeFileSync(file, body)
+      check('损坏的保留名单会中止体检', audit.readKeep() === null &&
+        !(await audit.scanOrphans(new Set([QQ.in]), { listUsers: listOf([fakeUser(QQ.outCk, ['2002'])]) })).ok)
+      check('增删保留名单均拒绝覆盖损坏原件', audit.addKeep(QQ.in) === null &&
+        audit.removeKeep(QQ.in) === null && fs.readFileSync(file, 'utf8') === body)
+    }
+  } finally {
+    fs.rmSync(file, { force: true })
+  }
+  check('没有保留文件时可按空名单使用', Object.keys(audit.readKeep()).length === 0)
+}
+
+console.log('=== 账号身份 ===')
+{
+  const scan = async ids => (await audit.scanOrphans(new Set([QQ.in]), {
+    listUsers: listOf([fakeUser(QQ.outCk, ids)])
+  })).list
+  const original = await scan(['b', 'a'])
+  check('顺序不同的同一组账号可复核', isDeepStrictEqual(original, await scan(['a', 'b'])))
+  check('数量不变也能区分换绑后的账号', !isDeepStrictEqual(original, await scan(['a', 'c'])))
 }
 
 finish()

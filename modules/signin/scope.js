@@ -40,20 +40,26 @@ function withTimeout (promise, ms, label) {
  * 全部群都取不到（或群列表为空）就返回 null 交给调用方不过滤。
  *
  * @param {{timeout?: number}} [options] 单群超时（毫秒）
- * @returns {Promise<{reachable: Set<string>, groups: number, memberGroups: number, friends: number, failed: string[]}|null>}
- *   取不到可信范围时返回 null
+ * @returns {Promise<{reachable: Set<string>, complete: boolean, groups: number, memberGroups: number, friends: number, failed: string[]}|null>}
+ *   有部分名单可供签到时仍返回范围，只有 complete 为 true 才能判断离群。
  */
 export async function collectScope ({ timeout = GROUP_TIMEOUT_MS } = {}) {
   const friends = new Set()
+  let friendsReady = false
   try {
-    for (const qq of Bot.getFriendList?.() || []) friends.add(String(qq))
+    const list = await Bot.getFriendList?.()
+    if (!Array.isArray(list)) throw new Error('好友列表不可用')
+    for (const qq of list) friends.add(String(qq))
+    friendsReady = true
   } catch (err) {
     logger?.warn(`${LOG_PREFIX}[签到][范围] 读取好友列表失败: ${err.message}`)
   }
 
   let groupIds = []
   try {
-    groupIds = (Bot.getGroupList?.() || []).map(String)
+    const list = await Bot.getGroupList?.()
+    if (!Array.isArray(list)) throw new Error('群列表不可用')
+    groupIds = list.map(String)
   } catch (err) {
     logger?.warn(`${LOG_PREFIX}[签到][范围] 读取群列表失败: ${err.message}`)
   }
@@ -75,13 +81,14 @@ export async function collectScope ({ timeout = GROUP_TIMEOUT_MS } = {}) {
     if (hit instanceof Map && hit.size) {
       for (const uid of hit.keys()) reachable.add(String(uid))
       memberGroups++
+      consecutiveFails = 0
       continue
     }
     try {
       const group = Bot.pickGroup(Number(gid))
       if (!group?.getMemberMap) throw new Error('适配器不支持 getMemberMap')
       const members = await withTimeout(group.getMemberMap(), timeout, `群 ${gid} 取成员表`)
-      if (!members?.size) throw new Error('成员表为空')
+      if (!(members instanceof Map) || !members.size) throw new Error('成员表不可用')
       for (const uid of members.keys()) reachable.add(String(uid))
       memberGroups++
       consecutiveFails = 0
@@ -108,6 +115,7 @@ export async function collectScope ({ timeout = GROUP_TIMEOUT_MS } = {}) {
 
   return {
     reachable,
+    complete: friendsReady && !failed.length,
     groups: groupIds.length,
     memberGroups,
     friends: friends.size,

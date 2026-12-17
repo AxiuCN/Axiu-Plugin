@@ -28,19 +28,20 @@ export function keepFile () {
 }
 
 /**
- * 读保留名单（坏文件按空名单处理，不能让体检直接抛错）
- * @returns {Object<string, object>} `{ [qq]: { at } }`
+ * 只有文件不存在时才使用空名单。任何条目损坏都不能在下一次保存时静默丢掉。
+ * @returns {Object<string, object>|null} 读取失败时返回 null，禁止体检和改写。
  */
 export function readKeep () {
   try {
-    const parsed = JSON.parse(fs.readFileSync(keepFile(), 'utf8'))
-    const out = {}
-    for (const [qq, meta] of Object.entries(parsed || {})) {
-      if (/^\d{5,12}$/.test(String(qq))) out[String(qq)] = meta || {}
+    const raw = new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(keepFile()))
+    const map = JSON.parse(raw)
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return null
+    for (const [qq, meta] of Object.entries(map)) {
+      if (!/^\d{5,12}$/.test(qq) || !meta || typeof meta !== 'object' || Array.isArray(meta)) return null
     }
-    return out
-  } catch {
-    return {}
+    return map
+  } catch (err) {
+    return err.code === 'ENOENT' ? {} : null
   }
 }
 
@@ -63,10 +64,11 @@ function saveKeep (map) {
 /**
  * 加入保留名单
  * @param {string|number} qq
- * @returns {Object<string, object>} 更新后的名单
+ * @returns {Object<string, object>|null} 更新后的名单，原件读取失败时返回 null
  */
 export function addKeep (qq) {
   const map = readKeep()
+  if (!map) return null
   map[String(qq)] = { at: new Date().toISOString() }
   saveKeep(map)
   return map
@@ -75,10 +77,11 @@ export function addKeep (qq) {
 /**
  * 移出保留名单
  * @param {string|number} qq
- * @returns {Object<string, object>} 更新后的名单
+ * @returns {Object<string, object>|null} 更新后的名单，原件读取失败时返回 null
  */
 export function removeKeep (qq) {
   const map = readKeep()
+  if (!map) return null
   delete map[String(qq)]
   saveKeep(map)
   return map
@@ -112,6 +115,7 @@ function accountIds (user, own) {
 export async function scanOrphans (reachable, { listUsers = defaultListUsers } = {}) {
   if (!reachable?.size) return { ok: false, reason: 'no-scope', list: [], users: 0, accounts: 0, withCredentials: 0 }
   const keep = readKeep()
+  if (!keep) return { ok: false, reason: 'keep-unavailable', list: [], users: 0, accounts: 0, withCredentials: 0 }
   const list = []
   let withCredentials = 0
   await listUsers(async user => {
@@ -122,7 +126,11 @@ export async function scanOrphans (reachable, { listUsers = defaultListUsers } =
     if (!ids.accounts) return
     withCredentials++
     if (reachable.has(qq) || keep[qq]) return
-    list.push({ qq, sk: ids.stuids.size, ck: ids.ltuids.length, accounts: ids.accounts })
+    // 确认时分别核对 SK 和 CK 的账号身份，换绑后的账号数可能完全相同。
+    list.push({
+      qq, sk: ids.stuids.size, ck: ids.ltuids.length, accounts: ids.accounts,
+      stuids: [...ids.stuids].sort(), ltuids: ids.ltuids.sort()
+    })
   })
   list.sort((a, b) => a.qq.localeCompare(b.qq))
   return {

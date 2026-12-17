@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import fetch from 'node-fetch'
 import GachaStore from './gachaStore.js'
+import { mergeSrDetails, readSrSyncTime } from '../srGacha.js'
 import { parseImport, buildExport, groupByPool, poolsOf } from './gachaUigf.js'
 import { mergeRecords } from '../../components/gachaUtils.js'
 import { LOG_PREFIX } from '../../components/constants.js'
@@ -161,6 +162,7 @@ export async function importGacha ({ qq, json }) {
   const store = new GachaStore({ user_id: qq, isSr: game === 'sr' })
   store.uid = uid
 
+  const syncedAt = game === 'sr' ? readSrSyncTime(path.join(store.path, uid)) : ''
   const list = await fillItemMeta(game, parsed.list)
   const { groups, skipped } = groupByPool(list, game)
 
@@ -170,7 +172,7 @@ export async function importGacha ({ qq, json }) {
     if (!incoming?.length) continue
     store.type = pool.type
     const local = store.readJson().list
-    const merged = mergeRecords(local, incoming)
+    const merged = game === 'sr' ? mergeSrDetails(local, incoming, syncedAt) : mergeRecords(local, incoming)
     store.writeJson(merged)
     pools.push({
       type: pool.type,
