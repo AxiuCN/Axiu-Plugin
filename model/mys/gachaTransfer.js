@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import fetch from 'node-fetch'
 import GachaStore from './gachaStore.js'
-import { mergeSrDetails, readSrSyncTime } from '../srGacha.js'
+import { isSavedSrDraw, mergeSrDetails, readSrSyncTime } from '../srGacha.js'
 import { parseImport, buildExport, groupByPool, poolsOf } from './gachaUigf.js'
 import { mergeRecords } from '../../components/gachaUtils.js'
 import { LOG_PREFIX } from '../../components/constants.js'
@@ -165,6 +165,10 @@ export async function importGacha ({ qq, json }) {
   const syncedAt = game === 'sr' ? readSrSyncTime(path.join(store.path, uid)) : ''
   const list = await fillItemMeta(game, parsed.list)
   const { groups, skipped } = groupByPool(list, game)
+  // 文件格式检测只检查首行。写入任何池之前，确保所有待写明细都能按本地存档规则读回。
+  if (game === 'sr' && Object.values(groups).some(rows => !rows.every(isSavedSrDraw))) {
+    return { ok: false, reason: '星铁抽卡记录不完整，请检查物品 ID 或名称与星级。' }
+  }
 
   const pools = []
   for (const pool of poolsOf(game)) {
