@@ -44,6 +44,7 @@ console.log('=== 并集与去重 ===')
   check('群数与好友数分别计数', scope.groups === 1 && scope.friends === 2, JSON.stringify([scope.groups, scope.friends]))
   check('无缓存时逐个群取成员表', calls.length === 1 && calls[0] === '111', JSON.stringify(calls))
   check('取到成员表的群数', scope.memberGroups === 1, String(scope.memberGroups))
+  check('群和好友名单都取得时可用于体检', scope.complete === true)
 }
 
 console.log('=== 框架缓存优先 ===')
@@ -63,6 +64,28 @@ console.log('=== 部分失败 ===')
   check('单群失败只跳过该群', scope.reachable.has('5') && scope.reachable.size === 1, JSON.stringify([...scope.reachable]))
   check('失败群记进 failed', scope.failed.join(',') === '2', JSON.stringify(scope.failed))
   check('成功的群仍计数', scope.memberGroups === 1)
+  check('残缺群成员表不能用于体检', scope.complete === false)
+}
+
+console.log('=== 好友列表不可用时只供签到 ===')
+{
+  for (const getFriends of [undefined, () => { throw new Error('boom') }, () => null, () => '123', () => new Set([9])]) {
+    setBot({ groups: [1], members: { 1: ['5'] } })
+    Bot.getFriendList = getFriends
+    const scope = await collectScope()
+    check('好友列表缺失、异常或非数组时标记不完整，仍保留群成员', scope?.complete === false && inScope(scope, 5))
+  }
+  setBot({ groups: [1], members: { 1: ['5'] }, friends: [] })
+  check('合法的空好友列表不影响体检', (await collectScope()).complete === true)
+}
+
+console.log('=== 缓存命中打断连续失败 ===')
+{
+  const gml = new Map([[2, new Map([[20, {}]])], [4, new Map([[40, {}]])]])
+  setBot({ groups: [1, 2, 3, 4, 5], fail: ['1', '3', '5'], gml })
+  const scope = await collectScope()
+  check('三次间隔失败仍按成功的群过滤签到', scope?.memberGroups === 2 && scope.failed.join() === '1,3,5' &&
+    !inScope(scope, 999) && inScope(scope, 20) && inScope(scope, 40) && !scope.complete)
 }
 
 console.log('=== 取不到范围 → null（不过滤） ===')
