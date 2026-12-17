@@ -38,7 +38,7 @@ node test/dual-install.mjs        # 在原版、转发版 genshin 的隔离框�
 | 套件 | 覆盖 | 前置 |
 |------|------|------|
 | `account-binding.test.mjs` | 无效重绑、归属冲突、SQLite 两表回滚、缓存与主 UID、扫码拒绝和部分完成 | 临时 SQLite、合成角色、独立 SK 目录 |
-| `srGacha-storage.test.mjs` | 星铁磁盘存档保护。新建、BOM、损坏文件、末池失败、旧档、真实数据追加及重复更新 | 临时目录，合成接口响应 |
+| `srGacha-storage.test.mjs` | 星铁磁盘存档保护。新建、BOM、损坏文件、末池失败、旧档、跨来源分段补齐、续抽出金、重复更新及导出 | 临时目录，合成接口响应 |
 | `srGacha-merge.test.mjs` | 星铁抽卡合并 `appendNewRecordsToGenuinePool`：首次出五星的窗口扣除、十连同秒尾段、远端更旧五星的重叠窗口、重复同步幂等、文件新旧方向、UTC+8 占位时间、同秒同名五星按条数去重（不整类压掉）、新五星按时间归并（不整段前置，数组保持时间单调） | 无（纯函数 + 合成数据） |
 | `rank-order.test.mjs` | 终局挑战排行（原神 + 星铁）：名次键编码与各级不越级（含星铁虚构「分数借位」回归）、并列密集名次（1,1,2）与首查只破并列、首查缺失排末尾、首查冻结、名次键只升不降、展示字段取最后一次、重排幂等、定向重置与上报交错、重置与上报共用重置锁的终态一致性（不存在「ZSET 有成员但元信息无槽位」）与串行化时序、**重排（`rebuildAll`）也在重置锁内**（上报未写完前重排不完成，放行后重排确实处理了该 uid）、排行榜总开关关闭时不上报（配置目录经 `AXIU_CONFIG_DIR` 重定向） | 无（内存 Redis） |
 | `sr-device-timeout.test.mjs` | 星铁设备指纹/设备注册请求都带可取消信号（按 signal 判定，**不等**真实 10 秒超时）、指纹缓存命中时请求数减少、响应体阶段失败也走兜底指纹 | genshin 插件（缺失则跳过） |
@@ -93,8 +93,9 @@ node test/dual-install.mjs        # 在原版、转发版 genshin 的隔离框�
 | `startup-orchestration.test.mjs` | 启动编排（`modules/startup/index.js`）：任务顺序、单任务失败不中断后续、结果汇总、默认任务表四条（清理 / 查询池 / 签到补跑 / genshin 版本门）、为 `masterNotify` 预留位且不提前执行 | 无（注入任务） |
 | `signin-runner-users.test.mjs` | 批量签到取数入口与账号级短路（`modules/signin/runner.js` 的 `signAllUsers` / `signUser`）：空用户表返回 `[]` 且不产生 error 日志（读库失败已改为抛错，见 `signin-db-failure`）、有 CK 用户能被读出、同一 `ltuid` 换票失败后本轮后续 UID / 社区不再发请求且统一记为 `needsRescan`、失败文案不含接口原文、**云原神参与条件**（只有星铁 CK → 不参与且零请求；有原神 CK + 有效 sk → 自动绑定凭据并把信封写进缓存） | 无（`AXIU_DB_STORAGE` 临时库 + `AXIU_STOKEN_DIR` / `AXIU_CLOUD_DIR` 重定向 + stub fetch） |
 | `signin-db-failure.test.mjs` | 用户表读不出来 ≠ 没有用户（`modules/signin/runner.js` / `batch.js` / `modules/startup/tasks/signinResume.js`）：`signAllUsers` 抛「读取用户表失败」并带出原始原因（不再静默返回 `[]`）、批量层记 `ok:false`、**不写当日 `done`**、不产生逐人结果、启动补跑失败记 warn 并返回 `ok:false`（不谎报「补跑结束」）；对照组真空表仍正常结束并写 `done` | 无（`AXIU_DB_STORAGE` 临时库 + 内存 Redis，`UserDB.findAll` 打桩抛错） |
-| `signin-scope.test.mjs` | 签到范围（`modules/signin/scope.js`）：群成员 ∪ 好友去重、群数与好友数计数、框架 `gml` 缓存命中时不再请求成员表、单群失败只跳过该群并记 `failed`、全部群失败 / 群列表为空 / 成员表为空 / 单群超时一律返回 `null`（调用方不过滤）、连续 3 个群失败即收手不再逐个等超时、`inScope()` 对 `null` 范围放行 | 无（注入 Bot 桩） |
-| `credential-audit.test.mjs` | 离群凭证体检（`modules/signin/credentialAudit.js`）：只把「有凭据且不在范围」的人计入、账号数按 SK 的 stuid ∪ CK 的 ltuid 去重、无凭据的人不计入 `withCredentials`、保留名单跳过、范围不可信（`null` / 空集）时 `ok:false`、按 QQ 升序；清理：SK 文件删除 + 逐个 `delMysUser`、Users 行与手动 UID 不变、无凭据不计数；保留名单读写与非数字键过滤、坏文件按空处理 | 无（临时目录 + 假 NoteUser） |
+| `signin-scope.test.mjs` | 签到范围的群成员、好友并集与计数，好友接口异常、缺失、非数组与空数组的区别，单群失败仍保留可用范围并标记不完整，全部失败、空列表、超时和连续 3 次失败时放弃过滤，命中缓存重置连续失败次数 | 无（注入 Bot 桩） |
+| `credential-audit.test.mjs` | 离群扫描与保留名单、SK 和 CK 按账号去重、稳定比较账号身份、损坏的名单中止体检并拒绝覆盖。清理自有 SK 与名下 CK，保留 Users 行与手动 UID | 无（临时目录 + 假 NoteUser） |
+| `credential-command.test.mjs` | 指定与批量清理从命令到落盘。覆盖名单读取失败、回群、成为好友、新增保留、旧预览撤销、账号变化及正常清理后的凭据和手动 UID | 临时 SQLite 与 SK 目录，模拟群成员和好友列表 |
 | `private-at.test.mjs` | 私聊不能带 `@` 段（issue #8，OneBot 1400）：`components/atSegment.js` 的 `withAt()` 在私聊只发内容、`message_type=private` 也认、群聊 at 段在最前、没有 `segment` 时退化为纯内容；并静态守卫 `apps/qrLogin.js` / `apps/cloudQr.js` / `model/qrLogin.js` 不再直接 `segment.at` | 无 |
 | `command-conflict.test.mjs` | 指令边界：云游戏授权（`apps/cloudQr.js`，priority -10000）不得吃掉普通 `#扫码登录` / `#登录`（`apps/qrLogin.js` 的 stoken 入口，同 -10000）：普通指令不被云游戏匹配、qrLogin 仍匹配、云指令（`#云游戏扫码登陆` / `#云原神` / `#云绝区零` / `#云星铁` / `#扫码登录云游戏` / `#登录云原神`）只归云游戏；静态约束云游戏正则必须含「云」 | 无（读源码取正则 + `new RegExp`） |
 | `cloud-auth.test.mjs` | 云原神授权（`model/cloudAuth.js` + `model/cloudStore.js` + `apps/cloudQr.js`）：Set-Cookie / `tokens[]` 组候选 cookie（白名单字段、v2 优先、同名去重与空值丢弃）、建码带 `app_id=c76ync6mutq8` 与 `client_type=24`、轮询带 ticket、`webVerifyForGame` 判定与 set-cookie 合并、候选逐份试到第一份通过、按账号与 QQ 隔离的落盘往返、设备号稳定、指令正则与 `-10000` 优先级、runner 读授权并在未授权/过期时给指令（改判：授权会话只是兜底、自动链在前）、**信封缓存**（`tokens:` 键按 stuid + 游戏、与旧会话互不覆盖、删信封不删会话） | 无（fetch 打桩 + `AXIU_CLOUD_DIR` 重定向到 `test/.test-tmp/`） |

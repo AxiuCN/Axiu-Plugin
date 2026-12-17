@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs'
 import fetch from 'node-fetch'
+import { readSrPoolFile } from '../srGacha.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
 export const GS_POOLS = [
@@ -206,7 +207,7 @@ export default class GachaStore {
     const ids = new Map()
     const file = `${this.path}${this.uid}/${this.type}.json`
     if (fs.existsSync(file)) {
-      list = JSON.parse(fs.readFileSync(file, 'utf8'))
+      list = this.isSr ? readSrPoolFile(file) : JSON.parse(fs.readFileSync(file, 'utf8'))
       for (const item of list) {
         if (item.id) ids.set(String(item.id), item.id)
       }

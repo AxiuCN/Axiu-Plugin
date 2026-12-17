@@ -108,6 +108,7 @@ export class StarRailGachaService {
       if (!canRebuildPool(prevPool)) {
         const { records, added: addedInPool, order } = appendNewRecordsToGenuinePool({
           prevRecords: prevPool,
+          totalDraws,
           fiveStars,
           pity,
           uid,
@@ -341,10 +342,14 @@ function randomHex32 () {
   return result
 }
 
+function isFiller (row) {
+  return String(row.rank_type) === '3' && row.name === '占位记录' && /^(lotus|axiu)-\d+-/.test(row.id)
+}
+
 /** 仅重建本插件的三星占位和有 ID 的标准五星。无 ID 旧档、元数据不全的导入记录只追加。 */
 function canRebuildPool (records) {
   return records.every(r => {
-    if (String(r.rank_type) === '3') return r.name === '占位记录'
+    if (String(r.rank_type) === '3') return isFiller(r)
     return r.rank_type === '5' && r.name && r.name !== '占位记录' && recordKey(r)
   })
 }
@@ -362,6 +367,14 @@ function isSavedDraw (row) {
     typeof row.name === 'string' && row.name.trim() !== ''
 }
 
+/** 同步、查询和导入导出共用。接受 UTF-8 BOM，拒绝损坏字节，避免带替代字符写回。 */
+export function readSrPoolFile (file) {
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  const records = JSON.parse(decoder.decode(fs.readFileSync(file)))
+  if (!Array.isArray(records) || !records.every(isSavedDraw)) throw new Error('存档结构不完整')
+  return records
+}
+
 /** 更新前先读完已有卡池。只有不存在的存档可以按空池处理。 */
 export function readSrJson (qq, uid) {
   const dir = srJsonDir(qq, uid)
@@ -373,16 +386,12 @@ export function readSrJson (qq, uid) {
     if (cause.code === 'ENOENT') return null
     throw new Error('无法读取星铁抽卡目录，已停止更新', { cause })
   }
-  const decoder = new TextDecoder('utf-8', { fatal: true })
   for (const file of files) {
     const match = file.match(/^(\d+)\.json$/)
     if (!match || !Object.hasOwn(SR_POOL_TYPES, match[1])) continue
     const type = match[1]
     try {
-      // TextDecoder 接受 UTF-8 BOM，损坏的字节则拒绝，避免带替代字符写回。
-      const records = JSON.parse(decoder.decode(fs.readFileSync(path.join(dir, file))))
-      if (!Array.isArray(records) || !records.every(isSavedDraw)) throw new Error('存档结构不完整')
-      result[type] = records
+      result[type] = readSrPoolFile(path.join(dir, file))
     } catch (cause) {
       throw new Error(`无法读取${POOL_NAME[type]}的本地记录，已停止更新，请检查存档`, { cause })
     }
@@ -397,7 +406,7 @@ function writeSrJson (qq, uid, type, records) {
   fs.writeFileSync(path.join(dir, `${type}.json`), JSON.stringify(records, null, 2), 'utf8')
 }
 
-/** 写入一个哨兵元信息文件（标记来源），供排查 */
+/** 记录小程序最近一次同步时间，供导入区分同步之后的新抽 */
 function writeSrJsonMetadata (qq, uid, region) {
   const dir = srJsonDir(qq, uid)
   fs.mkdirSync(dir, { recursive: true })
@@ -485,6 +494,82 @@ function recordTime (record) {
   return deriveTimeFromId(record?.id)
 }
 
+// 抽卡记录是 UTC+8 的本地时间。旧档可能没有同步元信息，仍按五星区间归并。
+export function readSrSyncTime (dir) {
+  try {
+    const meta = JSON.parse(fs.readFileSync(path.join(dir, '_meta.json'), 'utf8'))
+    if (meta.source !== 'mihoyo_star_rail_gacha_miniapp') return ''
+    return new Date(Date.parse(meta.updatedAt) + SR_TIME_OFFSET_SECONDS * 1000)
+      .toISOString().replace('T', ' ').slice(0, 19)
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 小程序占位的时间可能和五星相同，ID 也不代表先后。先按本地顺序分出
+ * 当前垫抽和每个五星之前的区间，再让新增逐抽明细在所属区间逐条替换占位。
+ */
+export function mergeSrDetails (local, incoming, syncedAt = '') {
+  const saved = recordTime(local[0]) < recordTime(local.at(-1)) ? local.slice().reverse() : local
+  const slots = new Map()
+  const ids = new Set()
+  let anchor = null
+  for (const row of saved) {
+    if (String(row.rank_type) === '5') anchor = row
+    if (isFiller(row)) {
+      if (!slots.has(anchor)) slots.set(anchor, [])
+      slots.get(anchor).push(row)
+    }
+    if (recordKey(row)) ids.add(recordKey(row))
+  }
+
+  const updates = new Map(incoming.map(row => [recordKey(row) || row, row]))
+  const newestFirst = (a, b) => recordTime(b).localeCompare(recordTime(a)) || compareNumericTextDesc(a.id, b.id)
+  const fresh = [...updates.values()].filter(row => !ids.has(recordKey(row))).sort(newestFirst)
+
+  // 同步后又出金时，原来的垫抽属于第一颗新增五星的间隔，不再是当前垫抽。
+  if (slots.has(null)) {
+    const latest = saved.find(row => String(row.rank_type) === '5')
+    const next = fresh.findLast(row => String(row.rank_type) === '5' && (!latest || newestFirst(row, latest) < 0))
+    if (next) {
+      slots.set(next, slots.get(null))
+      slots.delete(null)
+    }
+  }
+
+  // 只归并真实记录。保留本地相对顺序与无 ID 的旧记录，相同 ID 的更新不再消耗占位。
+  const merged = []
+  anchor = null
+  function insert (row) {
+    merged.push(row)
+    if (String(row.rank_type) === '5') {
+      anchor = row
+      return
+    }
+    const time = recordTime(row)
+    if (!time || (syncedAt && time > syncedAt)) return
+    if (['3', '4'].includes(String(row.rank_type)) && !isFiller(row)) slots.get(anchor)?.pop()
+  }
+
+  let i = 0
+  for (const row of saved) {
+    if (isFiller(row)) continue
+    while (i < fresh.length && newestFirst(fresh[i], row) < 0) insert(fresh[i++])
+    merged.push(row)
+    if (String(row.rank_type) === '5') anchor = row
+  }
+  while (i < fresh.length) insert(fresh[i++])
+
+  // 每个区间未被明细替代的占位仍紧随对应五星，当前垫抽放在最前面。
+  const result = slots.get(null) ?? []
+  for (const row of merged) {
+    result.push(updates.get(recordKey(row)) ?? row)
+    for (const filler of slots.get(row) ?? []) result.push(filler)
+  }
+  return result
+}
+
 /** 五星计数 */
 function countFiveStarRecords (records) {
   return (Array.isArray(records) ? records : []).filter(r => String(r?.rank_type) === '5').length
@@ -523,9 +608,35 @@ function buildFillerRecords (count, numericType, uid, time, tag) {
 }
 
 /**
+ * 导入片段里已有五星时，只追加更新的五星会遗漏片段之前的间隔。
+ * 只接受同源完整统计，并逐条核对原记录仍在且顺序不变，否则退回原追加逻辑。
+ */
+function completeSrFragment ({ existing, existingStars, fiveStars, pity, totalDraws, uid, type, order }) {
+  if (!existingStars.length || !(totalDraws > existing.length) || pity == null) return null
+  if (existing.some(row => !/^\d{10,}$/.test(row.id) || !['3', '4', '5'].includes(String(row.rank_type)))) return null
+  if (fiveStars.some(star => !/^\d{10,}$/.test(star.id) || !star.gacha_count)) return null
+  if (fiveStars.reduce((n, star) => n + star.gacha_count, pity) !== totalDraws) return null
+
+  const byId = new Map(fiveStars.map(star => [recordKey(star), star]))
+  if (byId.size !== fiveStars.length || existingStars.some(row => {
+    const star = byId.get(recordKey(row))
+    return !star || star.item?.name !== row.name || fiveStarTime(star) !== recordTime(row)
+  })) return null
+
+  const snapshot = buildMiaoPoolRecords({ fiveStars, pity, uid, type })
+  const records = mergeSrDetails(snapshot, existing)
+  if (records.length !== totalDraws) return null
+  if (order === 'oldest') records.reverse()
+  const original = new Set(existing)
+  const kept = records.filter(row => original.has(row))
+  if (kept.length !== existing.length || kept.some((row, i) => row !== existing[i])) return null
+  return { records, added: fiveStars.length - existingStars.length, order }
+}
+
+/**
  * 在已有真实（导入）数据的池上追加新抽卡数据——不覆盖、不删除原记录
  *
- * 官方小程序接口只有五星 + 垫抽 + 池统计，因此追加内容为：
+ * 若同源的完整统计可验证，先补导入片段缺失的历史。其余情况下只追加以下内容：
  *   1. 当前垫抽占位（最新，位于数组最新方向）
  *   2. 新增五星（时间晚于原数据最新五星，且「名称 + 时间」未出现过）及其与上一个五星的间隔占位
  * 判定「新增」采用时间比较（两侧 id 均内嵌时间戳，格式一致），并用「名称+时间」去重，
@@ -536,11 +647,12 @@ function buildFillerRecords (count, numericType, uid, time, tag) {
  * @param {Array} param.prevRecords - 该池已有记录（真实导入数据）
  * @param {Array} param.fiveStars - 接口返回五星（最新在前）
  * @param {number} [param.pity] - 当前垫抽
+ * @param {number} [param.totalDraws] - 接口池总抽数
  * @param {string|number} param.uid - 星铁 UID
  * @param {number} param.type - gacha_type
  * @returns {{records: Array, added: number, order: string}} 合并后记录（保持原文件新旧方向）、新增五星数
  */
-export function appendNewRecordsToGenuinePool ({ prevRecords = [], fiveStars = [], pity, uid, type } = {}) {
+export function appendNewRecordsToGenuinePool ({ prevRecords = [], fiveStars = [], pity, totalDraws, uid, type } = {}) {
   const numericType = Number(type)
   const existing = (Array.isArray(prevRecords) ? prevRecords : []).filter(Boolean)
   if (existing.length === 0) return { records: existing, added: 0, order: 'newest' }
@@ -549,6 +661,9 @@ export function appendNewRecordsToGenuinePool ({ prevRecords = [], fiveStars = [
 
   // 文件时间方向：genshin 写入为新在前；兼容旧在前
   const order = recordTime(existing[0]) >= recordTime(existing[existing.length - 1]) ? 'newest' : 'oldest'
+
+  const complete = completeSrFragment({ existing, existingStars, fiveStars, pity, totalDraws, uid, type, order })
+  if (complete) return complete
 
   /** 同源数字 id（米游社抽卡 id 为时间戳前缀的长数字串），可精确表示抽取先后 */
   const isNumericId = (id) => /^\d{10,}$/.test(String(id || ''))
@@ -630,11 +745,10 @@ export function appendNewRecordsToGenuinePool ({ prevRecords = [], fiveStars = [
     }
   }
 
-  // 有新增五星：先构造「当前垫抽占位」，再把「新五星 + 其间隔占位」**按时间归并**进已有记录。
+  // 有新增五星：先把「新五星 + 其间隔占位」按时间归并进已有记录，再算垫抽。
   // 不能整段前置：候选的真实抽取时间可能早于上次同步留下的垫抽占位，
   // 整段前置会让数组顺序与时间倒挂，消费者（genshin GachaLog.analyse）按数组顺序累计就会算错
   // 五星间隔与首抽时间（第四轮 #3）
-  const pityPad = buildFillerRecords(nonNegativeInt(pity), numericType, uid, nextTailTime(existing), `${tag}p`)
   const newEntries = []
   for (let i = 0; i < candidates.length; i++) {
     const c = candidates[i]
@@ -673,7 +787,10 @@ export function appendNewRecordsToGenuinePool ({ prevRecords = [], fiveStars = [
     canonical.splice(at, 0, entry)
   }
 
-  const merged = [...pityPad, ...canonical] // 垫抽占位时间最新，始终在最前
+  // 补录的五星可能早于已导入的逐抽记录。按归并后的顺序只补最新五星之后的差额。
+  const missingPity = nonNegativeInt(pity) - currentPity(canonical)
+  const pityPad = buildFillerRecords(missingPity, numericType, uid, nextTailTime(canonical), `${tag}p`)
+  const merged = [...pityPad, ...canonical]
   return {
     records: order === 'newest' ? merged : merged.reverse(),
     added: candidates.length,
@@ -703,11 +820,15 @@ export function buildMiaoPoolRecords ({ fiveStars = [], pity, totalDraws, uid, t
 
   // 合并历史 + 远端五星：以接口为权威（远端记录覆盖历史同名条目，保 gacha_count 正确）
   const merged = new Map()
+  const saved = new Map()
   for (const r of Array.isArray(prevRecords) ? prevRecords : []) {
     if (r?.rank_type === '5' && r?.name && r.name !== '占位记录') {
       const norm = normalizeHistoricalStar(r)
       const key = recordKey(norm)
-      if (key) merged.set(key, norm)
+      if (key) {
+        merged.set(key, norm)
+        saved.set(key, r)
+      }
     }
   }
   for (const raw of fiveStars) {
@@ -747,6 +868,8 @@ export function buildMiaoPoolRecords ({ fiveStars = [], pity, totalDraws, uid, t
       rank_type: '5',
       gacha_type: String(numericType),
       time,
+      // 仅有五星明细的导入池也会走重建，保留原始 item_id 等逐抽字段。
+      ...saved.get(recordKey(star)),
       // 持久化 gacha_count（供下次更新从 srJson 重建间隔）
       gacha_count: nonNegativeInt(star.gacha_count)
     })

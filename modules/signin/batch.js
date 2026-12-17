@@ -270,7 +270,7 @@ export async function runBatchSignin ({
 
     // 离群凭证体检：只在定时任务里做（手动批量不重复报），只读库与文件，不发请求
     let orphan = null
-    if (scope && reason === 'cron') {
+    if (scope?.complete && reason === 'cron') {
       try {
         orphan = await scanOrphans(scope.reachable)
         if (orphan.ok && orphan.users) {
