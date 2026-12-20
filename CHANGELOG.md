@@ -4,9 +4,12 @@
 
 - **签到范围改为「机器人所在群的成员 + 全部好友」**（`modules/signin/scope.js`）：批量签到（定时 / `#全部签到`）先求并集再签，范围外的人不建实例、不发请求、不进分母，凭据保留，回群或加好友后自动恢复；手动 `#签到` 不受限。单群取成员表失败只跳过该群（20 秒超时），连续 3 个群失败或群列表为空 / 并集为空时**不按范围过滤**（宁可多签，不能一次超时把所有人跳过）。新增 `signin.scopeFilter`（默认开）。不与 kh-plugin 的 Redis 成员记录联动——那份是「曾在群」的身份历史，退群后不清，当在群判据会漏判。
 - **离群凭证体检与清理**（`modules/signin/credentialAudit.js` + `apps/credential.js`）：定时签到顺手扫一遍「有 SK / CK 但既不在任何群、也不是好友」的人，只在主人报告追加一行，**永不自动删除**；命令 `#凭证体检` / `#清理离群凭证[QQ]`（回「确认清理」60 秒内有效）/ `#保留凭证<QQ>` / `#取消保留凭证<QQ>` / `#保留凭证列表`。清理只删自有 SK 文件与名下 CK，Users 行与手动登记的 UID 保留；保留名单存 `data/credential-keep.json`。
+- **清理离群前复核名单**（`apps/credential.js` / `modules/signin/credentialAudit.js` / `modules/signin/scope.js`）：群成员或好友列表不完整时暂停体检与清理；确认清理时重新核对离群名单与账号标识，发生变化则不执行并提示重发命令；保留名单文件损坏时停止读写，不再按空名单处理。
+- **星铁抽卡导入 / 同步防重复**（`model/srGacha.js` / `model/mys/gachaTransfer.js` / `model/mys/gachaStore.js`）：写入任何卡池前先按本地存档规则校验全部待写明细，格式不符直接拒绝；修正导入与同步的重复计数。
+- **签到失败与汇总日志落盘**（`modules/signin/batch.js`）：`[签到][失败]` / `[签到][汇总]` 由 `info` 改为 `mark`（框架 command appender 只收 mark 及以上，之前线上日志看不到失败明细），汇总追加 `games=` / `bbs=` / `cloud=` 三段占比。
 - **手动打码页点击验证立刻提示「验证信息已失效」**（issue #3 后续）：`GET /GTest/register/:key` 原来直接 `res.send(tmp[key])`，而自托管 `script.js` 按 `{ data: {...} }` 取值，结构对不上必进失效分支。现在该接口也走 `GT_Manual.send()` 统一信封；页面与资源加载、nginx 反代本身无问题。
 - **帮助图主人页更新**：`签到管理` 去掉已退役的 `#初始化签到环境` / `#注册所有群签到` / `#签到名单列表`，换成 `#全部签到` 与三条离群凭证命令。
-- 测试：新增 `signin-scope` 22 条、`credential-audit` 21 条；全量 64 套通过。
+- 测试：新增 `signin-scope`、`credential-audit`、`credential-command` 等套件，`gt-manual-guard` 补统一信封断言；全量 65 套通过。
 
 ## 3.0.3
 
