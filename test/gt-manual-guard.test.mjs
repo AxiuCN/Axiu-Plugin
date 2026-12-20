@@ -11,7 +11,8 @@
  * 现在三处 map 换成无原型对象，四个路由再各自过 `KEY_RE`（6 位字母，与 register 的
  * key 生成规则对齐）。套件直接调 handler，不监听端口、不联网。
  */
-import { checker, importMod, installFrameworkStubs } from './_helper.mjs'
+import fs from 'node:fs'
+import { checker, importMod, installFrameworkStubs, mod } from './_helper.mjs'
 
 installFrameworkStubs()
 const { default: GT_Manual } = await importMod('model/GT-Manual/GT-Manual.js')
@@ -160,6 +161,14 @@ console.log('=== 页面资源自托管（issue #3：img-hut.top 已 404） ===')
   check('页面引用本地 script.js', html.includes('/GTest/assets/script.js'), '')
   check('gt.js 走极验官方 SDK', /https:\/\/static\.geetest\.com\/static\/js\/gt\.0\.4\.9\.js/.test(html), '')
   check('页面不再引入 jquery', !html.includes('jquery'), '')
+
+  // 交互：页面加载即取参初始化（点一次就能验证）；验证成功后同一个按钮点第二次关闭页面
+  const scriptSrc = fs.readFileSync(mod('model/GT-Manual/assets/script.js'), 'utf8')
+  check('script.js 页面加载即调用 load() 取参', /^\s*load\(\)\s*$/m.test(scriptSrc), '')
+  check('script.js 取参走统一信封的 res.data', /var cfg = res && res\.data/.test(scriptSrc), '')
+  check('script.js 按钮在 ready 状态触发 verify()（一次点击）', /state === 'ready' && captchaObj\) return captchaObj\.verify\(\)/.test(scriptSrc), '')
+  check('script.js 验证成功后按钮文案与可点状态', /state = 'verified'[\s\S]*?setBtn\('已验证，请回到聊天窗口', true\)/.test(scriptSrc), '')
+  check('script.js 已验证状态下点击按钮关闭页面', /state === 'verified'\) return closePage\(\)/.test(scriptSrc) && /window\.close\(\)/.test(scriptSrc), '')
 }
 
 finish()
