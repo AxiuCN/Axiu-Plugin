@@ -15,8 +15,12 @@ let result = Object.create(null)
  * 极验的 `gt.js` 是官方 SDK，不自带副本，仍从极验官方 CDN 取；它加载失败时页面会明确提示。
  */
 const ASSET_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'assets')
-/** 允许通过 `/GTest/assets/:file` 取的文件（白名单，避免目录穿越） */
-const ASSET_FILES = Object.freeze({ 'style.css': 'text/css', 'script.js': 'application/javascript' })
+/** 允许通过 `/GTest/assets/:file` 取的资源（显式清单，避免目录穿越） */
+const ASSET_FILES = Object.freeze({
+  'style.css': { type: 'text/css', file: path.join(ASSET_DIR, 'style.css') },
+  'script.js': { type: 'application/javascript', file: path.join(ASSET_DIR, 'script.js') },
+  'Hutao_Hyacinthsora.webp': { type: 'image/webp', file: path.join(ASSET_DIR, 'Hutao_Hyacinthsora.webp') }
+})
 /** 极验官方 SDK（唯一的外部依赖） */
 const GT_SDK = 'https://static.geetest.com/static/js/gt.0.4.9.js'
 /** key 由 register 生成，恒为 6 位字母（与那里的 `sampleSize('A-Za-z', 6)` 对齐）。
@@ -61,8 +65,8 @@ export default class GT_Manual {
     // 用 Object.hasOwn 而不是 `ASSET_FILES[file]`：后者对 constructor / __proto__ 会取到原型链上的值，
     // 白名单判据等于失效；path.basename 再挡一次目录穿越（CodeQL js/path-injection）。
     if (!Object.hasOwn(ASSET_FILES, file)) return next('0')
-    const target = path.join(ASSET_DIR, path.basename(file))
-    res.type(ASSET_FILES[file]).sendFile(target, (err) => {
+    const target = ASSET_FILES[file]
+    res.type(target.type).sendFile(target.file, (err) => {
       if (err && !res.finished) next('0')
     })
   }

@@ -118,7 +118,7 @@ console.log('=== 页面资源自托管（issue #3：img-hut.top 已 404） ===')
   /** 带 type / sendFile 的 res 替身 */
   const mkFileRes = () => {
     const out = { sent: undefined, finished: false }
-    out.type = () => out
+    out.type = (v) => { out.mediaType = v; return out }
     out.sendFile = (file, cb) => { out.sent = file; if (cb) cb(null); return out }
     out.send = (v) => { out.sent = v; return out }
     out.status = () => out
@@ -139,6 +139,16 @@ console.log('=== 页面资源自托管（issue #3：img-hut.top 已 404） ===')
   check('script.js 由本地文件提供',
     typeof resJs.sent === 'string' && /assets[\\/]script\.js$/.test(resJs.sent),
     String(resJs.sent))
+
+  const resBg = mkFileRes()
+  const nxBg = mkNext()
+  gt.asset({ params: { file: 'Hutao_Hyacinthsora.webp' } }, resBg, nxBg.fn)
+  check('背景图由 assets 下的原图提供且为 image/webp',
+    resBg.mediaType === 'image/webp' && typeof resBg.sent === 'string' && /assets[\\/]Hutao_Hyacinthsora\.webp$/.test(resBg.sent) && nxBg.calls.length === 0,
+    String(resBg.sent))
+
+  const cssSrc = fs.readFileSync(mod('model/GT-Manual/assets/style.css'), 'utf8')
+  check('style.css 背景用原图 70% center / cover（不拉伸）', /url\('Hutao_Hyacinthsora\.webp'\)\s+70%\s+center\s*\/\s*cover\s+no-repeat/.test(cssSrc), '')
 
   for (const bad of ['GT-Manual.js', '../GT-Manual.js', 'jquery.min.js', '', 'constructor', '__proto__', 'toString']) {
     const resBad = mkFileRes()
