@@ -2,6 +2,7 @@ import express from 'express'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import gsCfg from '../gsCfg.js'
+import { buildCopyrightText } from '../../components/pluginVersion.js'
 import _ from 'lodash'
 
 // 无原型对象：普通 {} 做 map 时，`map['constructor']` / `map['__proto__']` 等原型链上的名字
@@ -44,7 +45,7 @@ export default class GT_Manual {
       logger.error(`[loveMys]手动接口启动失败（${host}:${this.cfg.Port}）：${err.code || ''} ${err.message}`)
     })
 
-    // 不挂静态文件服务：页面引用的 CSS/JS 都在外部 CDN（img-hut.top/gt/），
+    // 不挂静态文件服务：页面资源只走上面的白名单路由，
     // 而 express.static(process.cwd()) 会把 config、插件源码、node_modules 一起暴露出去
     this.app.use(express.urlencoded({ extended: false }))
     this.app.use(express.json())
@@ -91,7 +92,7 @@ export default class GT_Manual {
       </div>
     </div>
     <footer id="footer">
-      <p class="copyright">Copyright GT-Manual</p>
+      <p class="copyright">${buildCopyrightText()}</p>
     </footer>
     <script src="${GT_SDK}"></script>
     <script src="/GTest/assets/script.js"></script>

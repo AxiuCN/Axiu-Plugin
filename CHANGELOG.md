@@ -3,7 +3,10 @@
 ## 3.0.5
 
 - **手动打码页点一次即可验证，成功后按钮关闭当前网页**（`model/GT-Manual/assets/`）：页面加载时就取 gt / challenge 并初始化极验，`点击验证` 不再需要先点一次「准备」；验证成功后原按钮变为可点的 `已验证，请回到聊天窗口`，再点它关闭当前网页（被浏览器拦截时用 `window.open('', '_self')` 再试一次）。
-- 测试：`gt-manual-guard` 增补页面脚本静态断言（加载即取参、ready 触发 verify、成功后文案与关闭行为）。
+- **手动打码页接入胡桃背景图**（`model/GT-Manual/assets/Hutao_Hyacinthsora.webp`，由 `resources/images/` 移入，未裁剪）：资源白名单新增该图（`image/webp`）；`body` 背景 `70% center / cover no-repeat`（`cover` 等比缩放不拉伸，竖屏手机取到幽灵与胡桃脸）。
+- **页脚改为插件版权行**：由 `components/pluginVersion.js` 的 `buildCopyrightText()` 注入版本号（`Created By TRSS-Yunzai vX & Axiu-Plugin vY`），去掉 `Copyright GT-Manual`；页脚改为深色玻璃胶囊，避免在背景图上看不清。
+- **液态玻璃视觉**：卡片改浅色磨砂（半透明白 + `backdrop-filter: blur(18px)`）、按钮改深色玻璃胶囊（含 hover / active / disabled / focus-visible）、进度条同步换色；含 `-webkit-backdrop-filter`、`@supports not` 实色回退与 `prefers-reduced-motion`。
+- 测试：`gt-manual-guard` 增补页面脚本静态断言（加载即取参、ready 触发 verify、成功后文案与关闭行为）、背景图路由/类型与 70% center / cover、页脚版权行、玻璃样式与回退；全量 65 套通过。
 
 ## 3.0.4
 

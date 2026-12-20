@@ -149,6 +149,13 @@ console.log('=== 页面资源自托管（issue #3：img-hut.top 已 404） ===')
 
   const cssSrc = fs.readFileSync(mod('model/GT-Manual/assets/style.css'), 'utf8')
   check('style.css 背景用原图 70% center / cover（不拉伸）', /url\('Hutao_Hyacinthsora\.webp'\)\s+70%\s+center\s*\/\s*cover\s+no-repeat/.test(cssSrc), '')
+  check('按钮为液态玻璃（半透明底 + backdrop-filter + 胶囊圆角）',
+    /#btn\s*\{[^}]*background:\s*rgba\(40,28,28,\.30\)[^}]*backdrop-filter:\s*blur\(14px\)[^}]*border-radius:\s*999px/.test(cssSrc) || /#btn\s*\{[^}]*background:\s*rgba\(40,28,28,\.30\)[\s\S]*?border-radius:\s*999px/.test(cssSrc), '')
+  check('卡片为浅色磨砂玻璃（半透明底 + backdrop-filter）',
+    /#captcha\s*\{[^}]*background:\s*rgba\(255,255,255,\.58\)[\s\S]*?backdrop-filter:\s*blur\(18px\)/.test(cssSrc), '')
+  check('页脚版权行为深色玻璃胶囊（深色底 + 白字 + 模糊）',
+    /\.copyright\s*\{[^}]*background:\s*rgba\(0,0,0,\.32\)[^}]*backdrop-filter:\s*blur\(8px\)[^}]*color:\s*rgba\(255,255,255,\.92\)/.test(cssSrc), '')
+  check('样式含无 backdrop-filter 的实色回退', /@supports not \(\(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\)\)/.test(cssSrc), '')
 
   for (const bad of ['GT-Manual.js', '../GT-Manual.js', 'jquery.min.js', '', 'constructor', '__proto__', 'toString']) {
     const resBad = mkFileRes()
@@ -171,6 +178,9 @@ console.log('=== 页面资源自托管（issue #3：img-hut.top 已 404） ===')
   check('页面引用本地 script.js', html.includes('/GTest/assets/script.js'), '')
   check('gt.js 走极验官方 SDK', /https:\/\/static\.geetest\.com\/static\/js\/gt\.0\.4\.9\.js/.test(html), '')
   check('页面不再引入 jquery', !html.includes('jquery'), '')
+  check('页脚版权行为 TRSS-Yunzai / Axiu-Plugin 版本号',
+    /Created By (TRSS-Yunzai|Yunzai-Bot)( v[\d.]+)? & Axiu-Plugin v[\d.]+/.test(html), '')
+  check('页脚不再出现 Copyright GT-Manual', !html.includes('Copyright GT-Manual'), '')
 
   // 交互：页面加载即取参初始化（点一次就能验证）；验证成功后同一个按钮点第二次关闭页面
   const scriptSrc = fs.readFileSync(mod('model/GT-Manual/assets/script.js'), 'utf8')

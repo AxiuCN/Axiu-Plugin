@@ -1,14 +1,51 @@
-/* 手动打码页样式 —— 自托管（原实现引用的 img-hut.top/gt/style.css 已 404，见 issue #3） */
+/* 手动打码页样式 —— 自托管（原实现引用的 img-hut.top/gt/style.css 已 404，见 issue #3）
+ * 液态玻璃：浅色磨砂卡片 + 深色玻璃按钮 + 深色玻璃页脚胶囊 */
 html, body { margin: 0; padding: 0; background: #f5f6f7; color: #333; font-family: -apple-system, 'Microsoft YaHei', sans-serif; }
 body { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; background: #f5f6f7 url('Hutao_Hyacinthsora.webp') 70% center / cover no-repeat; }
 h1 { font-size: 18px; font-weight: 500; margin: 0 0 12px; }
-#captcha { background: #fff; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.08); padding: 24px; min-width: 300px; text-align: center; }
-#btn { display: inline-block; padding: 10px 32px; border: none; border-radius: 4px; background: #4a90d9; color: #fff; font-size: 15px; cursor: pointer; }
-#btn:hover { background: #3f7ec0; }
-#btn:disabled { background: #9fc3e8; cursor: default; }
+#captcha {
+  background: rgba(255,255,255,.58);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid rgba(255,255,255,.55);
+  border-radius: 18px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.6);
+  padding: 24px;
+  min-width: 300px;
+  text-align: center;
+}
+#btn {
+  display: inline-block;
+  min-width: 230px;
+  height: 44px;
+  padding: 0 30px;
+  border: 1px solid rgba(255,255,255,.45);
+  border-radius: 999px;
+  background: rgba(40,28,28,.30);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  backdrop-filter: blur(14px) saturate(1.6);
+  color: #fff;
+  font-size: 15px;
+  text-shadow: 0 1px 2px rgba(0,0,0,.3);
+  box-shadow: 0 4px 14px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.45);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .18s ease, box-shadow .18s ease, transform .12s ease, opacity .18s ease;
+}
+#btn:hover { background: rgba(40,28,28,.42); box-shadow: 0 6px 18px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.5); }
+#btn:active { transform: scale(.98); }
+#btn:disabled { opacity: .55; box-shadow: none; cursor: default; transform: none; }
+#btn:focus-visible { outline: 2px solid rgba(255,255,255,.85); outline-offset: 2px; }
 #wait { display: none; margin-top: 16px; }
 #wait.show { display: block; }
-.progress { height: 4px; background: #e6e8eb; border-radius: 2px; overflow: hidden; }
-.progress::before { content: ''; display: block; width: 40%; height: 100%; background: #4a90d9; animation: slide 1.2s ease-in-out infinite; }
+.progress { height: 4px; background: rgba(255,255,255,.45); border-radius: 2px; overflow: hidden; }
+.progress::before { content: ''; display: block; width: 40%; height: 100%; background: #fff; border-radius: 2px; animation: slide 1.2s ease-in-out infinite; }
 @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
-#footer { margin-top: 24px; color: #999; font-size: 12px; }
+#footer { margin-top: 24px; }
+.copyright { margin: 0; display: inline-block; padding: 5px 14px; border-radius: 999px; background: rgba(0,0,0,.32); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: rgba(255,255,255,.92); font-size: 12px; line-height: 1.4; }
+@media (prefers-reduced-motion: reduce) { #btn { transition: none; } .progress::before { animation: none; } }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  #captcha { background: rgba(255,255,255,.9); }
+  #btn { background: rgba(40,28,28,.78); }
+  .copyright { background: rgba(0,0,0,.55); }
+}
