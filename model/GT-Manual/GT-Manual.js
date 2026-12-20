@@ -118,7 +118,9 @@ export default class GT_Manual {
   get_register (req, res, next) {
     let { key } = req.params
     if (!KEY_RE.test(key) || !tmp[key]) return next('该验证信息已被使用，若非本人操作请重新获取')
-    res.send(tmp[key] || {})
+    // 与其余路由同一种信封：前端 script.js 按 `res.data` 取 gt / challenge，
+    // 直接 res.send(tmp[key]) 会让页面判定「验证信息已失效」。
+    GT_Manual.send(res, tmp[key])
     delete tmp[key]
   }
 

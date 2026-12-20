@@ -80,7 +80,11 @@ console.log('\n=== 正常流程不被误伤 ===')
 
   const resG = mkRes()
   gt.get_register({ params: { key } }, resG, () => {})
-  check('合法 key 取回 gt/challenge', resG.sent?.gt === 'G' && resG.sent?.challenge === 'C', JSON.stringify(resG.sent))
+  check('合法 key 取回 gt/challenge（统一信封：data.gt / data.challenge）',
+    resG.sent?.status === 0 && resG.sent?.data?.gt === 'G' && resG.sent?.data?.challenge === 'C', JSON.stringify(resG.sent))
+  const cfg = resG.sent && resG.sent.data
+  check('页面 script.js 的取值方式（res.data）能拿到 gt/challenge',
+    cfg?.gt === 'G' && cfg?.challenge === 'C', JSON.stringify(cfg))
 
   const resG2 = mkRes()
   const nxG2 = mkNext()
