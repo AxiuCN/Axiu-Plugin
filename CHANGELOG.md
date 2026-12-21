@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.1
+
+- **修复 3.1.0 审核问题**：新游戏命令前缀不再改写签到命令（`!签到` 等不再变成不存在的 `#崩三签到`）；`#检查ck状态` 只在旧游戏中选 UID 有效的角色做深度校验，不再拿新游戏 UID 顶替。
+- **SK 跨游戏 UID 撞号保护**：扫码归档与 `stoken()` 写入共用 `pickStokenKey()`，同一 `game + uid` 复用原键、撞号时后写条目落 `<game>:<uid>`；`deleteSk` / `deleteStokenEntry` 按 `stuid` 定位并删除同账号条目；`QrUser.getStoken()` 按 `game + uid` → `stuid` → `uid` 匹配，旧版没有 `game` 字段的记录与账号视图同口径按 `region` 推断游戏（`prod_*` → sr，其余 → gs），不再把旧星铁记录当成新游戏同 UID 的 SK。
+- **注册表与缓存收尾**：`GAME_MAP` / `GAME_BIZ` 改为无原型对象；`qrUser.seachUid` 的国服 biz 由注册表 `cnGameBizList()` 生成；region 缓存只给新游戏写入。
+- 测试：`other-games` 扩到 67 条（前缀不改写签到、旧游戏 UID 无效不跨游戏、跨游戏同 UID 写入/删除/读取、旧无 `game` 字段记录按 region 识别、region 缓存回源）；新增 `signin-other-games` 27 条（四款新游戏真实 `/sign` 模拟请求、验证码重放与失败分支）；全量 67 套通过。
+
 ## 3.1.0
 
 - **新增崩坏3 / 崩坏学园2 / 未定事件簿 / 星布谷地的凭证管理与签到**（国服）：新增 `components/games.js` 游戏注册表（7 个活跃游戏 + 因缘精灵占位 `PLANNED_GAMES`），key / 命令前缀 / game_biz / UID 规则沿用 kissnavel/genshin 约定；新游戏只收国服 biz。

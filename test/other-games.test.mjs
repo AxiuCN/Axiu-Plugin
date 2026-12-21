@@ -368,6 +368,24 @@ console.log('=== 扫码 SK 归档（新游戏 biz） ===')
   await deleteSk(user14, foundLegacy.row)
   check('无 game 字段的 SK 能按默认分区删除', Object.keys(stokenStore.getOwnStoken('80014')).length === 0, JSON.stringify(stokenStore.getOwnStoken('80014')))
 
+  // 旧版无 game 字段的星铁记录（region=prod_gf_cn）与新游戏 UID 撞号：不能当成未定/原神的 SK
+  stokenStore.saveBingStoken('80015', {
+    '12345678': { stuid: '4444444', stoken: 'v2_sr', ltoken: 'l', mid: 'm', uid: '12345678', userId: '80015', is_sign: true, region: 'prod_gf_cn', region_name: '星穹列车' }
+  })
+  const oldW = new QrUser({ user_id: '80015', uid: '12345678', game: 'wd' }).getStoken('80015')
+  const oldGs = new QrUser({ user_id: '80015', uid: '12345678', game: 'gs' }).getStoken('80015')
+  const oldSr = new QrUser({ user_id: '80015', uid: '12345678', game: 'sr' }).getStoken('80015')
+  check('旧星铁记录不会当成未定/原神的同 UID 记录', Object.keys(oldW).length === 0 && Object.keys(oldGs).length === 0,
+    JSON.stringify({ w: oldW.stuid, gs: oldGs.stuid }))
+  check('旧星铁记录按 region 识别后仍能匹配星铁', oldSr.stuid === '4444444', String(oldSr.stuid))
+
+  // 旧版无 game 字段的原神记录仍能按 region 匹配原神
+  stokenStore.saveBingStoken('80016', {
+    '21112222': { stuid: '6666666', stoken: 'v2_gs', ltoken: 'l', mid: 'm', uid: '21112222', userId: '80016', is_sign: true, region: 'cn_gf01', region_name: '天空岛' }
+  })
+  const oldGs2 = new QrUser({ user_id: '80016', uid: '21112222', game: 'gs' }).getStoken('80016')
+  check('旧原神记录按 region 识别后仍能匹配原神', oldGs2.stuid === '6666666', String(oldGs2.stuid))
+
   console.log('=== 区服缓存缺失时回源角色列表 ===')
   const { ensureGameRegion } = await importMod('model/mys/gameRegion.js')
   store.strings.delete('Axiu-Plugin:game-region:bh3:12369950')

@@ -13,6 +13,7 @@ import PassportApi from './mys/passportApi.js'
 import * as utils from './mys/passportUtils.js'
 import gsCfg from './stokenStore.js'
 import { buildV2Cookie } from '../components/mysCookie.js'
+import { gameOfRegion } from './mys/accountView.js'
 
 const plugin = 'Axiu-Plugin'
 const stokenPath = `./plugins/${plugin}/data/stoken/`
@@ -198,15 +199,18 @@ export default class QrUser {
       const game = selector.game ?? this.e?.game ?? ''
       const stuid = String(selector.stuid ?? this.e?.stuid ?? this.e?.sk?.get?.('stuid') ?? '')
       const entries = Object.values(ck || {}).filter(v => v && typeof v === 'object' && v.stoken)
-      // 1) game + uid 精确匹配（复合键撞号时能区分同 UID 的不同游戏）
-      let hit = game && uid ? entries.find(v => String(v.uid ?? '') === uid && v.game === game) : null
+      // 旧条目没有 game 字段：与账号视图同一口径按 region 推断（prod_* → sr，其余 → gs），
+      // 不能因为「没有 game」就认为它能匹配任意游戏
+      const entryGame = v => v.game || gameOfRegion(v.region || '')
+      // 1) game + uid 精确匹配（复合键撞号时能区分同 UID 的不同游戏；旧记录用推断出的游戏）
+      let hit = game && uid ? entries.find(v => String(v.uid ?? '') === uid && entryGame(v) === game) : null
       // 2) 同账号 stuid：一个米游社账号多款游戏共用同一个 stoken；同 UID 撞号时也能区分账号
       if (!hit && stuid) {
         hit = entries.find(v => String(v.stuid ?? '') === stuid && (!uid || String(v.uid ?? '') === uid)) ||
           entries.find(v => String(v.stuid ?? '') === stuid)
       }
-      // 3) 旧条目没有 game 字段 / 调用方没给 game：才按 uid 兜底
-      if (!hit && uid) hit = entries.find(v => String(v.uid ?? '') === uid && (!game || !v.game))
+      // 3) 调用方没给 game 时才按 uid 兜底；给了 game 就不能拿别的游戏的旧记录充数
+      if (!hit && uid && !game) hit = entries.find(v => String(v.uid ?? '') === uid)
       return hit || {}
     } catch (error) {
       return {}
