@@ -17,6 +17,24 @@ import { buildV2Cookie } from '../components/mysCookie.js'
 const plugin = 'Axiu-Plugin'
 const stokenPath = `./plugins/${plugin}/data/stoken/`
 
+/**
+ * 选 stoken 写入键：同 game + uid 复用原键；纯 UID 键被别的游戏占着时用 `<game>:<uid>` 复合键。
+ * 与 seachUid 的归档策略保持一致，防止 stoken() 写回时覆盖撞号的其它游戏条目。
+ * @param {object} existing 已有的完整文件内容
+ * @param {object} drafts 本次待写内容（同批次内继续判重）
+ * @param {string} game
+ * @param {string|number} uid
+ * @returns {string}
+ */
+function pickStokenKey (existing = {}, drafts = {}, game = '', uid = '') {
+  const uidText = String(uid)
+  const findSame = pool => Object.keys(pool).find(key => String(pool[key]?.uid ?? '') === uidText && pool[key]?.game === game)
+  const hit = findSame(existing) || findSame(drafts)
+  if (hit) return hit
+  const plainTaken = pool => Object.keys(pool).some(key => key === uidText && pool[key]?.game !== game)
+  return (plainTaken(existing) || plainTaken(drafts)) ? `${game || 'unknown'}:${uidText}` : uidText
+}
+
 export default class QrUser {
   constructor (e) {
     this.e = e
@@ -49,9 +67,10 @@ export default class QrUser {
     const { cookie } = await this.getCookie(e, game)
     if (!cookie) return false
 
+    const wantedGame = e.game || game || ''
     const stokens = this.getStoken(e.user_id, {
       uid: this.e.uid || e.uid,
-      game,
+      game: wantedGame,
       stuid: this.e?.sk?.get?.('stuid') || e.sk?.get?.('stuid') || e.stuid || ''
     })
     if (!stokens) return true
@@ -127,9 +146,10 @@ export default class QrUser {
   /** 从 login_ticket 换取 stoken */
   async stoken (cookie, e, game = '') {
     this.e = e
+    const entryGame = e.game || game || ''
     const datalist = this.getStoken(e.user_id, {
       uid: e.uid,
-      game: game || e.game || '',
+      game: entryGame,
       stuid: e?.sk?.get?.('stuid') || e.stuid || ''
     }) || {}
     if (Object.keys(datalist).length > 0) return true
@@ -146,14 +166,15 @@ export default class QrUser {
     const mhyapi = new PassportApi(this.e)
     const res = await mhyapi.getData('bbsStoken', { loginUid, loginTicket })
     if (res?.data) {
-      datalist[e.uid] = {
+      const existing = gsCfg.getOwnStoken(e.user_id) || {}
+      datalist[pickStokenKey(existing, datalist, entryGame, e.uid)] = {
         stuid: map?.get('account_id'),
         stoken: res.data.list[0].token,
         ltoken: res.data.list[1].token,
         uid: e.uid,
         userId: e.user_id,
         is_sign: true,
-        game: game || e.game || ''
+        game: entryGame
       }
       gsCfg.saveBingStoken(e.user_id, datalist)
     }
@@ -249,13 +270,6 @@ export default class QrUser {
       const datalist = {}
       // 同账号文件里已有条目：UID 只在各自游戏内唯一，跨游戏撞号时用 `<game>:<uid>` 复合键避免覆盖
       const existing = gsCfg.getOwnStoken(this.e.user_id) || {}
-      const keyFor = (game, uid) => {
-        const findSame = pool => Object.keys(pool).find(k => String(pool[k]?.uid || '') === String(uid) && pool[k]?.game === game)
-        const hit = findSame(existing) || findSame(datalist)
-        if (hit) return hit
-        const plainTaken = pool => Object.keys(pool).some(k => k === String(uid) && pool[k]?.game !== game)
-        return (plainTaken(existing) || plainTaken(datalist)) ? `${game}:${uid}` : String(uid)
-      }
       for (const s of list) {
         // uid 字段换过名也给过空串：统一走 pickUid（按游戏的 UID 规则），取不到就记下来别静默丢账号
         const uid = pickUid(s, s.game)
@@ -265,7 +279,7 @@ export default class QrUser {
         }
         if (s.region && usesRegionCache(s.game)) await saveGameRegion(s.game, uid, s.region)
         uids.push(s.region_name + ':' + uid)
-        datalist[keyFor(s.game, uid)] = {
+        datalist[pickStokenKey(existing, datalist, s.game, uid)] = {
           stuid: this.e?.sk?.get('stuid') || this.e.stuid,
           stoken: v2Sk?.data?.token?.token || this.e?.sk?.get('stoken') || data?.data?.list[0].token,
           ltoken: this.e?.sk?.get('ltoken') || ltoken || data?.data?.list[1].token,

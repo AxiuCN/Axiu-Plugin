@@ -45,6 +45,9 @@ globalThis.fetch = async (url, options = {}) => {
   if (u.includes('/event/luna/')) {
     return ok({ retcode: 0, message: 'OK', data: { is_sign: true, total_sign_day: 1, first_bind: false } })
   }
+  if (u.includes('getMultiTokenByLoginTicket')) {
+    return ok({ retcode: 0, data: { list: [{ token: 'v2_new' }, { token: 'lt_new' }] } })
+  }
   return ok({ retcode: 0, data: {} })
 }
 
@@ -52,7 +55,7 @@ const { ready } = await importMod('model/db/index.js')
 await ready()
 const { default: MysUser } = await importMod('model/mys/MysUser.js')
 const { default: NoteUser } = await importMod('model/mys/NoteUser.js')
-const { buildAccountView } = await importMod('model/mys/accountView.js')
+const { buildAccountView, resolveRow } = await importMod('model/mys/accountView.js')
 const { GAMES, PLANNED_GAMES, gameKeys, gameKeyOfBiz, isValidGameUid, gameKeyOfAlias, usesRegionCache, cnGameBizList } = await importMod('components/games.js')
 
 const QQ = '80001'
@@ -331,13 +334,39 @@ console.log('=== 扫码 SK 归档（新游戏 biz） ===')
     readB.stuid === '1111111' && readB.game === 'bh2' && readW.stuid === '2222222' && readW.game === 'wd',
     JSON.stringify({ b: [readB.stuid, readB.game], w: [readW.stuid, readW.game] }))
   const user12 = await NoteUser.create('80012')
-  const view12 = await buildAccountView(user12)
   const { deleteSk } = await importMod('model/mys/accountOps.js')
-  await deleteSk(user12, view12.games.find(g => g.key === 'bh2').uidList[0])
+  // 指定崩坏学园2分区（等价于 #崩二删除sk1）按分区序号取行
+  const foundB = await resolveRow(user12, 1, 'bh2')
+  await deleteSk(user12, foundB.row)
   const left = stokenStore.getOwnStoken('80012')
   check('删 bh2 账号不会误删同 UID 的 wd 账号',
     Object.values(left).length === 1 && Object.values(left)[0].game === 'wd' && Object.values(left)[0].stuid === '2222222',
     JSON.stringify(Object.fromEntries(Object.entries(left).map(([k, v]) => [k, [v.game, v.stuid]]))))
+
+  // stoken() 写入也要用复合键：已有 bh2 同 UID 条目时，wd 写回不能覆盖 bh2
+  stokenStore.saveBingStoken('80013', { '12345678': mkSk('1111111', 'bh2', '12345678') })
+  const e13 = {
+    user_id: '80013', uid: '12345678', game: 'wd', stuid: '2222222',
+    reply: async () => {},
+    sk: new Map(Object.entries({ stuid: '2222222' }))
+  }
+  await new QrUser(e13).stoken('login_ticket=LT; account_id=2222222;', e13, 'wd')
+  const file13 = stokenStore.getOwnStoken('80013')
+  check('stoken() 写入不覆盖同 UID 的其它游戏条目',
+    Object.values(file13).length === 2 && Object.values(file13).map(v => v.game).sort().join(',') === 'bh2,wd' &&
+    !!file13['12345678'] && !!file13['wd:12345678'] && file13['12345678'].stoken === 'v2_1111111' &&
+    file13['wd:12345678'].stuid === '2222222',
+    JSON.stringify(Object.fromEntries(Object.entries(file13).map(([k, v]) => [k, [v.game, v.stuid, v.stoken]]))))
+
+  // 旧版没有 game 字段的 SK：仍能按默认原神分区删除（delSytk/deleteStokenEntry 的 uid 兜底）
+  stokenStore.saveBingStoken('80014', {
+    '12345678': { stuid: '3333333', stoken: 'v2_legacy', ltoken: 'l', mid: 'm', uid: '12345678', userId: '80014', is_sign: true, region: 'cn_gf01', region_name: '天空岛' }
+  })
+  const user14 = await NoteUser.create('80014')
+  const foundLegacy = await resolveRow(user14, 1, 'gs')
+  check('无 game 字段的 SK 归入默认原神分区', foundLegacy?.row?.uid === '12345678' && foundLegacy?.row?.game === 'gs', JSON.stringify(foundLegacy?.row))
+  await deleteSk(user14, foundLegacy.row)
+  check('无 game 字段的 SK 能按默认分区删除', Object.keys(stokenStore.getOwnStoken('80014')).length === 0, JSON.stringify(stokenStore.getOwnStoken('80014')))
 
   console.log('=== 区服缓存缺失时回源角色列表 ===')
   const { ensureGameRegion } = await importMod('model/mys/gameRegion.js')
