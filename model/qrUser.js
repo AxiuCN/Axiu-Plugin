@@ -49,12 +49,16 @@ export default class QrUser {
     const { cookie } = await this.getCookie(e, game)
     if (!cookie) return false
 
-    const stokens = this.getStoken(e.user_id)
+    const stokens = this.getStoken(e.user_id, {
+      uid: this.e.uid || e.uid,
+      game,
+      stuid: this.e?.sk?.get?.('stuid') || e.sk?.get?.('stuid') || e.stuid || ''
+    })
     if (!stokens) return true
 
     if (!cookie.includes('login_ticket')) return false
 
-    const flot = await this.stoken(cookie, e)
+    const flot = await this.stoken(cookie, e, game)
     await utils.sleepAsync(1000)
     if (!flot) return false
     return true
@@ -121,9 +125,13 @@ export default class QrUser {
   }
 
   /** 从 login_ticket 换取 stoken */
-  async stoken (cookie, e) {
+  async stoken (cookie, e, game = '') {
     this.e = e
-    const datalist = this.getStoken(e.user_id) || {}
+    const datalist = this.getStoken(e.user_id, {
+      uid: e.uid,
+      game: game || e.game || '',
+      stuid: e?.sk?.get?.('stuid') || e.stuid || ''
+    }) || {}
     if (Object.keys(datalist).length > 0) return true
 
     const map = await utils.getCookieMap(cookie)
@@ -144,29 +152,41 @@ export default class QrUser {
         ltoken: res.data.list[1].token,
         uid: e.uid,
         userId: e.user_id,
-        is_sign: true
+        is_sign: true,
+        game: game || e.game || ''
       }
       gsCfg.saveBingStoken(e.user_id, datalist)
     }
     return true
   }
 
-  /** 读取 stoken */
-  getStoken (userId) {
-    const file = `${stokenPath}${userId}.yaml`
+  /**
+   * 读取 stoken 条目
+   *
+   * 跨游戏 UID 撞号时同一文件里可能有同 UID 的多个条目，而且可能分属不同米游社账号：
+   * 优先按 game + uid 精确匹配，其次按 stuid（账号级 stoken 共用），最后才按 uid 兜底（旧调用）。
+   * @param {string} userId QQ 号
+   * @param {{uid?: string, game?: string, stuid?: string}} [selector]
+   * @returns {object} 命中条目；未命中返回 `{}`
+   */
+  getStoken (userId, selector = {}) {
     try {
-      let ck = fs.readFileSync(file, 'utf-8')
-      ck = YAML.parse(ck)
-      // 兼容旧格式（单 uid 直接保存）
-      if (ck?.uid) {
-        const datalist = {}
-        ck.userId = this.e.user_id
-        datalist[ck.uid] = ck
-        ck = datalist
-        gsCfg.saveBingStoken(this.e.user_id, datalist)
+      // 走 stokenStore 读取：旧版单 uid 格式已由 readStokenFile 归一，且 AXIU_STOKEN_DIR 重定向生效
+      const ck = gsCfg.getOwnStoken(userId) || {}
+      const uid = String(selector.uid ?? this.e?.uid ?? '')
+      const game = selector.game ?? this.e?.game ?? ''
+      const stuid = String(selector.stuid ?? this.e?.stuid ?? this.e?.sk?.get?.('stuid') ?? '')
+      const entries = Object.values(ck || {}).filter(v => v && typeof v === 'object' && v.stoken)
+      // 1) game + uid 精确匹配（复合键撞号时能区分同 UID 的不同游戏）
+      let hit = game && uid ? entries.find(v => String(v.uid ?? '') === uid && v.game === game) : null
+      // 2) 同账号 stuid：一个米游社账号多款游戏共用同一个 stoken；同 UID 撞号时也能区分账号
+      if (!hit && stuid) {
+        hit = entries.find(v => String(v.stuid ?? '') === stuid && (!uid || String(v.uid ?? '') === uid)) ||
+          entries.find(v => String(v.stuid ?? '') === stuid)
       }
-      // 撞号保护的复合键条目按 uid 字段兜底
-      return ck[this.e.uid] || Object.values(ck).find(v => String(v?.uid || '') === String(this.e.uid)) || {}
+      // 3) 旧条目没有 game 字段 / 调用方没给 game：才按 uid 兜底
+      if (!hit && uid) hit = entries.find(v => String(v.uid ?? '') === uid && (!game || !v.game))
+      return hit || {}
     } catch (error) {
       return {}
     }
@@ -288,10 +308,10 @@ export default class QrUser {
         fs.unlinkSync(file)
         return true
       }
-      if (!ck[e.uid]) return true
-      const sk = ck[e.uid]
+      const sk = this.getStoken(this.e?.user_id || e.user_id, { uid: e.uid, game: e.game, stuid: e.stuid })
+      if (!sk?.stoken) return true
       lodash.forEach(ck, (v, i) => {
-        if (sk?.stoken === v?.stoken) delete ck[i]
+        if (sk?.stoken === v?.stoken || (sk?.stuid && String(v?.stuid || '') === String(sk.stuid))) delete ck[i]
       })
       if (Object.keys(ck).length === 0) {
         fs.unlinkSync(file)

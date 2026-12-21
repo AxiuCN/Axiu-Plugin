@@ -51,8 +51,8 @@ export async function deleteSk (user, row) {
   const anyUid = acc?.uids?.[0]?.uid
   if (!anyUid) throw new Error('未找到 sk 条目，请重新扫码登录')
 
-  // 删 sk：同一 stoken 的多个角色条目会一并删除
-  stokenStore.deleteStokenEntry(view.qq, anyUid)
+  // 删 sk：按 stuid 定位账号（跨游戏同 UID 时不能只看 UID），同一 stoken 的多个角色条目会一并删除
+  stokenStore.deleteStokenEntry(view.qq, anyUid, stuid)
 
   // 连带删 CK：只删「自己名下」那份记录。
   // QQ 有 sk 条目不等于该账号的 CK 记在自己名下（双绑、或扫码后 CK 绑定被拒都会留下这种状态），
@@ -64,10 +64,10 @@ export async function deleteSk (user, row) {
   }
 }
 
-/** 在 sk 账号里按 uid 找 stuid */
+/** 在 sk 账号里按 uid + 游戏找 stuid（同 UID 跨游戏/跨账号时不能只凭 uid） */
 function findStuid (view, row) {
   for (const acc of view.skAccounts) {
-    if (acc.uids.some(u => u.uid === row.uid)) return acc.stuid
+    if (acc.uids.some(u => u.uid === row.uid && (!row.game || !u.game || u.game === row.game))) return acc.stuid
   }
   return ''
 }

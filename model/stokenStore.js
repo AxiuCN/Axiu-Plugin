@@ -208,23 +208,37 @@ class StokenStore {
   }
 
   /**
-   * 删除单个 stoken 条目（按游戏 UID 定位，同 stoken 的多个 uid 一并删除）
+   * 删除单个 stoken 条目（按账号 stuid + UID 定位，同 stoken / 同 stuid 的多个角色条目一并删除）
+   *
+   * 跨游戏 UID 撞号时文件里会同时存在纯 UID 键与 `<game>:<uid>` 复合键，
+   * 只凭 uid 可能命中另一个账号的条目，因此调用方应传 stuid（旧调用不传时按 uid 兜底）。
    * @param {string} userId - QQ 号
    * @param {string|number} uid - 游戏 UID
+   * @param {string|number} [stuid] - 米游社账号 stuid（ltuid）
    * @returns {boolean} 是否删除了条目
    */
-  deleteStokenEntry (userId, uid) {
+  deleteStokenEntry (userId, uid, stuid = '') {
     const file = `${stokenDir()}${userId}.yaml`
     try {
       if (!fs.existsSync(file)) return false
       const ck = YAML.parse(fs.readFileSync(file, 'utf8')) || {}
-      // 跨游戏 UID 撞号时条目会落在 `<game>:<uid>` 复合键上，按条目里的 uid 字段兜底找
-      const targetKey = ck[uid] ? uid : Object.keys(ck).find(k => String(ck[k]?.uid || '') === String(uid))
+      const sameStuid = key => stuid !== '' && String(ck[key]?.stuid || '') === String(stuid)
+      let targetKey = ''
+      if (stuid !== '') {
+        // 优先同 stuid 且 uid 对得上，其次同 stuid 的任意角色条目
+        targetKey = Object.keys(ck).find(k => sameStuid(k) && String(ck[k]?.uid ?? k) === String(uid)) ||
+          Object.keys(ck).find(sameStuid)
+      } else {
+        // 旧调用没有 stuid：纯 UID 键命中后校验 uid 字段，再兜底按条目里的 uid 找
+        targetKey = (ck[uid] && String(ck[uid]?.uid ?? uid) === String(uid) ? String(uid) : '') ||
+          Object.keys(ck).find(k => String(ck[k]?.uid || '') === String(uid))
+      }
       const target = targetKey ? ck[targetKey] : null
       if (!target?.stoken) return false
-      // 同 stoken 的条目视为同一账号，一并删除
+      const targetStuid = String(target.stuid || '')
+      // 同 stoken（同一账号的多个游戏角色）或同 stuid 的条目一并删除；不能误删别的账号
       for (const key of Object.keys(ck)) {
-        if (ck[key]?.stoken === target.stoken) delete ck[key]
+        if (ck[key]?.stoken === target.stoken || (targetStuid && String(ck[key]?.stuid || '') === targetStuid)) delete ck[key]
       }
       if (Object.keys(ck).length === 0) {
         fs.unlinkSync(file)

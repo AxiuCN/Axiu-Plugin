@@ -316,6 +316,29 @@ console.log('=== 扫码 SK 归档（新游戏 biz） ===')
     accs2.length === 1 && accs2[0].uids.length === 2 && new Set(accs2[0].uids.map(u => u.game)).size === 2,
     JSON.stringify(accs2.map(a => a.uids.map(u => [u.uid, u.game]))))
 
+  // 同 QQ、不同 stuid、不同游戏、同 UID：读取与删除都必须区分账号，不能误删另一个账号
+  const mkSk = (stuid, game, uid) => ({
+    stuid, stoken: `v2_${stuid}`, ltoken: 'lt', mid: 'MID', uid, userId: '80012',
+    is_sign: true, region_name: 'x', region: 'cn_gf01', game
+  })
+  stokenStore.saveBingStoken('80012', {
+    '12345678': mkSk('1111111', 'bh2', '12345678'),
+    'wd:12345678': mkSk('2222222', 'wd', '12345678')
+  })
+  const readB = new QrUser({ user_id: '80012', uid: '12345678', game: 'bh2' }).getStoken('80012')
+  const readW = new QrUser({ user_id: '80012', uid: '12345678', game: 'wd' }).getStoken('80012')
+  check('getStoken 按游戏+账号区分同 UID 条目',
+    readB.stuid === '1111111' && readB.game === 'bh2' && readW.stuid === '2222222' && readW.game === 'wd',
+    JSON.stringify({ b: [readB.stuid, readB.game], w: [readW.stuid, readW.game] }))
+  const user12 = await NoteUser.create('80012')
+  const view12 = await buildAccountView(user12)
+  const { deleteSk } = await importMod('model/mys/accountOps.js')
+  await deleteSk(user12, view12.games.find(g => g.key === 'bh2').uidList[0])
+  const left = stokenStore.getOwnStoken('80012')
+  check('删 bh2 账号不会误删同 UID 的 wd 账号',
+    Object.values(left).length === 1 && Object.values(left)[0].game === 'wd' && Object.values(left)[0].stuid === '2222222',
+    JSON.stringify(Object.fromEntries(Object.entries(left).map(([k, v]) => [k, [v.game, v.stuid]]))))
+
   console.log('=== 区服缓存缺失时回源角色列表 ===')
   const { ensureGameRegion } = await importMod('model/mys/gameRegion.js')
   store.strings.delete('Axiu-Plugin:game-region:bh3:12369950')
