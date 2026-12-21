@@ -14,30 +14,33 @@ import { buildAccountView, resolveRow, resolveCurrentRow, listSkAccounts, toUidL
 import { deleteUid, deleteCk, deleteSk } from '../model/mys/accountOps.js'
 import { checkCkStatus } from '../model/mys/checkCkStatus.js'
 import { isValidUid } from '../components/mysFields.js'
+import { GAMES as GAME_LIST, GAME_MAP, gameAliasPattern, gameKeyOfAlias } from '../components/games.js'
 import { render } from '../components/render.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
 const QR_TIP = '请「#扫码登录」'
 const WARN = '⚠️ 以下内容包含账号凭据，请勿截图或转发；泄漏可能导致账号被盗。'
-const GAME_NAME = { gs: '原神', sr: '星穹铁道', zzz: '绝区零' }
-/** 命令里写出的游戏名 → 分区 */
-const GAME_OF = { 原神: 'gs', 星铁: 'sr', 绝区零: 'zzz' }
+/** 游戏展示名（缺失时回落 key） */
+const gameName = key => GAME_MAP[key]?.name || key
+/** 命令里可写的游戏名/别名（来自注册表，长的优先） */
+const ALIAS_RE = gameAliasPattern()
 /** #uid / #uidN */
-const RE_UID = /^#(原神|星铁|绝区零)?uid(\d*)$/i
+const RE_UID = new RegExp(`^#(${ALIAS_RE})?uid(\\d*)$`, 'i')
 /** #删除uidN / #删除ckN / #删除skN（兼容原版的空格/加号写法与「解绑」别名） */
-const RE_DEL = /^#(原神|星铁|绝区零)?(删除|解绑)(uid|ck|sk|stoken)[\s+]*(\d*)$/i
-/** #绑定uid 123456789 / #绑定 123456789（uid 可省，数字位数放宽到 6~12 是为了给格式提示而不是静默） */
-const RE_BIND = /^#(原神|星铁|绝区零)?绑定(uid)?[\s+]*(\d{6,12})$/i
+const RE_DEL = new RegExp(`^#(${ALIAS_RE})?(删除|解绑)(uid|ck|sk|stoken)[\\s+]*(\\d*)$`, 'i')
+/** #绑定uid 123456789 / #绑定 123456789（数字位数放宽到 6~12 是为了给格式提示而不是静默） */
+const RE_BIND = new RegExp(`^#(${ALIAS_RE})?绑定(uid)?[\\s+]*(\\d{6,12})$`, 'i')
 
 /**
- * 账号命令的游戏分区：显式游戏名 > 框架按前缀设的 `e.game` > 原神
+ * 账号命令的游戏分区：显式游戏名/别名 > 框架或 gamePrefix 设的 `e.game` > 原神
  * @param {object} e 事件
  * @param {string} [prefix] 正则里命中到的游戏名
- * @returns {'gs'|'sr'|'zzz'}
+ * @returns {string}
  */
 function cmdGame (e, prefix = '') {
-  if (GAME_OF[prefix]) return GAME_OF[prefix]
-  return e?.game === 'sr' || e?.game === 'zzz' ? e.game : 'gs'
+  const named = gameKeyOfAlias(prefix)
+  if (named) return named
+  return GAME_MAP[e?.game] ? e.game : 'gs'
 }
 
 export class accountManager extends plugin {
@@ -48,12 +51,12 @@ export class accountManager extends plugin {
       event: 'message',
       priority: -10000,
       rule: [
-        { reg: /^#(原神|星铁|绝区零)?(我的|查看)(ck|cookie)$/i, fnc: 'myCk', permission: 'all', log: true },
-        { reg: /^#(原神|星铁|绝区零)?(我的|查看)(sk|stoken)$/i, fnc: 'mySk', permission: 'all', log: true },
+        { reg: new RegExp(`^#(${ALIAS_RE})?(我的|查看)(ck|cookie)$`, 'i'), fnc: 'myCk', permission: 'all', log: true },
+        { reg: new RegExp(`^#(${ALIAS_RE})?(我的|查看)(sk|stoken)$`, 'i'), fnc: 'mySk', permission: 'all', log: true },
         { reg: RE_UID, fnc: 'uidCmd', permission: 'all', log: true },
         { reg: RE_DEL, fnc: 'delCmd', permission: 'all', log: true },
         { reg: RE_BIND, fnc: 'bindUid', permission: 'all', log: true },
-        { reg: /^#(原神|星铁|绝区零)?检查\s*c(oo)?k(ie)?\s*(状态)?$/i, fnc: 'checkCk', permission: 'all', log: true }
+        { reg: new RegExp(`^#(${ALIAS_RE})?检查\\s*c(oo)?k(ie)?\\s*(状态)?$`, 'i'), fnc: 'checkCk', permission: 'all', log: true }
       ]
     })
   }
@@ -71,8 +74,8 @@ export class accountManager extends plugin {
     for (const [ltuid, mys] of Object.entries(user.mysUsers || {})) {
       if (!mys?.ck) continue
       const uids = []
-      for (const game of ['gs', 'sr', 'zzz']) {
-        for (const uid of mys.uids?.[game] || []) uids.push(`${uid}（${GAME_NAME[game]}）`)
+      for (const { key: game } of GAME_LIST) {
+        for (const uid of mys.uids?.[game] || []) uids.push(`${uid}（${gameName(game)}）`)
       }
       items.push([`[${items.length + 1}] ltuid ${ltuid}`, `绑定 UID：${uids.join('、') || '无'}`, `CK：${mys.ck}`].join('\n'))
     }
@@ -96,7 +99,7 @@ export class accountManager extends plugin {
       return true
     }
     const items = accounts.map((acc, i) => {
-      const uids = acc.uids.map(u => `${u.uid}（${GAME_NAME[u.game] || u.game}）`).join('、')
+      const uids = acc.uids.map(u => `${u.uid}（${gameName(u.game)}）`).join('、')
       const exchange = acc.canExchange ? '可换票' : (acc.isV2 ? '缺少 mid，不可换票' : '非 v2，不可换票')
       return [`[${i + 1}] stuid ${acc.stuid}`, `角色 UID：${uids}`, `stoken：${acc.stoken}`, `换票：${exchange}`].join('\n')
     })
@@ -127,7 +130,7 @@ export class accountManager extends plugin {
 
     const found = await resolveRow(user, index, game)
     if (!found) {
-      await e.reply(`${GAME_NAME[game]}分区没有第 ${index} 个 UID，发送 #uid 查看当前列表`)
+      await e.reply(`${gameName(game)}分区没有第 ${index} 个 UID，发送 #uid 查看当前列表`)
       return true
     }
     if (found.row.skOnly) {
@@ -167,15 +170,19 @@ export class accountManager extends plugin {
     const match = e.msg.match(RE_BIND)
     const uid = String(match?.[3] || '')
     const game = cmdGame(e, match?.[1] || '')
-    if (!isValidUid(uid)) {
-      await e.reply('UID 格式不对（应为 8~10 位数字），例如 #绑定uid 123456789')
+    if (!isValidUid(uid, game)) {
+      const item = GAME_MAP[game]
+      const tip = ['gs', 'sr', 'zzz'].includes(game)
+        ? 'UID 格式不对（应为 8~10 位数字），例如 #绑定uid 123456789'
+        : `UID 格式不对（${gameName(game)} 应为 ${item.uidHint}），例如 #${item.short}绑定uid ${item.uidExample}`
+      await e.reply(tip)
       return true
     }
     const user = await NoteUser.create(e)
     await user.addRegUid(uid, game)
     logger?.info(`${LOG_PREFIX}[账号管理] 登记 UID=${uid} game=${game} qq=${e.user_id}`)
     await e.reply([
-      `已登记${GAME_NAME[game]} UID ${uid}`,
+      `已登记${gameName(game)} UID ${uid}`,
       '这是「只绑定 UID」，不含登录状态',
       `要查角色、体力、探索等自己的数据，请${QR_TIP}`
     ].join('\n'))
@@ -188,7 +195,7 @@ export class accountManager extends plugin {
   async delCmd (e) {
     const match = e.msg.match(RE_DEL)
     if (!match) return false
-    const namedGame = GAME_OF[match[1]] || ''
+    const namedGame = gameKeyOfAlias(match[1] || '')
     const kind = match[3].toLowerCase() === 'stoken' ? 'sk' : match[3].toLowerCase()
     const index = Number(match[4] || 0)
 
@@ -200,13 +207,13 @@ export class accountManager extends plugin {
 
     const user = await NoteUser.create(e)
     // 带序号：删该分区第 N 条；不带序号：删「当前生效 UID 所属账号」——
-    // 写了游戏名就只认这个分区，没写则按 原神 → 星铁 → 绝区零 取第一个有主 UID 的
+    // 写了游戏名就只认这个分区，没写则按注册表顺序取第一个有主 UID 的游戏
     const found = index
       ? await resolveRow(user, index, cmdGame(e, match[1] || ''))
       : await resolveCurrentRow(user, namedGame)
     if (!found) {
       await e.reply(index
-        ? `${GAME_NAME[cmdGame(e, match[1] || '')]}分区序号不存在，发送 #uid 查看当前列表`
+        ? `${gameName(cmdGame(e, match[1] || ''))}分区序号不存在，发送 #uid 查看当前列表`
         : `当前没有生效账号，${QR_TIP}`)
       return true
     }

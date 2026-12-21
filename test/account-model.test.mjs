@@ -99,8 +99,9 @@ const view0 = await buildAccountView(viewUser)
   check('每个分区内序号从 1 连续', view0.games.every(g => g.uidList.every((r, i) => r.no === i + 1)),
     JSON.stringify(view0.games.map(g => [g.key, g.uidList.map(r => r.no)])))
   check('分区序号跨游戏重置（不是全图连续）',
-    view0.games.map(g => g.uidList.length).join(',') === '4,3,1' &&
-    view0.games[1].uidList[0].no === 1 && view0.games[2].uidList[0].no === 1,
+    view0.games.slice(0, 3).map(g => g.uidList.length).join(',') === '4,3,1' &&
+    view0.games[1].uidList[0].no === 1 && view0.games[2].uidList[0].no === 1 &&
+    view0.games.slice(3).every(g => g.uidList.length === 0),
     JSON.stringify(view0.games.map(g => [g.key, g.uidList.length])))
   check('按分区序号取行', (await resolveRow(viewUser, 1, 'gs'))?.row?.uid === uidOf('1', '96000001'),
     JSON.stringify((await resolveRow(viewUser, 1, 'gs'))?.row))
@@ -285,18 +286,13 @@ console.log('=== 命令规则认游戏前缀（*uid / %uid 靠框架改写成 #�
 {
   // 框架把 * / % / 星铁 / 绝区零 一律改写成 #星铁 / #绝区零 开头的字面量，
   // 所以规则里必须有可选游戏组；漏了就会「命令没反应」（2026-12 现场问题）
-  const appSrc = fs.readFileSync(path.join(pluginRoot, 'apps/account.js'), 'utf8')
-  const rules = []
-  // Windows 检出是 CRLF：切行要吃掉 \r，否则 `const RE_xxx = /.../i` 这种行尾匹配不上
-  for (const line of appSrc.split(/\r?\n/)) {
-    const m = line.match(/^\s*\{?\s*reg: \/(.+?)\/([a-z]*),/) ||
-      line.match(/^\s*const RE_[A-Z_]+ = \/(.+?)\/([a-z]*)$/)
-    if (m) rules.push(new RegExp(m[1], m[2]))
-  }
-  /** 规则里出现了 `RE_xxx` 常量时上面只抓到常量本身，这里把引用也算上 */
+  // 规则由注册表动态生成（新游戏加进来后仍是 6 条），直接取插件实例注册的 rule
+  const { accountManager } = await importMod('apps/account.js')
+  const app = new accountManager()
+  const rules = app.rule.map(rule => new RegExp(rule.reg))
   const accepts = msg => rules.some(re => re.test(msg))
 
-  check('抓到 6 条规则（3 条内联 + 3 条常量）', rules.length === 6, String(rules.length))
+  check('抓到 6 条规则', rules.length === 6, String(rules.length))
   for (const msg of ['#uid', '#uid1', '#我的ck', '#我的sk', '#检查ck状态',
     '#删除uid1', '#删除ck1', '#删除sk1', '#删除stoken2',
     '#删除uid 1', '#删除ck 2', '#解绑uid1', '#解绑stoken1',

@@ -32,6 +32,7 @@ pnpm install --filter=Axiu-Plugin
 
 - **genshin仍需安装**：生态里仍有插件按 genshin 的模型形状取数据（如 miao-plugin、ZZZ-Plugin、TianRu-plugin），所以需要保留一个 genshin 目录，可以是任何版本的 genshin。
 - **数据兼容**：札记快照（`data/NoteData`、`data/SR_NoteData`）与抽卡记录（`data/gachaJson`、`data/srJson`）沿用 genshin 的路径与 JSON 结构，装了本插件可以直接继承旧数据，两个插件也能互相读写。
+- **版本区分**：`yoimiya-kokomi` 的 genshin 是原始实现；`kissnavel/genshin` 是社区版本（功能更强，支持原神 / 星铁 / 绝区零 / 崩三 / 崩二 / 未定 / 星布谷地），是本插件适配新米哈游游戏的主要参考；`AxiuCN/Genshin-Plugin` 是转发门面与兼容层。
 - **推荐搭配 [AxiuCN/Genshin-Plugin](https://github.com/AxiuCN/Genshin-Plugin)（`main` 分支）**：模型转发门面。装通用版也能跑，但原生链路加固、CK 自动刷新、命令归属统一等能力不会生效。
 
 | 命令 | 作用 |
@@ -53,7 +54,7 @@ pnpm install --filter=Axiu-Plugin
 | **ck**（cookie） | 某个米游社账号的 cookie（`cookie_token` 等） | 扫码时顺带拿到，或由 sk 换票 | 游戏与社区接口、体力、抽卡记录 |
 | **uid** | 角色 UID 的登记记录 | 扫码后自动发现，也可 `#绑定uid` 手填 | 决定查谁的数据、切换主 UID |
 
-- 一个 QQ 可以绑**多个米游社账号**；每个账号下每款游戏可以有**多个 UID**；三款游戏各自分区、各自从 1 编号，互不影响。
+- 一个 QQ 可以绑**多个米游社账号**；每个账号下每款游戏可以有**多个 UID**；支持原神、星穹铁道、绝区零、崩坏3、崩坏学园2、未定事件簿、星布谷地（国服），每款游戏各自分区、各自从 1 编号，互不影响。因缘精灵暂为占位项（米游社尚未完整开放）。
 - 扫码结果会广播一次，xiaoyao-cvs-plugin / xhh 等能直接接住，不必重复扫；反过来它们扫到的，本插件也会静默接住。
 - 也可直接把 `stoken=…` 或整串 cookie 私聊发给机器人（整串发送，不需要命令）。
 - sk 读取顺序：先读本插件 `data/stoken/`，没有再读 xiaoyao / xhh 的目录（只读不写）。
@@ -76,7 +77,7 @@ pnpm install --filter=Axiu-Plugin
 | `#删除skN` / `#删除stokenN` | 删除该分区第 N 项所属账号的 sk（连带其 CK） |
 | `#检查ck状态` | 检查每个 CK 的可用状态 |
 
-游戏前缀：不带 = 原神，`*` = 星铁，`%` = 绝区零（如 `*uid2`、`%删除ck1`）。
+游戏前缀（沿用社区约定）：不带 = 原神，`*` = 星铁，`%` = 绝区零，`!` = 崩坏3，`¥` = 崩坏学园2，`&` = 未定事件簿，`，` = 星布谷地；也可以写中文游戏名（如 `!uid2`、`#崩三uid`、`#未定删除ck1`）。
 `#删除ck` / `#删除sk` 不带序号时删「当前生效 UID 所属账号」；`#我的…` 命令仅限私聊，输出含凭据原文，请勿截图或转发。
 
 </details>
@@ -94,6 +95,7 @@ pnpm install --filter=Axiu-Plugin
 ### 米游社签到
 
 JS 自实现（2.10.0 起不依赖 Python / MihoyoBBSTools），判定门是「你在该游戏有没有 CK」：有就签该游戏下的全部 UID。
+支持原神、星穹铁道、绝区零、崩坏3、崩坏学园2、未定事件簿、星布谷地（国服），新游戏签到默认开启；已有账号需重新 `#扫码登录` 或 `#刷新ck` 后才会带出新游戏角色。
 
 <details>
 <summary>命令、报告口径与配置</summary>
@@ -365,12 +367,14 @@ uvicorn main:app --host 0.0.0.0 --port 9645
 
 - [TRSS-Yunzai](https://github.com/TimeRainStarSky/Yunzai) — 框架
 - [miao-plugin](https://github.com/yoimiya-kokomi/miao-plugin) — 圣遗物总榜的群排行数据、单池抽卡统计、角色与武器素材
-- [AxiuCN/Genshin-Plugin](https://github.com/AxiuCN/Genshin-Plugin) — genshin 转发门面与兼容层
 - [xiaoyao-cvs-plugin](https://github.com/ctrlcvs/xiaoyao-cvs-plugin) — 扫码登录与 stoken 管理体系移植自此项目
 - [loveMys-plugin](https://github.com/kissnavel/loveMys) — 过码事件处理及配置体系借鉴自此项目
 - [GT-Manual](https://gitee.com/QQ1146638442/GT-Manual) — 内置手动打码服务引用于此
 - [test_nine](https://github.com/luguoyixiazi/test_nine) — 九宫格 + 点选 AI 过码，以子模块引入
 - [ClassificationCaptchaOcr](https://github.com/taisuii/ClassificationCaptchaOcr) — resnet 模型及 V4 数据集参考
+- [genshin](https://github.com/yoimiya-kokomi/Miao-Yunzai/tree/master/plugins/genshin) — genshin 原始实现
+- [kissnavel/genshin](https://github.com/kissnavel/genshin) — 社区 genshin 版本，适配新米哈游游戏的主要参考实现
+- [AxiuCN/Genshin-Plugin](https://github.com/AxiuCN/Genshin-Plugin) — genshin 转发门面与兼容层
 - [Lotus-Plugin](https://github.com/MOPELotus/Lotus-Plugin) — 签到架构、过码桥接、计划式调度思路借鉴自此项目
 - [Lotus-ReFactor](https://github.com/MOPELotus/Lotus-Plugin) — 星铁抽卡记录同步思路参考自荷花重制版
 - [MihoyoBBSTools](https://github.com/Womsxd/MihoyoBBSTools) — Python 签到引擎（2.10.0 起改为 JS 自实现）

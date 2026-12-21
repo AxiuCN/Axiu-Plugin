@@ -17,6 +17,8 @@
  */
 import NoteUser from '../../model/mys/NoteUser.js'
 import { getServer, getSrServer } from '../../model/mys/passportUtils.js'
+import { ensureGameRegion } from '../../model/mys/gameRegion.js'
+import { GAMES as GAME_LIST } from '../../components/games.js'
 import { GAME_INFO } from '../../model/signin/client.js'
 import { signOne } from '../../model/signin/gameSign.js'
 import { runBbs } from '../../model/signin/bbsSign.js'
@@ -28,7 +30,9 @@ import stokenStore from '../../model/stokenStore.js'
 import { inScope } from './scope.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
-const GAMES = ['gs', 'sr', 'zzz']
+const GAMES = GAME_LIST.map(game => game.key)
+/** region 可以按 UID 前缀推断的三个老游戏；新游戏 region 取角色列表缓存 */
+const PREFIX_REGION_GAMES = new Set(['gs', 'sr', 'zzz'])
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 const randomInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1))
 
@@ -79,8 +83,16 @@ export async function signUser ({ qq, user = null, config = {} }) {
         continue
       }
       await pause()
-      // 区服标识按游戏取：原神是 cn_gf01 这类，星铁与绝区零是 prod_*（zzz 的 luna 只认 prod_*）
-      const region = game === 'gs' ? getServer(uid) : getSrServer(uid)
+      // 区服标识按游戏取：原神是 cn_gf01 这类，星铁与绝区零是 prod_*（zzz 的 luna 只认 prod_*）；
+      // 新游戏的 region 值因游戏而异（android01 / cn_gf01 / prod_gf_cn …），只能用角色列表里的 role.region
+      let region = ''
+      if (game === 'gs') region = getServer(uid)
+      else if (PREFIX_REGION_GAMES.has(game)) region = getSrServer(uid)
+      else region = await ensureGameRegion({ game, uid, ck: mys.ck })
+      if (!region) {
+        bucket.failed.push({ uid, message: '未取得区服信息', retcode: null })
+        continue
+      }
       /** 验证码求解：gt/challenge 由 luna/sign 响应给出，这里只解 */
       const solve = ({ gt, challenge }) => solveGeetest({ gt, challenge, ck: mys.ck, uid, game, retries })
       let ret = await signOne({ uid, game, region, ck: mys.ck, solve, retries, pace })
@@ -121,7 +133,7 @@ export async function signUser ({ qq, user = null, config = {} }) {
   // 社区签到：默认开；四个帖子任务默认关
   const bbsConfig = config.bbs || {}
   if (bbsConfig.enable !== false) {
-    const source = ['gs', 'sr', 'zzz'].map(g => owner.getMysUser(g)).find(m => m?.ck)
+    const source = GAMES.map(g => owner.getMysUser(g)).find(m => m?.ck)
     if (source?.ck && broken.has(String(source.ltuid))) {
       // 账号级短路：游戏侧已确认失效，社区也不再发请求
       result.bbs = { status: 'failed', message: '登录已失效', retcode: -100, needsRescan: true, detail: [] }
@@ -130,7 +142,7 @@ export async function signUser ({ qq, user = null, config = {} }) {
       // App 头认 stoken，网页头（任务列表）认账号 cookie
       const stoken = (await findStokenByLtuid(source.ltuid))?.stoken || null
       // 社区没有游戏 UID：用该账号任一游戏 UID 兜底（设备指纹与日志都要一个身份）
-      const bbsUid = owner.getUid('gs') || owner.getUid('sr') || owner.getUid('zzz') || ''
+      const bbsUid = GAMES.map(g => owner.getUid(g)).find(Boolean) || ''
       const runOnce = (ck) => runBbs({
         ck,
         stoken,

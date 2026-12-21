@@ -42,6 +42,10 @@ signin:
     gs: ${signin_game_gs}
     sr: ${signin_game_sr}
     zzz: ${signin_game_zzz}
+    bh3: ${signin_game_bh3}
+    bh2: ${signin_game_bh2}
+    wd: ${signin_game_wd}
+    pet: ${signin_game_pet}
   # 社区签到：版块签到默认开启，帖子任务默认关闭
   bbs:
     enable: ${signin_bbs_enable}

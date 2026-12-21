@@ -31,7 +31,7 @@ const defaultConfig = {
   signin: {
     enable: true,
     schedule: '0 0 5 * * ?',
-    games: { gs: true, sr: true, zzz: true },
+    games: { gs: true, sr: true, zzz: true, bh3: true, bh2: true, wd: true, pet: true },
     bbs: {
       enable: true,
       gids: '5,2',

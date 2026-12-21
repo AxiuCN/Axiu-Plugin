@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.1.0
+
+- **新增崩坏3 / 崩坏学园2 / 未定事件簿 / 星布谷地的凭证管理与签到**（国服）：新增 `components/games.js` 游戏注册表（7 个活跃游戏 + 因缘精灵占位 `PLANNED_GAMES`），key / 命令前缀 / game_biz / UID 规则沿用 kissnavel/genshin 约定；新游戏只收国服 biz。
+- **凭证层**：`MysUser.reqMysUid` 放开新游戏的国服角色（崩坏3 / 崩坏学园2 / 未定事件簿 / 星布谷地），按游戏校验 UID（崩坏学园2 6~8 位、未定事件簿 8~9 位、星布谷地 9 位、崩坏3 8~10 位）；角色列表的 `region` 写入 `Axiu-Plugin:game-region:<game>:<uid>` 缓存；`qrUser.seachUid` 扫码 SK 归档扩到 7 个国服 biz；`#我的ck` / `#我的sk` / `#uid` / `#检查ck状态` 与账号图分区同步新游戏。
+- **命令前缀**：新增 `apps/gamePrefix.js` 的 `accept()`，支持社区约定的 `!`（崩坏3）、`¥`（崩坏学园2）、`&`（未定事件簿）、`，`（星布谷地）及中文名/别名，改写为 `#崩三` 等规范命令并设置 `e.game`；`#绑定uid` 的格式提示按游戏给出。
+- **签到**：`GAME_INFO` 补 4 个新游戏的 act_id、接口路径（`/event/luna/bh3|bh2|nxx|hyg`）与请求头（崩坏3/崩坏学园2/未定事件簿用 webstatic 活动页 Referer 且无 signgame，星布谷地 signgame=hyg）；`signin.games` 新增 `bh3 / bh2 / wd / pet` 且默认全开，锅巴与三层配置模板同步；报告与 `#签到状态` 自动多出新游戏行；新游戏 region 用缓存（缺失时签到前按账号补拉一次角色列表，不做 UID 历史回填）。
+- 测试：新增 `other-games` 46 条（注册表、UID/落库/region 缓存、账号视图、签到接口与请求头、报告、前缀 accept、SK 归档、默认开关）；全量 66 套通过。
+
 ## 3.0.5
 
 - **手动打码页点一次即可验证，成功后按钮关闭当前网页**（`model/GT-Manual/assets/`）：页面加载时就取 gt / challenge 并初始化极验，`点击验证` 不再需要先点一次「准备」；验证成功后原按钮变为可点的 `已验证，请回到聊天窗口`，再点它关闭当前网页（被浏览器拦截时用 `window.open('', '_self')` 再试一次）。

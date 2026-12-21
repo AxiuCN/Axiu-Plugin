@@ -1,11 +1,10 @@
 /**
  * 游戏标识与通行证工具 — 与 genshin model/mys/MysUtil.js 同构，去掉对 miao-plugin 的依赖
  */
-const games = [
-  { key: 'gs', name: '原神' },
-  { key: 'sr', name: '星穹铁道' },
-  { key: 'zzz', name: '绝区零' }
-]
+import { GAMES } from '../../components/games.js'
+
+/** 账号/DB 侧只需要 key 与展示名（顺序与注册表一致） */
+const games = GAMES.map(game => ({ key: game.key, name: game.name }))
 
 const servs = ['mys', 'hoyolab']
 
@@ -23,9 +22,9 @@ const MysUtil = {
   },
 
   /**
-   * 游戏标识归一
+   * 游戏标识归一（未知一律回落 gs，保持旧调用方的容错口径）
    * @param {string|object} game 游戏标识或含 game 字段的事件对象
-   * @returns {'gs'|'sr'|'zzz'}
+   * @returns {'gs'|'sr'|'zzz'|'bh3'|'bh2'|'wd'|'pet'}
    */
   getGameKey (game) {
     if (game?.game) game = game.game
@@ -35,6 +34,11 @@ const MysUtil = {
         return 'sr'
       case 'zzz':
         return 'zzz'
+      case 'bh3':
+      case 'bh2':
+      case 'wd':
+      case 'pet':
+        return game
       default:
         return 'gs'
     }

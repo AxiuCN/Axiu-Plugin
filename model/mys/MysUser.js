@@ -14,6 +14,8 @@ import BaseModel, { invalidateGenshin } from './BaseModel.js'
 import NoteUser from './NoteUser.js'
 import MysUtil from './MysUtil.js'
 import { pickUid } from '../../components/mysFields.js'
+import { GAME_BIZ, gameKeyOfBiz, isValidGameUid } from '../../components/games.js'
+import { saveGameRegion } from './gameRegion.js'
 import { MysUserDB } from '../db/index.js'
 
 const tables = {
@@ -258,20 +260,22 @@ export default class MysUser extends BaseModel {
     }
 
     if (!res) return err(msg)
-    const playerList = (res?.data?.list || []).filter(v =>
-      ['hk4e_cn', 'hkrpg_cn', 'nap_cn', 'nap_global', 'hk4e_global', 'hkrpg_global'].includes(v.game_biz)
-    )
-    if (playerList.length <= 0) return err('该账号尚未绑定原神、星穹或绝区零 角色')
+    // biz 白名单来自游戏注册表：老游戏认国服/国际服，新游戏只收国服
+    const playerList = (res?.data?.list || []).filter(v => GAME_BIZ[v.game_biz])
+    if (playerList.length <= 0) return err('该账号尚未绑定支持的游戏角色')
 
     const missing = []
     for (const val of playerList) {
-      // 接口的 uid 字段换过名、也会给空串：统一走 pickUid，取不到就记下来，别静默丢账号
-      const uid = pickUid(val)
+      const game = this.getGameKey(val.game_biz)
+      // 接口的 uid 字段换过名、也会给空串：统一走 pickUid（按游戏的 UID 规则），取不到就记下来，别静默丢账号
+      const uid = pickUid(val, game)
       if (!uid) {
         missing.push(val.game_biz || 'unknown')
         continue
       }
-      this.addUid(uid, this.getGameKey(val.game_biz))
+      this.addUid(uid, game)
+      // 新游戏签到要用 role.region，拿到角色列表时顺手缓存
+      if (val.region) await saveGameRegion(game, uid, val.region)
     }
     if (missing.length) {
       logger?.warn(`[Axiu-Plugin][账号] 角色列表缺 uid，已跳过 game_biz=${missing.join(',')}`)
@@ -285,22 +289,10 @@ export default class MysUser extends BaseModel {
   /**
    * game_biz → 游戏标识
    * @param {string} gameBiz
-   * @returns {'gs'|'sr'|'zzz'}
+   * @returns {string}
    */
   getGameKey (gameBiz) {
-    switch (gameBiz) {
-      case 'hk4e_cn':
-      case 'hk4e_global':
-        return 'gs'
-      case 'hkrpg_cn':
-      case 'hkrpg_global':
-        return 'sr'
-      case 'nap_global':
-      case 'nap_cn':
-        return 'zzz'
-      default:
-        return 'gs'
-    }
+    return gameKeyOfBiz(gameBiz) || 'gs'
   }
 
   /**
@@ -381,8 +373,9 @@ export default class MysUser extends BaseModel {
       return true
     }
     uid = '' + uid
-    if (/\d{8,10}/.test(uid)) {
-      const gameKey = this.gameKey(game)
+    const gameKey = this.gameKey(game)
+    // 按游戏校验 UID 形态：崩二 6~8 位、未定 8~9 位，不能统一按 8~10 位卡
+    if (isValidGameUid(uid, gameKey)) {
       const uids = this.uids[gameKey]
       if (!uids.includes(uid)) uids.push(uid)
     }

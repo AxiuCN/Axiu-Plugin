@@ -1,0 +1,289 @@
+/**
+ * 其他米哈游游戏（崩坏3 / 崩坏学园2 / 未定事件簿 / 星布谷地）—— 凭证与签到
+ *
+ * 覆盖：游戏注册表（含因缘精灵占位）、按游戏 UID 校验、角色列表落库 + region 缓存、
+ * 新游戏命令前缀（accept 改写）与账号命令、签到接口/请求头、签到报告、
+ * 新手账号视图、CK 状态降级、扫码 SK 归档、配置默认全开与锅巴开关。
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { checker, importMod, installFrameworkStubs, tmpFile } from './_helper.mjs'
+
+const { check, finish } = checker()
+const dbFile = tmpFile('other-games.db')
+fs.rmSync(dbFile, { force: true })
+process.env.AXIU_DB_STORAGE = dbFile
+const stokenDir = tmpFile('other-games-stoken')
+fs.rmSync(stokenDir, { recursive: true, force: true })
+fs.mkdirSync(stokenDir, { recursive: true })
+process.env.AXIU_STOKEN_DIR = stokenDir
+const cfgDir = tmpFile('other-games-config')
+fs.rmSync(cfgDir, { recursive: true, force: true })
+fs.mkdirSync(cfgDir, { recursive: true })
+process.env.AXIU_CONFIG_DIR = cfgDir
+
+const store = installFrameworkStubs()
+
+/** 各 biz 的角色列表（getUserGameRolesByCookie 的桩数据） */
+let rolesByBiz = {}
+const calls = []
+const ok = payload => ({
+  ok: true,
+  status: 200,
+  json: async () => payload,
+  text: async () => JSON.stringify(payload),
+  headers: { getSetCookie: () => [] }
+})
+globalThis.fetch = async (url, options = {}) => {
+  const u = String(url)
+  calls.push({ url: u, options })
+  if (u.includes('getUserGameRolesByCookie')) {
+    const biz = /game_biz=([a-z0-9_]+)/.exec(u)?.[1]
+    const list = biz ? (rolesByBiz[biz] || []) : Object.values(rolesByBiz).flat()
+    return ok({ retcode: 0, data: { list } })
+  }
+  if (u.includes('/event/luna/')) {
+    return ok({ retcode: 0, message: 'OK', data: { is_sign: true, total_sign_day: 1, first_bind: false } })
+  }
+  return ok({ retcode: 0, data: {} })
+}
+
+const { ready } = await importMod('model/db/index.js')
+await ready()
+const { default: MysUser } = await importMod('model/mys/MysUser.js')
+const { default: NoteUser } = await importMod('model/mys/NoteUser.js')
+const { buildAccountView } = await importMod('model/mys/accountView.js')
+const { GAMES, PLANNED_GAMES, gameKeys, gameKeyOfBiz, isValidGameUid, gameKeyOfAlias } = await importMod('components/games.js')
+
+const QQ = '80001'
+const LTUID = '9479121'
+rolesByBiz = {
+  hk4e_cn: [{ game_biz: 'hk4e_cn', game_uid: '101062830', region: 'cn_gf01' }],
+  bh3_cn: [
+    { game_biz: 'bh3_cn', game_uid: '12369950', region: 'android01' },
+    { game_biz: 'bh3_cn', game_uid: '224313977', region: 'pc01' }
+  ],
+  bh2_cn: [{ game_biz: 'bh2_cn', game_uid: '21112222', region: 'prod_gf_cn' }],
+  nxx_cn: [{ game_biz: 'nxx_cn', game_uid: '123456789', region: 'cn_gf01' }],
+  hyg_cn: [{ game_biz: 'hyg_cn', game_uid: '987654321', region: 'prod_gf_cn' }],
+  // 新游戏只收国服：这条 global 角色不应被收进来
+  bh3_global: [{ game_biz: 'bh3_global', game_uid: '12345678', region: 'os_usa' }]
+}
+
+console.log('=== 注册表 ===')
+{
+  check('7 个活跃游戏（顺序固定）', gameKeys().join(',') === 'gs,sr,zzz,bh3,bh2,wd,pet', gameKeys().join(','))
+  check('因缘精灵只在占位表，不参与遍历', PLANNED_GAMES.length === 1 && PLANNED_GAMES[0].key === 'hna' && !gameKeys().includes('hna'))
+  check('新游戏只收国服 biz',
+    gameKeyOfBiz('bh3_cn') === 'bh3' && gameKeyOfBiz('bh2_cn') === 'bh2' &&
+    gameKeyOfBiz('nxx_cn') === 'wd' && gameKeyOfBiz('hyg_cn') === 'pet' &&
+    gameKeyOfBiz('bh3_global') === '' && gameKeyOfBiz('nxx_global') === '' && gameKeyOfBiz('abc_cn') === '')
+  check('UID 规则按游戏（崩二 6~8、未定 8~9、星布 9、崩三 8~10）',
+    isValidGameUid('12345678', 'bh2') && !isValidGameUid('12345', 'bh2') && !isValidGameUid('123456789', 'bh2') &&
+    isValidGameUid('12345678', 'wd') && isValidGameUid('123456789', 'wd') && !isValidGameUid('1234567', 'wd') &&
+    isValidGameUid('123456789', 'pet') && !isValidGameUid('12345678', 'pet') &&
+    isValidGameUid('12345678', 'bh3') && isValidGameUid('123456789', 'bh3') && !isValidGameUid('1234567', 'bh3') &&
+    isValidGameUid('123456789', 'gs'))
+  check('中文别名映射到新游戏', gameKeyOfAlias('崩三') === 'bh3' && gameKeyOfAlias('崩二') === 'bh2' &&
+    gameKeyOfAlias('未定') === 'wd' && gameKeyOfAlias('星布') === 'pet' && gameKeyOfAlias('星铁') === 'sr')
+}
+
+console.log('=== 角色列表落库 + region 缓存 ===')
+{
+  const mys = new MysUser(LTUID, { cache: false })
+  await mys.initDB()
+  mys.setCkData({ ck: `ltuid=${LTUID}; account_id=${LTUID};` })
+  const ret = await mys.reqMysUid()
+  check('reqMysUid 成功', ret.status === 0, JSON.stringify(ret))
+  check('新游戏 UID 落库',
+    mys.uids.bh3.join(',') === '12369950,224313977' && mys.uids.bh2.join(',') === '21112222' &&
+    mys.uids.wd.join(',') === '123456789' && mys.uids.pet.join(',') === '987654321',
+    JSON.stringify(mys.uids))
+  check('新游戏的 global 角色不收', mys.uids.bh3.length === 2, String(mys.uids.bh3.length))
+  check('region 写入缓存（崩三 android01 / 崩二 prod_gf_cn / 未定 cn_gf01 / 星布 prod_gf_cn）',
+    store.strings.get('Axiu-Plugin:game-region:bh3:12369950') === 'android01' &&
+    store.strings.get('Axiu-Plugin:game-region:bh3:224313977') === 'pc01' &&
+    store.strings.get('Axiu-Plugin:game-region:bh2:21112222') === 'prod_gf_cn' &&
+    store.strings.get('Axiu-Plugin:game-region:wd:123456789') === 'cn_gf01' &&
+    store.strings.get('Axiu-Plugin:game-region:pet:987654321') === 'prod_gf_cn')
+
+  // 只有不受支持的角色（如因缘精灵 abc_cn）→ 明确错误，而不是「没有角色」被误判成成功
+  rolesByBiz = { abc_cn: [{ game_biz: 'abc_cn', game_uid: '123456789', region: 'prod_gf_cn' }] }
+  const other = new MysUser('9479122', { cache: false })
+  await other.initDB()
+  other.setCkData({ ck: 'ltuid=9479122; account_id=9479122;' })
+  const noRole = await other.reqMysUid()
+  check('只绑了占位游戏 → 报错文案', noRole.status !== 0 && noRole.msg === '该账号尚未绑定支持的游戏角色', JSON.stringify(noRole))
+  rolesByBiz = {}
+
+  // addUid 按游戏规则校验
+  const m2 = new MysUser('9479123', { cache: false })
+  m2.setCkData({})
+  m2.addUid('12345678', 'bh2')
+  m2.addUid('12345', 'bh2')
+  m2.addUid('1234567', 'wd')
+  m2.addUid('12345678', 'wd')
+  check('addUid 拒收不符规则的 UID', m2.uids.bh2.join(',') === '12345678' && m2.uids.wd.join(',') === '12345678', JSON.stringify(m2.uids))
+
+  // 绑到用户上，账号视图出现新游戏分区
+  const user = await NoteUser.create(QQ)
+  await user.addMysUser(mys)
+  const view = await buildAccountView(user)
+  check('账号视图含 7 个分区', view.games.map(g => g.key).join(',') === 'gs,sr,zzz,bh3,bh2,wd,pet', view.games.map(g => g.key).join(','))
+  check('新游戏行进入视图',
+    view.games.find(g => g.key === 'bh2').uidList.length === 1 &&
+    view.games.find(g => g.key === 'wd').uidList.length === 1 &&
+    view.games.find(g => g.key === 'pet').uidList.length === 1 &&
+    view.games.find(g => g.key === 'bh3').uidList.length === 2,
+    JSON.stringify(view.games.map(g => [g.key, g.uidList.length])))
+
+  console.log('=== 签到报告与状态 ===')
+  const { getInfo } = await importMod('model/signin/gameSign.js')
+  const { GAME_INFO } = await importMod('model/signin/client.js')
+  check('GAME_INFO 与注册表 key 一一对应', Object.keys(GAME_INFO).sort().join(',') === [...GAMES.map(g => g.key)].sort().join(','), Object.keys(GAME_INFO).join(','))
+
+  const cases = [
+    ['bh3', '12369950', 'android01', '/event/luna/bh3/info', 'e202306201626331', 'https://webstatic.mihoyo.com', '', 'bbs/event/signin/bh3/'],
+    ['bh2', '21112222', 'prod_gf_cn', '/event/luna/bh2/info', 'e202203291431091', 'https://webstatic.mihoyo.com', '', 'bbs/event/signin/bh2/'],
+    ['wd', '123456789', 'cn_gf01', '/event/luna/nxx/info', 'e202202251749321', 'https://webstatic.mihoyo.com', '', 'bbs/event/signin/nxx/'],
+    ['pet', '987654321', 'prod_gf_cn', '/event/luna/hyg/info', 'e202611241658231', 'https://act.mihoyo.com', 'hyg', '']
+  ]
+  for (const [game, uid, region, urlPath, actId, origin, signGame, refererPart] of cases) {
+    calls.length = 0
+    await getInfo({ uid, game, region, ck: 'ltuid=9479121;' })
+    const call = calls.find(c => c.url.includes('/event/luna/'))
+    const headers = call?.options?.headers || {}
+    check(`${game} 签到 info 路径 / act_id / region`,
+      !!call && call.url.includes(urlPath) && call.url.includes(`act_id=${actId}`) &&
+      call.url.includes(`region=${region}`) && call.url.includes(`uid=${uid}`),
+      call?.url || 'no call')
+    check(`${game} 请求头：Origin / Referer / signgame`,
+      headers.Origin === origin && (refererPart ? String(headers.Referer).includes(refererPart) : headers.Referer === 'https://act.mihoyo.com/') &&
+      (signGame ? headers['x-rpc-signgame'] === signGame : !headers['x-rpc-signgame']),
+      JSON.stringify({ Origin: headers.Origin, Referer: headers.Referer, signGame: headers['x-rpc-signgame'] }))
+  }
+
+  const { signUser } = await importMod('modules/signin/runner.js')
+  const { summarize, chainLines, buildStatus } = await importMod('modules/signin/report.js')
+  calls.length = 0
+  const result = await signUser({ qq: QQ, user, config: { bbs: { enable: false }, pace: false } })
+  check('signUser 新游戏已签（已签状态）',
+    result.games.bh3?.total === 2 && result.games.bh3?.already === 2 &&
+    result.games.bh2?.already === 1 && result.games.wd?.already === 1 && result.games.pet?.already === 1,
+    JSON.stringify(result.games))
+  const lunaCalls = calls.filter(c => c.url.includes('/event/luna/'))
+  check('新游戏签到用缓存的区服（崩三 android01 / pc01）',
+    lunaCalls.some(c => c.url.includes('/luna/bh3/info') && c.url.includes('region=android01')) &&
+    lunaCalls.some(c => c.url.includes('/luna/bh3/info') && c.url.includes('region=pc01')),
+    lunaCalls.filter(c => c.url.includes('bh3')).map(c => c.url).join(' | '))
+  const agg = summarize([result])
+  check('汇总含新游戏',
+    agg.games.bh3.total === 2 && agg.games.bh2.total === 1 && agg.games.wd.total === 1 && agg.games.pet.total === 1,
+    JSON.stringify(agg.games))
+  const lines = chainLines(agg).join('\n')
+  check('报告行按游戏名输出',
+    lines.includes('崩坏3 2 个UID：已签 2') && lines.includes('崩坏学园2 1 个UID：已签 1') &&
+    lines.includes('未定事件簿 1 个UID：已签 1') && lines.includes('星布谷地 1 个UID：已签 1'),
+    lines)
+  const status = buildStatus({ user, config: { games: { bh3: true } } })
+  check('签到状态含新游戏行', status.includes('崩坏3：CK 已绑定，2 个 UID') && status.includes('未定事件簿：CK 已绑定，1 个 UID'), status)
+
+  console.log('=== 只有新游戏角色的 CK 状态检查 ===')
+  rolesByBiz = { bh3_cn: [{ game_biz: 'bh3_cn', game_uid: '12369950', region: 'android01' }] }
+  const { checkCkStatus } = await importMod('model/mys/checkCkStatus.js')
+  calls.length = 0
+  const ckStatus = await checkCkStatus('ltuid=9479121;')
+  check('只做角色列表校验，不请求体力接口',
+    ckStatus.status === 0 && ckStatus.uids.join(',') === '12369950' && !calls.some(c => /luna|dailyNote|api\/note/.test(c.url)),
+    JSON.stringify({ status: ckStatus.status, uids: ckStatus.uids }))
+}
+
+console.log('=== 新游戏命令前缀 ===')
+{
+  const { GamePrefix } = await importMod('apps/gamePrefix.js')
+  const app = new GamePrefix()
+  const run = msg => { const e = { msg }; app.accept(e); return e }
+  let e = run('!uid')
+  check('!uid → #崩三uid', e.game === 'bh3' && e.msg === '#崩三uid', JSON.stringify(e))
+  e = run('¥绑定uid 12345678')
+  check('¥绑定uid → #崩二绑定uid', e.game === 'bh2' && e.msg === '#崩二绑定uid 12345678', JSON.stringify(e))
+  e = run('&我的ck')
+  check('&我的ck → #未定我的ck', e.game === 'wd' && e.msg === '#未定我的ck', JSON.stringify(e))
+  e = run('，uid')
+  check('，uid → #星布uid', e.game === 'pet' && e.msg === '#星布uid', JSON.stringify(e))
+  e = run('#崩坏三删除sk1')
+  check('中文全名也规范化', e.game === 'bh3' && e.msg === '#崩三删除sk1', JSON.stringify(e))
+  e = run('!important')
+  check('非 Axiu 命令不改写', e.game === undefined && e.msg === '!important', JSON.stringify(e))
+  e = run('。uid')
+  check('因缘精灵占位前缀（。 ）不处理', e.game === undefined && e.msg === '。uid', JSON.stringify(e))
+
+  const { accountManager } = await importMod('apps/account.js')
+  const account = new accountManager()
+  const rules = account.rule.map(rule => new RegExp(rule.reg))
+  const accepts = msg => rules.some(re => re.test(msg))
+  check('账号命令规则认新游戏前缀（中文名）',
+    ['#崩三uid', '#崩三uid1', '#崩二绑定uid 12345678', '#未定我的ck', '#未定我的sk', '#星布uid', '#崩坏学园2检查ck状态', '#未定删除sk1', '#崩三解绑uid1'].every(accepts))
+  check('不该命中的仍不命中', !accepts('#星布uid 1') && !accepts('#崩三绑定uid abc'))
+
+  const replies = []
+  const mkEvent = msg => ({ user_id: '80002', msg, isPrivate: true, isGroup: false, reply: async m => replies.push(String(m)) })
+  await account.bindUid(mkEvent('#崩二绑定uid 123456789'))
+  check('崩二 UID 格式提示按游戏（9 位不合法）',
+    replies.join(' ').includes('UID 格式不对（崩坏学园2 应为 6~8 位数字），例如 #崩二绑定uid 12345678'), replies.join(' '))
+  replies.length = 0
+  await account.bindUid(mkEvent('#崩三绑定uid 12369950'))
+  check('崩三 UID 登记成功', (await NoteUser.create('80002')).getUid('bh3') === '12369950', replies.join(' '))
+  replies.length = 0
+  await account.bindUid(mkEvent('#星布绑定uid 987654321'))
+  check('星布 UID 登记成功', (await NoteUser.create('80002')).getUid('pet') === '987654321', replies.join(' '))
+}
+
+console.log('=== 扫码 SK 归档（新游戏 biz） ===')
+{
+  rolesByBiz = {
+    hk4e_cn: [{ game_uid: '100000001', region: 'cn_gf01', region_name: '天空岛' }],
+    hkrpg_cn: [{ game_uid: '200000001', region: 'prod_gf_cn', region_name: '星穹列车' }],
+    nap_cn: [{ game_uid: '105000001', region: 'prod_gf_cn', region_name: '新艾利都' }],
+    bh3_cn: [{ game_uid: '12369950', region: 'android01', region_name: '安卓国服' }],
+    bh2_cn: [{ game_uid: '21112222', region: 'prod_gf_cn', region_name: '崩坏学园2' }],
+    nxx_cn: [{ game_uid: '123456789', region: 'cn_gf01', region_name: '未定事件簿' }],
+    hyg_cn: [{ game_uid: '987654321', region: 'prod_gf_cn', region_name: '星布谷地' }]
+  }
+  const { default: QrUser } = await importMod('model/qrUser.js')
+  const { default: stokenStore } = await importMod('model/stokenStore.js')
+  const { listSkAccounts } = await importMod('model/mys/accountView.js')
+  const e = {
+    user_id: '80010',
+    uid: '100000001',
+    raw_message: 'stoken=v2_abc;',
+    reply: async () => {},
+    sk: new Map(Object.entries({ stuid: '9479121', stoken: 'v2_abc', ltoken: 'lt_x', mid: 'MID' }))
+  }
+  calls.length = 0
+  await new QrUser(e).seachUid({ data: { cookie_token: 'ct' } })
+  const bizCalls = calls.filter(c => c.url.includes('getUserGameRolesByCookie')).map(c => /game_biz=([a-z0-9_]+)/.exec(c.url)?.[1])
+  check('扫码查了 7 个国服 biz',
+    ['hk4e_cn', 'hkrpg_cn', 'nap_cn', 'bh3_cn', 'bh2_cn', 'nxx_cn', 'hyg_cn'].every(b => bizCalls.includes(b)), bizCalls.join(','))
+  const file = await stokenStore.getUserStoken('80010')
+  check('新游戏 SK 条目落盘并带 game 字段',
+    file['12369950']?.game === 'bh3' && file['21112222']?.game === 'bh2' &&
+    file['123456789']?.game === 'wd' && file['987654321']?.game === 'pet',
+    JSON.stringify(Object.fromEntries(Object.entries(file).map(([k, v]) => [k, v.game]))))
+  check('SK 的 region 也写入缓存', store.strings.get('Axiu-Plugin:game-region:bh3:12369950') === 'android01')
+  const accs = await listSkAccounts('80010')
+  check('SK 视图聚合 7 条角色', accs.length === 1 && accs[0].uids.length === 7, JSON.stringify(accs.map(a => a.uids.map(u => u.game))))
+}
+
+console.log('=== 配置默认全开与锅巴开关 ===')
+{
+  const { getPluginConfig } = await importMod('components/config.js')
+  const cfg = getPluginConfig()
+  check('新游戏签到默认全开', ['bh3', 'bh2', 'wd', 'pet'].every(k => cfg.signin.games[k] === true), JSON.stringify(cfg.signin.games))
+  const { getSchema } = await importMod('guoba/signin.js')
+  const schema = getSchema()
+  check('锅巴有四个新游戏开关',
+    ['bh3', 'bh2', 'wd', 'pet'].every(k => schema.some(item => item.field === `signin.games.${k}`)))
+}
+
+finish()

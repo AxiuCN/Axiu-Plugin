@@ -60,7 +60,7 @@ export function logResults (results = []) {
   let cloudSkipped = 0
   for (const r of results) if (cloudAllSkipped(r)) cloudSkipped++
   const ratio = item => item.total ? `${item.signed + item.already}/${item.failed}` : ''
-  const games = ['gs', 'sr', 'zzz'].map(key => ratio(agg.games[key]) ? `${key}:${ratio(agg.games[key])}` : '').filter(Boolean).join(',')
+  const games = Object.keys(agg.games || {}).map(key => ratio(agg.games[key]) ? `${key}:${ratio(agg.games[key])}` : '').filter(Boolean).join(',')
   const cloud = Object.entries(agg.cloud || {}).map(([key, item]) => ratio(item) ? `${key}:${ratio(item)}` : '').filter(Boolean).join(',')
   logger?.mark(`${LOG_PREFIX}[签到][汇总] users=${agg.users} complete=${agg.complete} partial=${agg.partial} failed=${agg.failed} needRescan=${agg.rescanUsers.length} cloudSkipped=${cloudSkipped} games=${games || '-'} bbs=${ratio(agg.bbs) || '-'} cloud=${cloud || '-'}`)
 }

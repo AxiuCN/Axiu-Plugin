@@ -41,6 +41,26 @@ export function getSchema () {
       label: '绝区零',
       component: 'Switch'
     },
+    {
+      field: 'signin.games.bh3',
+      label: '崩坏3',
+      component: 'Switch'
+    },
+    {
+      field: 'signin.games.bh2',
+      label: '崩坏学园2',
+      component: 'Switch'
+    },
+    {
+      field: 'signin.games.wd',
+      label: '未定事件簿',
+      component: 'Switch'
+    },
+    {
+      field: 'signin.games.pet',
+      label: '星布谷地',
+      component: 'Switch'
+    },
 
     { label: '社区签到', component: 'Divider' },
     {

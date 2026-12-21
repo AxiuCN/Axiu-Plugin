@@ -26,7 +26,8 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 扫码登录 | `apps/qrLogin.js` | `message` | `rule[]`（`#扫码` / `#刷新ck`），priority **-10000**（stoken 体系最前）；**账号类命令，不处理 `@`，只作用于发送者**。CK 与归属同事务提交，CK、SK 都成功后才广播 | all |
 | 扫码互通 | `apps/bindInterop.js` | `message` | `rule[]`（`stoken=…` 串 / cookie 串，静默绑定、仅私聊，priority 400） | all |
 | 云游戏授权 | `apps/cloudQr.js` | `message` | `rule[]`（`#云游戏扫码(登录\|登陆)` 及云原神/星铁/绝区零写法），priority **-10000** | all |
-| 账号管理 | `apps/account.js` | `message` | `rule[]`（`#我的ck` / `#我的sk` / `#uid` / `#uidN`（仅 SK 时提示先登记） / `#绑定uid` / `#删除uidN`（含 `#删除uid 1`、`#解绑uidN`）/ `#删除ck\|sk [N]`（不带序号删当前生效账号） / `#检查ck状态`；均带可选游戏组 `#`原神 / `*`星铁 / `%`绝区零，序号按分区），priority **-10000** | all |
+| 账号管理 | `apps/account.js` | `message` | `rule[]`（`#我的ck` / `#我的sk` / `#uid` / `#uidN`（仅 SK 时提示先登记） / `#绑定uid` / `#删除uidN`（含 `#删除uid 1`、`#解绑uidN`）/ `#删除ck\|sk [N]`（不带序号删当前生效账号） / `#检查ck状态`；均带可选游戏组 `#`原神 / `*`星铁 / `%`绝区零 / `!`崩三 / `¥`崩二 / `&`未定 / `，`星布（也可写中文名），序号按分区），priority **-10000** | all |
+| 新游戏命令前缀 | `apps/gamePrefix.js` | `message` | `accept()`（`! ¥ & ，` 与中文名 → `#崩三/#崩二/#未定/#星布` 并设 `e.game`，只改写 Axiu 命令） | — |
 | 体力查询 | `apps/dailyNote.js` | `message` | `rule[]`（`#体力` / `#树脂` / `#星铁体力`；可用 `@` 查他人） | all |
 | 数据总览 | `apps/roleIndex.js` | `message` | `rule[]`（`#探索` / `#宝箱` / `#成就` / `#尘歌壶` / `#家园` / `#声望`，6 条 rule 共用 1 个 fnc；可用 `@` 查他人） | all |
 | 札记查询 | `apps/ledger.js` | `message` | `rule[]`（`#原石` / `#星琼` / `#札记` 可带月份；`#原石统计` / `#去年原石统计`；`#原石任务` 补录；前两组可用 `@` 查他人） | 任务仅 master |
@@ -35,7 +36,7 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 抽卡记录导入导出 | `apps/gachaTransfer.js` | `message` | `rule[]`（`#导入记录` / `#导出记录`，星铁走 `*` 前缀；群聊需「强制」） | all |
 | 全部抽卡记录 | `apps/gachaAllLog.js` | `message` | `rule[]`（`#全部记录` / `#全部抽卡记录`，星铁走 `*` 前缀；可用 `@` 查他人的本地记录；单池记录与统计归 miao）。四星间隔按剔除未知五星区间后的记录计算 | all |
 | 兑换码 | `apps/exchange.js` | `message` | `rule[]`（`#兑换码` 四游戏查询；`#兑换码使用 <cdk>` 仅国际服） | all |
-| 米游社签到 | `apps/signin.js`（批量链在 `modules/signin/batch.js`） | `message` + `task[]` | `rule[]`（`#签到` / `#签到状态` / `#全部签到` + 1 个定时任务）；有 CK 才签，社区签到默认开、帖子任务默认关；云游戏（云原神 / 云绝区零）按「该游戏有 CK」参与，凭据由 v2 stoken 自动获取，云星铁不做。启动补签限当天有计划且已到最后一个计划点，锅巴保存时校验调度时间；批量只签「所在群成员 + 好友」（`signin.scopeFilter`），离群者跳过但保留凭据 | all（`#全部签到` 为 master） |
+| 米游社签到 | `apps/signin.js`（批量链在 `modules/signin/batch.js`） | `message` + `task[]` | `rule[]`（`#签到` / `#签到状态` / `#全部签到` + 1 个定时任务）；有 CK 才签（原神 / 星铁 / 绝区零 / 崩坏3 / 崩坏学园2 / 未定事件簿 / 星布谷地，均国服，新游戏默认开；因缘精灵只在 `components/games.js` 占位），社区签到默认开、帖子任务默认关；云游戏（云原神 / 云绝区零）按「该游戏有 CK」参与，凭据由 v2 stoken 自动获取，云星铁不做。新游戏 region 用角色列表缓存（`model/mys/gameRegion.js`）。启动补签限当天有计划且已到最后一个计划点，锅巴保存时校验调度时间；批量只签「所在群成员 + 好友」（`signin.scopeFilter`），离群者跳过但保留凭据 | all（`#全部签到` 为 master） |
 | 离群凭证体检 | `apps/credential.js` | `message` | `rule[]`（`#凭证体检` / `#清理离群凭证 [qq]` + `确认清理` / `#保留凭证 <qq>` / `#取消保留凭证 <qq>` / `#保留凭证列表`），priority 5。群成员、好友或保留名单读取不完整时暂停体检和清理，确认时重新核对离群名单及账号归属 | master |
 | 圣遗物/遗器总榜 | `apps/artisRank.js` | `message` | `rule[]`（本群 `#圣遗物总榜` / `#遗器总榜` + 全局 `#全局圣遗物总榜` / `#全局遗器总榜`，星铁走 `*` 前缀，2 条 rule 共用一个 fnc） | all |
 | 排行榜定时刷新 | `apps/rankRefresh.js` | `task[]` | `task[]`（`排行榜定时刷新`，cron 取 `rankRefresh.schedule`，默认关闭） | — |

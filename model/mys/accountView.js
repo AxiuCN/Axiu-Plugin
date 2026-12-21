@@ -6,13 +6,11 @@
  */
 import stokenStore from '../stokenStore.js'
 import { isValidUid } from '../../components/mysFields.js'
+import { GAMES as GAME_LIST, GAME_MAP } from '../../components/games.js'
 import { facePool, zzzFacePool, createFacePicker, miaoAssetUrl } from '../../components/miaoAssets.js'
 
-export const GAMES = [
-  { key: 'gs', name: '原神', mark: '#' },
-  { key: 'sr', name: '星穹铁道', mark: '*' },
-  { key: 'zzz', name: '绝区零', mark: '%' }
-]
+/** 活跃游戏（key / 展示名 / 命令前缀），顺序与注册表一致 */
+export const GAMES = GAME_LIST.map(game => ({ key: game.key, name: game.name, mark: game.mark }))
 
 /**
  * sk 条目归属哪个游戏
@@ -24,7 +22,7 @@ export const GAMES = [
  * @returns {'gs'|'sr'|'zzz'}
  */
 export function gameOfRegion (region = '', game = '') {
-  if (game === 'gs' || game === 'sr' || game === 'zzz') return game
+  if (GAME_MAP[game]) return game
   return /^prod_/.test(String(region)) ? 'sr' : 'gs'
 }
 
@@ -82,7 +80,7 @@ export async function buildAccountView (user) {
     for (const g of GAMES) {
       for (const uid of mys.uids?.[g.key] || []) {
         // 库里的历史数据可能留着空串 / 半截 uid（接口给过 game_uid: ''），这类行渲染出来就是空白行
-        if (!isValidUid(uid)) continue
+        if (!isValidUid(uid, g.key)) continue
         ckRows.push({ uid: String(uid), game: g.key, source: 'ck', ltuid: String(ltuid) })
       }
     }
@@ -92,7 +90,7 @@ export async function buildAccountView (user) {
   const skRows = []
   for (const acc of skAccounts) {
     for (const u of acc.uids) {
-      if (!isValidUid(u.uid)) continue
+      if (!isValidUid(u.uid, u.game)) continue
       skRows.push({ uid: u.uid, game: u.game, source: 'sk', stuid: acc.stuid, skOnly: !user.hasUid(u.uid, u.game) })
     }
   }
@@ -101,7 +99,7 @@ export async function buildAccountView (user) {
   const regRows = []
   for (const g of GAMES) {
     for (const uid of Object.keys(user._games?.[g.key]?.data || {})) {
-      if (!isValidUid(uid)) continue
+      if (!isValidUid(uid, g.key)) continue
       regRows.push({ uid: String(uid), game: g.key, source: 'reg' })
     }
   }

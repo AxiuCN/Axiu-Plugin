@@ -5,6 +5,8 @@
 
 import fs from 'node:fs'
 import { pickUid } from '../components/mysFields.js'
+import { gameKeyOfBiz } from '../components/games.js'
+import { saveGameRegion } from './mys/gameRegion.js'
 import YAML from 'yaml'
 import lodash from 'lodash'
 import PassportApi from './mys/passportApi.js'
@@ -206,15 +208,16 @@ export default class QrUser {
         v2Sk = await this.getData('getByStokenV2', { headers: { Cookie: this.cookies } }, false)
       }
 
-      // 三个游戏都要查：只查原神/星铁时，绝区零角色永远不落盘
-      // （纯绝区零账号表现为「完全没有 stoken」，混合账号表现为「少了绝区零那条」），
+      // 所有活跃游戏的国服 biz 都要查：只查其中几个时，其它游戏的角色永远不会落盘
+      // （纯该游戏账号表现为「完全没有 stoken」，混合账号表现为「少了那条」），
       // CK 失效时就换不出票，只能重扫码。
-      const GAME_OF_BIZ = { hk4e_cn: 'gs', hkrpg_cn: 'sr', nap_cn: 'zzz' }
       const list = []
-      for (const biz of ['hk4e_cn', 'hkrpg_cn', 'nap_cn']) {
+      for (const biz of ['hk4e_cn', 'hkrpg_cn', 'nap_cn', 'bh3_cn', 'bh2_cn', 'nxx_cn', 'hyg_cn']) {
+        const game = gameKeyOfBiz(biz)
+        if (!game) continue
         const result = await this.getData('userGameInfo', { biz }, false)
         if (result?.retcode !== 0) continue
-        for (const role of result?.data?.list || []) list.push({ ...role, game: GAME_OF_BIZ[biz] })
+        for (const role of result?.data?.list || []) list.push({ ...role, game })
       }
       if (list.length === 0) {
         logger.warn(`[Axiu-Plugin] seachUid 未查到角色列表 uid=${this.e?.uid}，stoken 未保存`)
@@ -224,12 +227,13 @@ export default class QrUser {
       const missing = []
       const datalist = {}
       for (const s of list) {
-        // uid 字段换过名也给过空串：统一走 pickUid，取不到就记下来别静默丢账号
-        const uid = pickUid(s)
+        // uid 字段换过名也给过空串：统一走 pickUid（按游戏的 UID 规则），取不到就记下来别静默丢账号
+        const uid = pickUid(s, s.game)
         if (!uid) {
           missing.push(s.game || 'unknown')
           continue
         }
+        if (s.region) await saveGameRegion(s.game, uid, s.region)
         uids.push(s.region_name + ':' + uid)
         datalist[uid] = {
           stuid: this.e?.sk?.get('stuid') || this.e.stuid,

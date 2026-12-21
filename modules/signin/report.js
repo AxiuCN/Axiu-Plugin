@@ -11,8 +11,9 @@
  */
 import { GAME_INFO } from '../../model/signin/client.js'
 import { CLOUD_GAMES } from '../../model/signin/cloudGame.js'
+import { GAMES as GAME_LIST } from '../../components/games.js'
 
-const GAMES = ['gs', 'sr', 'zzz']
+const GAMES = GAME_LIST.map(game => game.key)
 /** 云游戏链路（按 CLOUD_GAMES 注册顺序出报告）；云星铁不做每日签到，故不在这里 */
 const CLOUD_KEYS = Object.keys(CLOUD_GAMES)
 

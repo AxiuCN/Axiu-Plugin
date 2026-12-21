@@ -42,6 +42,10 @@ signin:
     gs: true
     sr: true
     zzz: true
+    bh3: true
+    bh2: true
+    wd: true
+    pet: true
   # 社区签到：版块签到默认开启，帖子任务默认关闭
   bbs:
     enable: true

@@ -217,7 +217,8 @@ console.log('=== 接线：runner 传 stoken / solve / pace ===')
   check('社区传入 pace', /\bpace,/.test(src), '')
   check('任务列表 -100 才换票重试', /phase === 'task'/.test(src), '')
   check('游戏签到传入 solve 与 pace', /signOne\(\{ uid, game, region, ck: mys\.ck, solve, retries, pace \}\)/.test(src), '')
-  check('区服按游戏取（zzz 要 prod_*）', /game === 'gs' \? getServer\(uid\) : getSrServer\(uid\)/.test(src), '')
+  check('区服按游戏取（原神 getServer、星铁/绝区零 getSrServer、新游戏取角色列表缓存）',
+    /if \(game === 'gs'\) region = getServer\(uid\)[\s\S]{0,120}PREFIX_REGION_GAMES\.has\(game\)\) region = getSrServer\(uid\)[\s\S]{0,120}ensureGameRegion\(\{ game, uid, ck: mys\.ck \}\)/.test(src), '')
 
   const loveMys = fs.readFileSync(mod('model/loveMys.js'), 'utf8')
   const solveBlock = loveMys.slice(loveMys.indexOf('async solveGeetest'))

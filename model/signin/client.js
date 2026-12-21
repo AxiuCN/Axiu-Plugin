@@ -5,6 +5,7 @@
  * 盐值与版本号来自 MihoyoBBSTools setting.py（DS v1 用 web/app 两个盐，社区 POST 用 x6 盐做 DS2）。
  */
 import crypto from 'node:crypto'
+import { GAME_MAP } from '../../components/games.js'
 
 export const BBS_API = 'https://bbs-api.miyoushe.com'
 export const TAKUMI_API = 'https://api-takumi.mihoyo.com'
@@ -135,8 +136,23 @@ export async function requestJson (url, options = {}) {
  *  绝区零的 luna 在 act-nap-api.mihoyo.com/event/luna/zzz，不在 takumi 域（MihoyoBBSTools
  *  setting.py 的 zzz_game_*_url）；只有原神、绝区零带 x-rpc-signgame，星铁不带。
  */
+/** 网页签到接口的 Referer（崩坏3 / 崩坏学园2 / 未定事件簿用网页活动页，其余用 act 页） */
+const WEB_SIGN_REFERER = (path, actId) => `https://webstatic.mihoyo.com/bbs/event/signin/${path}/index.html?bbs_auth_required=true&act_id=${actId}&bbs_presentation_style=fullscreen`
+const WEB_SIGN_ORIGIN = 'https://webstatic.mihoyo.com'
+const ACT_ORIGIN = 'https://act.mihoyo.com'
+const ACT_REFERER = 'https://act.mihoyo.com/'
+
+/** 活跃游戏签到接口表（act_id 与路径对齐 kissnavel/genshin，act_id 与 MihoyoBBSTools 交叉核对）
+ *
+ * 新游戏只做国服。崩坏3 / 崩坏学园2 / 未定事件簿的请求头按网页活动页取（Origin/Referer = webstatic），
+ * 不带 x-rpc-signgame；星布谷地带 x-rpc-signgame: hyg，Origin/Referer 同原神。
+ */
 export const GAME_INFO = {
-  gs: { actId: 'e202311201442471', signGame: 'hk4e', name: '原神', mark: '原神', base: TAKUMI_API + '/event/luna' },
-  sr: { actId: 'e202304121516551', signGame: '', name: '星铁', mark: '星铁', base: TAKUMI_API + '/event/luna' },
-  zzz: { actId: 'e202406242138391', signGame: 'zzz', name: '绝区零', mark: '绝区零', base: 'https://act-nap-api.mihoyo.com/event/luna/zzz' }
+  gs: { actId: 'e202311201442471', signGame: 'hk4e', name: GAME_MAP.gs.reportName, mark: GAME_MAP.gs.short, base: TAKUMI_API + '/event/luna', origin: ACT_ORIGIN, referer: ACT_REFERER },
+  sr: { actId: 'e202304121516551', signGame: '', name: GAME_MAP.sr.reportName, mark: GAME_MAP.sr.short, base: TAKUMI_API + '/event/luna', origin: ACT_ORIGIN, referer: ACT_REFERER },
+  zzz: { actId: 'e202406242138391', signGame: 'zzz', name: GAME_MAP.zzz.reportName, mark: GAME_MAP.zzz.short, base: 'https://act-nap-api.mihoyo.com/event/luna/zzz', origin: ACT_ORIGIN, referer: ACT_REFERER },
+  bh3: { actId: 'e202306201626331', signGame: '', name: GAME_MAP.bh3.reportName, mark: GAME_MAP.bh3.short, base: TAKUMI_API + '/event/luna/bh3', origin: WEB_SIGN_ORIGIN, referer: WEB_SIGN_REFERER('bh3', 'e202306201626331') },
+  bh2: { actId: 'e202203291431091', signGame: '', name: GAME_MAP.bh2.reportName, mark: GAME_MAP.bh2.short, base: TAKUMI_API + '/event/luna/bh2', origin: WEB_SIGN_ORIGIN, referer: WEB_SIGN_REFERER('bh2', 'e202203291431091') },
+  wd: { actId: 'e202202251749321', signGame: '', name: GAME_MAP.wd.reportName, mark: GAME_MAP.wd.short, base: TAKUMI_API + '/event/luna/nxx', origin: WEB_SIGN_ORIGIN, referer: WEB_SIGN_REFERER('nxx', 'e202202251749321') },
+  pet: { actId: 'e202611241658231', signGame: 'hyg', name: GAME_MAP.pet.reportName, mark: GAME_MAP.pet.short, base: TAKUMI_API + '/event/luna/hyg', origin: ACT_ORIGIN, referer: ACT_REFERER }
 }

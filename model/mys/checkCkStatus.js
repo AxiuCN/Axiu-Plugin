@@ -6,16 +6,11 @@
 import fetch from 'node-fetch'
 import MysApi from './mysApi.js'
 import { pickUid } from '../../components/mysFields.js'
+import { GAME_BIZ } from '../../components/games.js'
 
 const USER_GAME_URL = 'https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie'
-const GAME_BIZ = {
-  hk4e_cn: 'gs',
-  hk4e_global: 'gs',
-  hkrpg_cn: 'sr',
-  hkrpg_global: 'sr',
-  nap_cn: 'zzz',
-  nap_global: 'zzz'
-}
+/** 有体力/角色接口可做深度校验的游戏；新游戏没有这些接口，只校验角色列表可取 */
+const NOTE_GAMES = new Set(['hk4e_cn', 'hk4e_global', 'hkrpg_cn', 'hkrpg_global', 'nap_cn', 'nap_global'])
 
 /** 取账号角色列表（失败返回 null） */
 async function fetchRoles (ck) {
@@ -43,10 +38,14 @@ export async function checkCkStatus (ck) {
     return { status: 3, uids: [], msg: roleRes?.message || 'CK 已失效，请重新扫码登录' }
   }
 
-  // 同上：game_uid 可能为空，兜底取 uid 并丢掉空值
-  const uids = list.map(v => pickUid(v)).filter(Boolean)
-  const game = GAME_BIZ[list[0].game_biz]
-  const api = new MysApi(uids[0], ck, { game, log: false })
+  // 同上：game_uid 可能为空，兜底取 uid 并丢掉空值（按各游戏的 UID 规则）
+  const uids = list.map(v => pickUid(v, GAME_BIZ[v.game_biz])).filter(Boolean)
+  // 优先用老游戏的体力接口做深度校验；只有新游戏角色的账号退化为「角色列表可取即正常」
+  const noteRole = list.find(v => NOTE_GAMES.has(v.game_biz))
+  if (!noteRole) return { status: 0, uids, msg: 'CK 状态正常' }
+  const game = GAME_BIZ[noteRole.game_biz]
+  const noteUid = pickUid(noteRole, game) || uids[0]
+  const api = new MysApi(noteUid, ck, { game, log: false })
 
   const note = await api.getData('dailyNote')
   if (note?.retcode !== 0 || !note?.data) {

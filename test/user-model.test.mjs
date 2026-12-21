@@ -62,6 +62,10 @@ console.log('=== 原版 genshin 缺少可选依赖 ===')
   for (const file of ['BaseModel.js', 'MysUtil.js']) {
     fs.copyFileSync(mod(`model/mys/${file}`), path.join(own, file))
   }
+  // MysUtil 的游戏表来自 components/games.js，临时目录也要带上
+  const comp = tmpFile('missing-miao/Axiu-Plugin/components')
+  fs.mkdirSync(comp, { recursive: true })
+  fs.copyFileSync(mod('components/games.js'), path.join(comp, 'games.js'))
   fs.writeFileSync(path.join(legacy, 'BaseModel.js'), "import '#miao'")
   const { default: BaseModel, invalidateGenshin } = await import(pathToFileURL(path.join(own, 'BaseModel.js')).href)
   invalidateGenshin('user', '10001')
