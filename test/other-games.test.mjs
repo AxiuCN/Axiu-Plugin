@@ -53,7 +53,7 @@ await ready()
 const { default: MysUser } = await importMod('model/mys/MysUser.js')
 const { default: NoteUser } = await importMod('model/mys/NoteUser.js')
 const { buildAccountView } = await importMod('model/mys/accountView.js')
-const { GAMES, PLANNED_GAMES, gameKeys, gameKeyOfBiz, isValidGameUid, gameKeyOfAlias } = await importMod('components/games.js')
+const { GAMES, PLANNED_GAMES, gameKeys, gameKeyOfBiz, isValidGameUid, gameKeyOfAlias, usesRegionCache, cnGameBizList } = await importMod('components/games.js')
 
 const QQ = '80001'
 const LTUID = '9479121'
@@ -86,6 +86,10 @@ console.log('=== 注册表 ===')
     isValidGameUid('123456789', 'gs'))
   check('中文别名映射到新游戏', gameKeyOfAlias('崩三') === 'bh3' && gameKeyOfAlias('崩二') === 'bh2' &&
     gameKeyOfAlias('未定') === 'wd' && gameKeyOfAlias('星布') === 'pet' && gameKeyOfAlias('星铁') === 'sr')
+  check('注册表映射不认原型链名字', gameKeyOfBiz('constructor') === '' && gameKeyOfBiz('__proto__') === '' && gameKeyOfBiz('toString') === '')
+  check('新旧游戏的区服来源标记', usesRegionCache('bh3') && usesRegionCache('bh2') && usesRegionCache('wd') && usesRegionCache('pet') &&
+    !usesRegionCache('gs') && !usesRegionCache('sr') && !usesRegionCache('zzz'))
+  check('国服 biz 列表由注册表生成（7 个）', cnGameBizList().length === 7 && cnGameBizList().includes('hyg_cn') && !cnGameBizList().includes('bh3_global'))
 }
 
 console.log('=== 角色列表落库 + region 缓存 ===')
@@ -196,6 +200,17 @@ console.log('=== 角色列表落库 + region 缓存 ===')
   check('只做角色列表校验，不请求体力接口',
     ckStatus.status === 0 && ckStatus.uids.join(',') === '12369950' && !calls.some(c => /luna|dailyNote|api\/note/.test(c.url)),
     JSON.stringify({ status: ckStatus.status, uids: ckStatus.uids }))
+
+  // 新旧混合、老游戏 UID 字段为空：不能拿新游戏的 UID 当老游戏 UID 去查体力
+  rolesByBiz = {
+    hk4e_cn: [{ game_biz: 'hk4e_cn', game_uid: '', uid: '' }],
+    bh3_cn: [{ game_biz: 'bh3_cn', game_uid: '12369950', region: 'android01' }]
+  }
+  calls.length = 0
+  const mixed = await checkCkStatus('ltuid=9479121;')
+  check('老游戏 UID 无效时不跨游戏借用 UID',
+    mixed.status === 0 && mixed.uids.join(',') === '12369950' && !calls.some(c => /luna|dailyNote|api\/note/.test(c.url)),
+    JSON.stringify({ status: mixed.status, uids: mixed.uids }))
 }
 
 console.log('=== 新游戏命令前缀 ===')
@@ -217,6 +232,10 @@ console.log('=== 新游戏命令前缀 ===')
   check('非 Axiu 命令不改写', e.game === undefined && e.msg === '!important', JSON.stringify(e))
   e = run('。uid')
   check('因缘精灵占位前缀（。 ）不处理', e.game === undefined && e.msg === '。uid', JSON.stringify(e))
+  for (const msg of ['!签到', '¥签到状态', '&全部签到', '#崩三签到']) {
+    const ev = run(msg)
+    check(`${msg} 不被改写（没有按游戏的签到命令）`, ev.game === undefined && ev.msg === msg, JSON.stringify(ev))
+  }
 
   const { accountManager } = await importMod('apps/account.js')
   const account = new accountManager()
@@ -273,6 +292,42 @@ console.log('=== 扫码 SK 归档（新游戏 biz） ===')
   check('SK 的 region 也写入缓存', store.strings.get('Axiu-Plugin:game-region:bh3:12369950') === 'android01')
   const accs = await listSkAccounts('80010')
   check('SK 视图聚合 7 条角色', accs.length === 1 && accs[0].uids.length === 7, JSON.stringify(accs.map(a => a.uids.map(u => u.game))))
+
+  // 跨游戏 UID 撞号：崩坏学园2 与未定事件簿同为 8 位，碰巧同号时不能互相覆盖
+  rolesByBiz = {
+    bh2_cn: [{ game_uid: '12345678', region: 'prod_gf_cn', region_name: '崩坏学园2' }],
+    nxx_cn: [{ game_uid: '12345678', region: 'cn_gf01', region_name: '未定事件簿' }]
+  }
+  const e2 = {
+    user_id: '80011',
+    uid: '12345678',
+    raw_message: 'stoken=v2_abc;',
+    reply: async () => {},
+    sk: new Map(Object.entries({ stuid: '9479121', stoken: 'v2_abc', ltoken: 'lt_x', mid: 'MID' }))
+  }
+  await new QrUser(e2).seachUid({ data: { cookie_token: 'ct' } })
+  const file2 = await stokenStore.getUserStoken('80011')
+  check('跨游戏同 UID 不互相覆盖',
+    Object.values(file2).length === 2 && Object.values(file2).map(v => v.game).sort().join(',') === 'bh2,wd',
+    JSON.stringify(Object.fromEntries(Object.entries(file2).map(([k, v]) => [k, v.game]))))
+  check('后写条目落到复合键 `<game>:<uid>`', !!file2['12345678'] && !!file2['wd:12345678'], Object.keys(file2).join(','))
+  const accs2 = await listSkAccounts('80011')
+  check('撞号后两条都还能被 SK 视图识别',
+    accs2.length === 1 && accs2[0].uids.length === 2 && new Set(accs2[0].uids.map(u => u.game)).size === 2,
+    JSON.stringify(accs2.map(a => a.uids.map(u => [u.uid, u.game]))))
+
+  console.log('=== 区服缓存缺失时回源角色列表 ===')
+  const { ensureGameRegion } = await importMod('model/mys/gameRegion.js')
+  store.strings.delete('Axiu-Plugin:game-region:bh3:12369950')
+  rolesByBiz = { bh3_cn: [{ game_biz: 'bh3_cn', game_uid: '12369950', region: 'android01' }] }
+  calls.length = 0
+  const region = await ensureGameRegion({ game: 'bh3', uid: '12369950', ck: 'ltuid=9479121;' })
+  check('无缓存时回源角色列表并写缓存',
+    region === 'android01' && store.strings.get('Axiu-Plugin:game-region:bh3:12369950') === 'android01' &&
+    calls.some(c => c.url.includes('getUserGameRolesByCookie')), region)
+  calls.length = 0
+  const again = await ensureGameRegion({ game: 'bh3', uid: '12369950', ck: 'ltuid=9479121;' })
+  check('有缓存时不再发请求', again === 'android01' && calls.length === 0, String(calls.length))
 }
 
 console.log('=== 配置默认全开与锅巴开关 ===')

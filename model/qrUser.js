@@ -5,7 +5,7 @@
 
 import fs from 'node:fs'
 import { pickUid } from '../components/mysFields.js'
-import { gameKeyOfBiz } from '../components/games.js'
+import { gameKeyOfBiz, cnGameBizList, usesRegionCache } from '../components/games.js'
 import { saveGameRegion } from './mys/gameRegion.js'
 import YAML from 'yaml'
 import lodash from 'lodash'
@@ -165,7 +165,8 @@ export default class QrUser {
         ck = datalist
         gsCfg.saveBingStoken(this.e.user_id, datalist)
       }
-      return ck[this.e.uid] || {}
+      // 撞号保护的复合键条目按 uid 字段兜底
+      return ck[this.e.uid] || Object.values(ck).find(v => String(v?.uid || '') === String(this.e.uid)) || {}
     } catch (error) {
       return {}
     }
@@ -212,7 +213,7 @@ export default class QrUser {
       // （纯该游戏账号表现为「完全没有 stoken」，混合账号表现为「少了那条」），
       // CK 失效时就换不出票，只能重扫码。
       const list = []
-      for (const biz of ['hk4e_cn', 'hkrpg_cn', 'nap_cn', 'bh3_cn', 'bh2_cn', 'nxx_cn', 'hyg_cn']) {
+      for (const biz of cnGameBizList()) {
         const game = gameKeyOfBiz(biz)
         if (!game) continue
         const result = await this.getData('userGameInfo', { biz }, false)
@@ -226,6 +227,15 @@ export default class QrUser {
       const uids = []
       const missing = []
       const datalist = {}
+      // 同账号文件里已有条目：UID 只在各自游戏内唯一，跨游戏撞号时用 `<game>:<uid>` 复合键避免覆盖
+      const existing = gsCfg.getOwnStoken(this.e.user_id) || {}
+      const keyFor = (game, uid) => {
+        const findSame = pool => Object.keys(pool).find(k => String(pool[k]?.uid || '') === String(uid) && pool[k]?.game === game)
+        const hit = findSame(existing) || findSame(datalist)
+        if (hit) return hit
+        const plainTaken = pool => Object.keys(pool).some(k => k === String(uid) && pool[k]?.game !== game)
+        return (plainTaken(existing) || plainTaken(datalist)) ? `${game}:${uid}` : String(uid)
+      }
       for (const s of list) {
         // uid 字段换过名也给过空串：统一走 pickUid（按游戏的 UID 规则），取不到就记下来别静默丢账号
         const uid = pickUid(s, s.game)
@@ -233,9 +243,9 @@ export default class QrUser {
           missing.push(s.game || 'unknown')
           continue
         }
-        if (s.region) await saveGameRegion(s.game, uid, s.region)
+        if (s.region && usesRegionCache(s.game)) await saveGameRegion(s.game, uid, s.region)
         uids.push(s.region_name + ':' + uid)
-        datalist[uid] = {
+        datalist[keyFor(s.game, uid)] = {
           stuid: this.e?.sk?.get('stuid') || this.e.stuid,
           stoken: v2Sk?.data?.token?.token || this.e?.sk?.get('stoken') || data?.data?.list[0].token,
           ltoken: this.e?.sk?.get('ltoken') || ltoken || data?.data?.list[1].token,

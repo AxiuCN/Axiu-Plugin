@@ -16,8 +16,8 @@ const PREFIX_DEFS = [
   { game: 'pet', reg: /^#?(?:，|,|星布谷地|星布)\s*/ }
 ]
 
-/** 只改写这几种 Axiu 命令开头的消息 */
-const CMD_START = /^(?:uid\d*|绑定|删除|解绑|我的|查看|检查|签到|全部签到|签到状态)/
+/** 只改写这几种 Axiu 命令开头的消息（签到类命令没有按游戏的前缀版本，不能把 !签到 改写成不存在的 #崩三签到） */
+const CMD_START = /^(?:uid\d*|绑定|删除|解绑|我的|查看|检查)/
 
 export class GamePrefix extends plugin {
   constructor () {

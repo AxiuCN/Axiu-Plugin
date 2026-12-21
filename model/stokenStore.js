@@ -218,7 +218,9 @@ class StokenStore {
     try {
       if (!fs.existsSync(file)) return false
       const ck = YAML.parse(fs.readFileSync(file, 'utf8')) || {}
-      const target = ck[uid]
+      // 跨游戏 UID 撞号时条目会落在 `<game>:<uid>` 复合键上，按条目里的 uid 字段兜底找
+      const targetKey = ck[uid] ? uid : Object.keys(ck).find(k => String(ck[k]?.uid || '') === String(uid))
+      const target = targetKey ? ck[targetKey] : null
       if (!target?.stoken) return false
       // 同 stoken 的条目视为同一账号，一并删除
       for (const key of Object.keys(ck)) {

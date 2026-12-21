@@ -10,9 +10,9 @@
 
 /** 活跃游戏（按命令/报告里的展示顺序） */
 export const GAMES = [
-  { key: 'gs', name: '原神', reportName: '原神', short: '原神', mark: '#', aliases: ['原神'], biz: ['hk4e_cn', 'hk4e_global'], uidRe: /^\d{8,10}$/, uidHint: '8~10 位数字', uidExample: '123456789' },
-  { key: 'sr', name: '星穹铁道', reportName: '星铁', short: '星铁', mark: '*', aliases: ['星铁', '星穹铁道', '星轨', '穹轨', '星穹', '崩铁', '崩坏星穹铁道', '铁道'], biz: ['hkrpg_cn', 'hkrpg_global'], uidRe: /^\d{8,10}$/, uidHint: '8~10 位数字', uidExample: '123456789' },
-  { key: 'zzz', name: '绝区零', reportName: '绝区零', short: '绝区零', mark: '%', aliases: ['绝区零', '绝区'], biz: ['nap_cn', 'nap_global'], uidRe: /^\d{8,10}$/, uidHint: '8~10 位数字', uidExample: '123456789' },
+  { key: 'gs', name: '原神', reportName: '原神', short: '原神', mark: '#', aliases: ['原神'], biz: ['hk4e_cn', 'hk4e_global'], uidRe: /^\d{8,10}$/, uidHint: '8~10 位数字', uidExample: '123456789', regionFromUid: true },
+  { key: 'sr', name: '星穹铁道', reportName: '星铁', short: '星铁', mark: '*', aliases: ['星铁', '星穹铁道', '星轨', '穹轨', '星穹', '崩铁', '崩坏星穹铁道', '铁道'], biz: ['hkrpg_cn', 'hkrpg_global'], uidRe: /^\d{8,10}$/, uidHint: '8~10 位数字', uidExample: '123456789', regionFromUid: true },
+  { key: 'zzz', name: '绝区零', reportName: '绝区零', short: '绝区零', mark: '%', aliases: ['绝区零', '绝区'], biz: ['nap_cn', 'nap_global'], uidRe: /^\d{8,10}$/, uidHint: '8~10 位数字', uidExample: '123456789', regionFromUid: true },
   { key: 'bh3', name: '崩坏3', reportName: '崩坏3', short: '崩三', mark: '!', aliases: ['崩坏3', '崩坏三', '崩三'], biz: ['bh3_cn'], uidRe: /^[1-9]\d{7,9}$/, uidHint: '8~10 位数字', uidExample: '123456789' },
   { key: 'bh2', name: '崩坏学园2', reportName: '崩坏学园2', short: '崩二', mark: '¥', aliases: ['崩坏学园2', '崩坏2', '崩坏二', '崩二'], biz: ['bh2_cn'], uidRe: /^[1-9]\d{5,7}$/, uidHint: '6~8 位数字', uidExample: '12345678' },
   { key: 'wd', name: '未定事件簿', reportName: '未定事件簿', short: '未定', mark: '&', aliases: ['未定事件簿', '未定'], biz: ['nxx_cn'], uidRe: /^[1-9]\d{7,8}$/, uidHint: '8~9 位数字', uidExample: '123456789' },
@@ -27,13 +27,13 @@ export const PLANNED_GAMES = [
   { key: 'hna', name: '崩坏：因缘精灵', reportName: '因缘精灵', mark: '。', aliases: ['因缘精灵', '因缘', '精灵'], biz: ['abc_cn'], uidHint: '', note: '米游社尚未完整开放，占位不参与命令与签到' }
 ]
 
-/** key → 游戏定义 */
-export const GAME_MAP = Object.fromEntries(GAMES.map(game => [game.key, game]))
+/** key → 游戏定义（无原型对象：外部数据里的 constructor / __proto__ 不能被当成有效游戏） */
+export const GAME_MAP = Object.assign(Object.create(null), Object.fromEntries(GAMES.map(game => [game.key, game])))
 
-/** game_biz → 游戏 key（只含活跃游戏收的 biz） */
-export const GAME_BIZ = Object.fromEntries(
+/** game_biz → 游戏 key（只含活跃游戏收的 biz；无原型对象，同上） */
+export const GAME_BIZ = Object.assign(Object.create(null), Object.fromEntries(
   GAMES.flatMap(game => game.biz.map(biz => [biz, game.key]))
-)
+))
 
 /** 全部活跃游戏 key */
 export function gameKeys () {
@@ -82,6 +82,20 @@ export function isValidGameUid (uid, game = 'gs') {
   const item = GAME_MAP[game]
   if (!item) return false
   return item.uidRe.test(String(uid ?? '').trim())
+}
+
+/**
+ * 该游戏是否用「角色列表里的 region」签到（老游戏按 UID 前缀推断，不用缓存）
+ * @param {string} game
+ * @returns {boolean}
+ */
+export function usesRegionCache (game) {
+  return !!GAME_MAP[game] && !GAME_MAP[game].regionFromUid
+}
+
+/** 国服 game_biz 列表（扫码归档等只收国服的场景用） */
+export function cnGameBizList () {
+  return GAMES.flatMap(game => game.biz.filter(biz => /_cn$/.test(biz)))
 }
 
 /**

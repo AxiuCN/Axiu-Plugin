@@ -14,7 +14,7 @@ import BaseModel, { invalidateGenshin } from './BaseModel.js'
 import NoteUser from './NoteUser.js'
 import MysUtil from './MysUtil.js'
 import { pickUid } from '../../components/mysFields.js'
-import { GAME_BIZ, gameKeyOfBiz, isValidGameUid } from '../../components/games.js'
+import { GAME_BIZ, gameKeyOfBiz, isValidGameUid, usesRegionCache } from '../../components/games.js'
 import { saveGameRegion } from './gameRegion.js'
 import { MysUserDB } from '../db/index.js'
 
@@ -275,7 +275,7 @@ export default class MysUser extends BaseModel {
       }
       this.addUid(uid, game)
       // 新游戏签到要用 role.region，拿到角色列表时顺手缓存
-      if (val.region) await saveGameRegion(game, uid, val.region)
+      if (val.region && usesRegionCache(game)) await saveGameRegion(game, uid, val.region)
     }
     if (missing.length) {
       logger?.warn(`[Axiu-Plugin][账号] 角色列表缺 uid，已跳过 game_biz=${missing.join(',')}`)

@@ -8,7 +8,7 @@
  * 写入时机：reqMysUid / qrUser.seachUid 拿到角色列表时顺手写 Redis；
  * 读取：签到 runner；缓存缺失时按账号补拉一次角色列表（只补 region，不回填 UID）。
  */
-import { gameKeyOfBiz } from '../../components/games.js'
+import { gameKeyOfBiz, usesRegionCache } from '../../components/games.js'
 import { pickUid } from '../../components/mysFields.js'
 
 const PREFIX = 'Axiu-Plugin:game-region:'
@@ -21,7 +21,7 @@ const keyOf = (game, uid) => `${PREFIX}${game}:${uid}`
  * @param {string} region
  */
 export async function saveGameRegion (game, uid, region) {
-  if (!game || !uid || !region) return
+  if (!game || !uid || !region || !usesRegionCache(game)) return
   try {
     if (typeof redis !== 'undefined' && redis?.set) await redis.set(keyOf(game, uid), String(region))
   } catch { /* 缓存失败不影响主流程 */ }
@@ -62,7 +62,7 @@ export async function ensureGameRegion ({ game, uid, ck }) {
     const json = await res.json()
     for (const role of json?.data?.list || []) {
       const roleGame = gameKeyOfBiz(role.game_biz)
-      if (!roleGame) continue
+      if (!roleGame || !usesRegionCache(roleGame)) continue
       const roleUid = pickUid(role, roleGame)
       if (roleUid && role.region) await saveGameRegion(roleGame, roleUid, role.region)
     }

@@ -40,11 +40,17 @@ export async function checkCkStatus (ck) {
 
   // 同上：game_uid 可能为空，兜底取 uid 并丢掉空值（按各游戏的 UID 规则）
   const uids = list.map(v => pickUid(v, GAME_BIZ[v.game_biz])).filter(Boolean)
-  // 优先用老游戏的体力接口做深度校验；只有新游戏角色的账号退化为「角色列表可取即正常」
-  const noteRole = list.find(v => NOTE_GAMES.has(v.game_biz))
-  if (!noteRole) return { status: 0, uids, msg: 'CK 状态正常' }
-  const game = GAME_BIZ[noteRole.game_biz]
-  const noteUid = pickUid(noteRole, game) || uids[0]
+  // 优先用「UID 有效的老游戏角色」做深度校验；不能拿别的游戏的 UID 顶替（尤其新游戏 UID 形态与老游戏不同）
+  const noteCandidates = list
+    .filter(v => NOTE_GAMES.has(v.game_biz))
+    .map(v => {
+      const game = GAME_BIZ[v.game_biz]
+      return { game, uid: pickUid(v, game) }
+    })
+    .filter(item => item.uid)
+  // 没有可用的老游戏 UID（纯新游戏账号，或老游戏 UID 字段全为空）→ 降级为「角色列表可取即正常」
+  if (!noteCandidates.length) return { status: 0, uids, msg: 'CK 状态正常' }
+  const { game, uid: noteUid } = noteCandidates[0]
   const api = new MysApi(noteUid, ck, { game, log: false })
 
   const note = await api.getData('dailyNote')

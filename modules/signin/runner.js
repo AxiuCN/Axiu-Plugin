@@ -31,8 +31,8 @@ import { inScope } from './scope.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
 const GAMES = GAME_LIST.map(game => game.key)
-/** region 可以按 UID 前缀推断的三个老游戏；新游戏 region 取角色列表缓存 */
-const PREFIX_REGION_GAMES = new Set(['gs', 'sr', 'zzz'])
+/** region 可以按 UID 前缀推断的旧游戏（注册表 regionFromUid）；新游戏 region 取角色列表缓存 */
+const PREFIX_REGION_GAMES = new Set(GAME_LIST.filter(game => game.regionFromUid).map(game => game.key))
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 const randomInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1))
 
