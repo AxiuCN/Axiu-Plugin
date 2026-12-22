@@ -297,6 +297,15 @@ const runStoken = async (stokens, user = targetUser) => {
     calls[0]?.cookie?.includes('ltuid=20002;') === true, String(calls[0]?.cookie))
 }
 
+{
+  const uid = '200000002'
+  const entries = {
+    [uid]: { uid, game: 'bh3', stuid: '20001', stoken: 'v2_OTHER', mid: 'other' },
+    [`sr:${uid}`]: { uid, game: 'sr', stuid: '20002', stoken: 'v2_TARGET', mid: 'target' }
+  }
+  const { credentialRequests: reqs } = await runStoken(entries)
+  check('同号时只用星铁对应账号的复合键换票', reqs.length === 2 && reqs.every(r => r.mid === 'target'))
+}
 stokenStore.getUserStoken = rawGetUserStoken
 QrUser.prototype.getData = rawGetData
 

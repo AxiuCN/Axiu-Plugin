@@ -1,8 +1,20 @@
 import lodash from 'lodash'
-import BaseModel, { ready } from './BaseModel.js'
+import BaseModel, { ready, sequelize } from './BaseModel.js'
 import MysUtil from '../mys/MysUtil.js'
+import { gameKeys } from '../../components/games.js'
 
 const { Types } = BaseModel
+
+// 原版 genshin 保存 Users.games 时只写回三款游戏。UserGames 属于它的旧数据导入流程，
+// 不能借来存新分区，否则旧版可能把不认识的游戏导入原神。
+export const extraGames = gameKeys().filter(game => !['gs', 'sr', 'zzz'].includes(game))
+const hasSelection = ds => !!ds?.uid || !lodash.isEmpty(ds?.data)
+
+class AxiuGamePreferenceDB extends BaseModel {}
+BaseModel.initDB(AxiuGamePreferenceDB, {
+  userId: { type: Types.STRING, primaryKey: true },
+  games: Types.JSON
+})
 
 /**
  * 用户表（qq → 绑定的 ltuid 与各游戏 UID）
@@ -73,6 +85,28 @@ class UserDB extends BaseModel {
     return user
   }
 
+  /** 仅补回被原版整段省略的分区，显式清空的分区以共享行记录为准。 */
+  async loadGames (transaction) {
+    const games = this.games
+    if (this.isNewRecord) return games
+    const raw = this.getDataValue('games')
+    let saved
+    try {
+      saved = JSON.parse(raw) || {}
+    } catch {
+      return games
+    }
+    const missing = extraGames.filter(game => !Object.hasOwn(saved, game))
+    if (missing.length) {
+      const prefs = await AxiuGamePreferenceDB.findByPk(this.id, { transaction })
+      for (const game of missing) {
+        if (prefs?.games?.[game]) games[game] = prefs.games[game]
+      }
+      if (prefs) this.games = games
+    }
+    return games
+  }
+
   /**
    * 回写用户行：ltuids 取已绑定 CK 的账号，games 取注册/切换后的 UID 映射
    * @param {object} user NoteUser 实例
@@ -98,8 +132,25 @@ class UserDB extends BaseModel {
         }
       })
     })
+    const extra = {}
+    for (const game of extraGames) {
+      if (hasSelection(games[game])) extra[game] = games[game]
+    }
+    const previous = this.games
+    const hadExtra = extraGames.some(game => hasSelection(previous[game]))
     this.games = games
-    await this.save({ transaction })
+    if (!hadExtra && lodash.isEmpty(extra)) return this.save({ transaction })
+
+    const write = async tx => {
+      await this.save({ transaction: tx })
+      if (lodash.isEmpty(extra)) {
+        await AxiuGamePreferenceDB.destroy({ where: { userId: this.id }, transaction: tx })
+      } else {
+        await AxiuGamePreferenceDB.upsert({ userId: this.id, games: extra }, { transaction: tx })
+      }
+    }
+    if (transaction) return write(transaction)
+    return sequelize.transaction(write)
   }
 }
 

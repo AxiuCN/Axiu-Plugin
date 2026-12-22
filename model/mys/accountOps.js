@@ -52,7 +52,10 @@ export async function deleteSk (user, row) {
   if (!anyUid) throw new Error('未找到 sk 条目，请重新扫码登录')
 
   // 删 sk：按 stuid 定位账号（跨游戏同 UID 时不能只看 UID），同一 stoken 的多个角色条目会一并删除
-  stokenStore.deleteStokenEntry(view.qq, anyUid, stuid)
+  // 外部插件的 SK 交给下游删除，自有文件出错时不能继续删 CK。
+  if (view.skSource === 'axiu' && !stokenStore.deleteStokenEntry(view.qq, anyUid, stuid)) {
+    throw new Error('删除 sk 失败，已保留 CK，请稍后重试')
+  }
 
   // 连带删 CK：只删「自己名下」那份记录。
   // QQ 有 sk 条目不等于该账号的 CK 记在自己名下（双绑、或扫码后 CK 绑定被拒都会留下这种状态），

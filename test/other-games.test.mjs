@@ -73,6 +73,8 @@ rolesByBiz = {
   bh3_global: [{ game_biz: 'bh3_global', game_uid: '12345678', region: 'os_usa' }]
 }
 
+const allRoles = rolesByBiz
+
 console.log('=== 注册表 ===')
 {
   check('7 个活跃游戏（顺序固定）', gameKeys().join(',') === 'gs,sr,zzz,bh3,bh2,wd,pet', gameKeys().join(','))
@@ -240,6 +242,11 @@ console.log('=== 新游戏命令前缀 ===')
     check(`${msg} 不被改写（没有按游戏的签到命令）`, ev.game === undefined && ev.msg === msg, JSON.stringify(ev))
   }
 
+  for (const msg of ['!我的世界', '&查看帮助', '！删除好友', '¥绑定邮箱', '!uidXYZ']) {
+    const ev = run(msg)
+    check(`${msg} 不匹配完整账号命令时保留事件`, ev.msg === msg && ev.game === undefined)
+  }
+  check('大写 UID 与账号命令一致', run('!UID').msg === '#崩三UID')
   const { accountManager } = await importMod('apps/account.js')
   const account = new accountManager()
   const rules = account.rule.map(rule => new RegExp(rule.reg))
@@ -296,6 +303,39 @@ console.log('=== 扫码 SK 归档（新游戏 biz） ===')
   const accs = await listSkAccounts('80010')
   check('SK 视图聚合 7 条角色', accs.length === 1 && accs[0].uids.length === 7, JSON.stringify(accs.map(a => a.uids.map(u => u.game))))
 
+  const { default: PassportApi } = await importMod('model/mys/passportApi.js')
+  const { findStokenByLtuid } = await importMod('model/mys/ckRefresh.js')
+  for (const [game, biz, region, id] of [
+    ['gs', 'hk4e_cn', 'cn_gf01', '80021'], ['sr', 'hkrpg_cn', 'prod_gf_cn', '80022']
+  ]) {
+    const uid = '123456789'
+    const legacy = { uid, region, stuid: id, stoken: 'v2_old', mid: 'old' }
+    const other = { ...legacy, game: 'bh3', stuid: '80023', stoken: 'v2_other' }
+    const entries = { [uid]: legacy, [`bh3:${uid}`]: other }
+    if (game === 'sr') entries[`sr:${uid}`] = { ...legacy, game }
+    fs.writeFileSync(path.join(stokenDir, id + '.yaml'), JSON.stringify(entries))
+    rolesByBiz = { [biz]: [{ game_uid: uid, region }] }
+    const event = { ...e, user_id: id, sk: new Map(e.sk).set('stuid', id) }
+    for (let i = 0; i < 2; i++) await new QrUser(event).seachUid({ data: { cookie_token: 'ct' } })
+    const file = stokenStore.getOwnStoken(id)
+    const refreshed = await findStokenByLtuid(id)
+    check(`${game} 旧记录重绑不重复、自动刷新取新票且保留异游戏账号`,
+      Object.keys(file).length === 2 && file[uid]?.stoken === 'v2_abc' &&
+      refreshed?.stoken.stoken === 'v2_abc' && file[`bh3:${uid}`]?.stoken === 'v2_other')
+  }
+
+  const sameUid = '123456789'
+  const gs = { uid: sameUid, stuid: '80025', stoken: 'v2_gs', game: 'gs' }
+  const bh3 = { uid: sameUid, stuid: '80026', stoken: 'v2_bh3', game: 'bh3' }
+  const passport = cookie => new PassportApi({ user_id: '80024', uid: sameUid, cookie })
+  stokenStore.saveBingStoken('80024', { [sameUid]: bh3 })
+  check('无 CK 时仅有异游戏同号 SK 不可用于原神', !passport().cookies)
+  stokenStore.saveBingStoken('80024', { [`gs:${sameUid}`]: gs })
+  check('原神请求头选中复合键', passport().getHeaders('authKey').Cookie.includes('stoken=v2_gs;'))
+  check('已知 ltuid 时拒绝同号异账号', !passport('ltuid=80027;').cookies.includes('stoken='))
+  stokenStore.deleteStokenEntry('80024', sameUid, bh3.stuid)
+  check('删除纯键后复合键仍可用', passport().cookies.includes('stoken=v2_gs;'))
+
   // 跨游戏 UID 撞号：崩坏学园2 与未定事件簿同为 8 位，碰巧同号时不能互相覆盖
   rolesByBiz = {
     bh2_cn: [{ game_uid: '12345678', region: 'prod_gf_cn', region_name: '崩坏学园2' }],
@@ -335,6 +375,25 @@ console.log('=== 扫码 SK 归档（新游戏 biz） ===')
     JSON.stringify({ b: [readB.stuid, readB.game], w: [readW.stuid, readW.game] }))
   const user12 = await NoteUser.create('80012')
   const { deleteSk } = await importMod('model/mys/accountOps.js')
+  const oldFile = path.join(stokenDir, '80028.yaml')
+  fs.writeFileSync(oldFile, JSON.stringify(gs))
+  rolesByBiz = { hk4e_cn: [{ game_biz: 'hk4e_cn', game_uid: sameUid, region: 'cn_gf01' }] }
+  const { bindCk } = await importMod('model/mys/ckBind.js')
+  const { user: oldUser } = await bindCk({ user_id: '80028' }, `ltuid=${gs.stuid};cookie_token=test;`)
+  const oldRow = (await resolveRow(oldUser, 1, 'gs')).row
+  const remove = stokenStore.deleteStokenEntry
+  let refused = false
+  try {
+    stokenStore.deleteStokenEntry = () => false
+    await deleteSk(oldUser, oldRow)
+  } catch (err) {
+    refused = err.message.includes('保留 CK')
+  } finally {
+    stokenStore.deleteStokenEntry = remove
+  }
+  check('自有 SK 删除失败保留 CK', refused && oldUser.hasCk && fs.existsSync(oldFile))
+  await deleteSk(oldUser, oldRow)
+  check('顶层单条旧文件删除后才级联 CK', !oldUser.hasCk && !fs.existsSync(oldFile))
   // 指定崩坏学园2分区（等价于 #崩二删除sk1）按分区序号取行
   const foundB = await resolveRow(user12, 1, 'bh2')
   await deleteSk(user12, foundB.row)
@@ -387,6 +446,20 @@ console.log('=== 扫码 SK 归档（新游戏 biz） ===')
   check('旧原神记录按 region 识别后仍能匹配原神', oldGs2.stuid === '6666666', String(oldGs2.stuid))
 
   console.log('=== 区服缓存缺失时回源角色列表 ===')
+  const { signUser } = await importMod('modules/signin/runner.js')
+  const originalSet = redis.set
+  rolesByBiz = allRoles
+  for (const key of store.strings.keys()) if (key.startsWith('Axiu-Plugin:game-region:')) store.strings.delete(key)
+  calls.length = 0
+  try {
+    redis.set = async () => { throw new Error('read only') }
+    const result = await signUser({ qq: QQ, config: { bbs: { enable: false }, pace: false } })
+    check('区服缓存不可写时每账号只补拉一次，四个游戏均完成',
+      calls.filter(c => c.url.includes('getUserGameRolesByCookie')).length === 1 &&
+      ['bh3', 'bh2', 'wd', 'pet'].every(g => result.games[g]?.already > 0))
+  } finally {
+    redis.set = originalSet
+  }
   const { ensureGameRegion } = await importMod('model/mys/gameRegion.js')
   store.strings.delete('Axiu-Plugin:game-region:bh3:12369950')
   rolesByBiz = { bh3_cn: [{ game_biz: 'bh3_cn', game_uid: '12369950', region: 'android01' }] }

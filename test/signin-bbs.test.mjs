@@ -18,7 +18,7 @@ globalThis.fetch = async (url, options = {}) => {
   const hit = Object.keys(routes).find(key => u.includes(key))
   const body = hit ? routes[hit] : { retcode: -404, message: 'no stub' }
   const payload = typeof body === 'function' ? body(u, options) : body
-  return { ok: true, status: 200, text: async () => JSON.stringify(payload) }
+  return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) }
 }
 
 const { runBbs, BBS_FORUMS, signForum } = await importMod('model/signin/bbsSign.js')
@@ -217,8 +217,27 @@ console.log('=== 接线：runner 传 stoken / solve / pace ===')
   check('社区传入 pace', /\bpace,/.test(src), '')
   check('任务列表 -100 才换票重试', /phase === 'task'/.test(src), '')
   check('游戏签到传入 solve 与 pace', /signOne\(\{ uid, game, region, ck: mys\.ck, solve, retries, pace \}\)/.test(src), '')
-  check('区服按游戏取（原神 getServer、星铁/绝区零 getSrServer、新游戏取角色列表缓存）',
-    /if \(game === 'gs'\) region = getServer\(uid\)[\s\S]{0,120}PREFIX_REGION_GAMES\.has\(game\)\) region = getSrServer\(uid\)[\s\S]{0,120}ensureGameRegion\(\{ game, uid, ck: mys\.ck \}\)/.test(src), '')
+  // 检查实际发给各签到端点的区服，避免依赖 runner 的函数签名或换行。
+  const { signUser } = await importMod('modules/signin/runner.js')
+  const uids = { gs: ['500000001'], sr: ['200000002'], zzz: ['100000003'], bh3: ['100000004'] }
+  const mys = { ck: ACCOUNT_CK, ltuid: '305071844', uids }
+  const user = { getMysUser: game => uids[game] && mys }
+  routes = {
+    getUserGameRolesByCookie: { retcode: 0, data: { list: [
+      { game_biz: 'bh3_cn', game_uid: '100000004', region: 'android01' }
+    ] } },
+    '/info?': { retcode: 0, data: { is_sign: true, total_sign_day: 1 } }
+  }
+  calls.length = 0
+  const result = await signUser({ qq: '10001', user, config: { pace: false, bbs: { enable: false } } })
+  const regions = Object.fromEntries(calls.filter(c => c.url.includes('/info?')).map(c => {
+    const params = new URL(c.url).searchParams
+    return [params.get('uid'), params.get('region')]
+  }))
+  check('四款游戏均完成签到状态检查', Object.keys(uids).every(game => result.games[game]?.already === 1))
+  check('区服按游戏取（原神、星铁、绝区零按 UID，崩三用角色列表）',
+    regions['500000001'] === 'cn_qd01' && regions['200000002'] === 'prod_gf_cn' &&
+    regions['100000003'] === 'prod_gf_cn' && regions['100000004'] === 'android01', JSON.stringify(regions))
 
   const loveMys = fs.readFileSync(mod('model/loveMys.js'), 'utf8')
   const solveBlock = loveMys.slice(loveMys.indexOf('async solveGeetest'))

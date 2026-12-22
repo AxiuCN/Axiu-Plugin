@@ -4,27 +4,15 @@
  * 视图与删除命令共用同一份数据与**分区序号**（`#uid` 图里每个游戏分区各自从 1 开始），
  * 与 genshin 原版一致：不带前缀的命令指原神分区，`*` / `%` 指星铁 / 绝区零分区。
  */
-import stokenStore from '../stokenStore.js'
+import stokenStore, { gameOfRegion } from '../stokenStore.js'
 import { isValidUid } from '../../components/mysFields.js'
-import { GAMES as GAME_LIST, GAME_MAP } from '../../components/games.js'
+import { GAMES as GAME_LIST } from '../../components/games.js'
 import { facePool, zzzFacePool, createFacePicker, miaoAssetUrl } from '../../components/miaoAssets.js'
 
 /** 活跃游戏（key / 展示名 / 命令前缀），顺序与注册表一致 */
 export const GAMES = GAME_LIST.map(game => ({ key: game.key, name: game.name, mark: game.mark }))
 
-/**
- * sk 条目归属哪个游戏
- *
- * 优先用条目里的 `game`（`seachUid` 写入）；没有时回退旧判据：`prod_*` 前缀算星铁、其余算原神。
- * 只靠前缀不行——绝区零的 region 也是 `prod_*`，会被误判成星铁。
- * @param {string} [region] 区服标识（旧数据回退用）
- * @param {'gs'|'sr'|'zzz'} [game] 条目里显式记录的游戏
- * @returns {'gs'|'sr'|'zzz'}
- */
-export function gameOfRegion (region = '', game = '') {
-  if (GAME_MAP[game]) return game
-  return /^prod_/.test(String(region)) ? 'sr' : 'gs'
-}
+export { gameOfRegion }
 
 /**
  * 读当前 QQ 的 sk 账号（按 stuid 聚合多角色）
@@ -32,7 +20,10 @@ export function gameOfRegion (region = '', game = '') {
  * @returns {Promise<object[]>} 账号列表（带序号）
  */
 export async function listSkAccounts (qq) {
-  const data = await stokenStore.getUserStoken(qq)
+  return groupSkAccounts(await stokenStore.getUserStoken(qq))
+}
+
+function groupSkAccounts (data) {
   const map = new Map()
   for (const [key, st] of Object.entries(data || {})) {
     const stuid = String(st?.stuid || '')
@@ -60,11 +51,12 @@ export async function listSkAccounts (qq) {
 /**
  * 构建当前 QQ 的账号视图
  * @param {object} user NoteUser 实例
- * @returns {Promise<{qq: string, games: object[], rows: object[], skAccounts: object[]}>}
+ * @returns {Promise<{qq: string, games: object[], rows: object[], skAccounts: object[], skSource?: string}>}
  */
 export async function buildAccountView (user) {
   const qq = String(user.qq)
-  const skAccounts = await listSkAccounts(qq)
+  const skFile = await stokenStore.getUserStokenWithSource(qq)
+  const skAccounts = groupSkAccounts(skFile?.data)
 
   const games = GAMES.map(g => ({
     ...g,
@@ -125,7 +117,7 @@ export async function buildAccountView (user) {
     for (const ds of regRows) if (ds.game === g.key) push(ds)
   }
 
-  return { qq, games, rows, skAccounts }
+  return { qq, games, rows, skAccounts, skSource: skFile?.source }
 }
 
 /**

@@ -45,10 +45,12 @@ export async function getGameRegion (game, uid) {
 
 /**
  * 取区服；缓存缺失时用 CK 拉一次角色列表补齐所有游戏的缓存
- * @param {{game: string, uid: string, ck: string}} p
+ * @param {{game: string, uid: string, ck: string, regions?: Map}} p
  * @returns {Promise<string>} 取不到返回空串（调用方按失败处理）
  */
-export async function ensureGameRegion ({ game, uid, ck }) {
+export async function ensureGameRegion ({ game, uid, ck, regions = new Map() }) {
+  const key = keyOf(game, uid)
+  if (regions.has(key)) return regions.get(key)
   const cached = await getGameRegion(game, uid)
   if (cached) return cached
   if (!ck) return ''
@@ -64,8 +66,11 @@ export async function ensureGameRegion ({ game, uid, ck }) {
       const roleGame = gameKeyOfBiz(role.game_biz)
       if (!roleGame || !usesRegionCache(roleGame)) continue
       const roleUid = pickUid(role, roleGame)
-      if (roleUid && role.region) await saveGameRegion(roleGame, roleUid, role.region)
+      if (!roleUid || !role.region) continue
+      // 本轮直接使用角色接口结果，Redis 写失败不影响当前账号签到。
+      regions.set(keyOf(roleGame, roleUid), String(role.region))
+      await saveGameRegion(roleGame, roleUid, role.region)
     }
   } catch { /* 网络失败按取不到处理 */ }
-  return await getGameRegion(game, uid)
+  return regions.get(key) || ''
 }
