@@ -9,7 +9,7 @@
 
 import plugin from '../../../lib/plugins/plugin.js'
 import QrUser from '../model/qrUser.js'
-import stokenStore from '../model/stokenStore.js'
+import stokenStore, { selectStoken } from '../model/stokenStore.js'
 import { getSrServer } from '../model/mys/passportUtils.js'
 import { StarRailGachaService } from '../model/srGacha.js'
 import { tryAcquireGachaLock, gachaLockRemaining, getUidFromNoteUser } from '../components/gachaUtils.js'
@@ -78,16 +78,9 @@ export class srGachaLog extends plugin {
     let cookie = null
     try {
       const stokenData = await stokenStore.getUserStoken(e.user_id)
-      // stoken 数据顶层键即游戏 UID
-      let entry = stokenData?.[String(e.uid)] || null
-      if (!entry) {
-        // 精确 UID 未命中时，只接受「同一米游社账号（ltuid 相同）」的条目；
-        // 绝不回退到任意带 stoken 的条目——那会把别的账号的凭据配给目标 UID。
-        const ltuid = e.user?.getUidData?.(e.uid, 'sr')?.ltuid
-        entry = Object.values(stokenData || {}).find(s =>
-          s?.stoken && (String(s?.uid) === String(e.uid) || (ltuid && String(s?.stuid) === String(ltuid)))
-        ) || null
-      }
+      const entry = selectStoken(stokenData, {
+        game: 'sr', uid: e.uid, stuid: e.user?.getUidData?.(e.uid, 'sr')?.ltuid
+      })
       // 换票接口（老的 getCookieAccountInfoBySToken 已废弃，会 -464「请使用最新版本产品/链接」）
       // dst_token_type=2 → ltoken_v2；dst_token_type=4 → cookie_token_v2
       if (entry?.stoken && String(entry.stoken).startsWith('v2_') && entry.mid) {

@@ -5,9 +5,8 @@
 import md5 from 'md5'
 import _ from 'lodash'
 import fetch from 'node-fetch'
-import fs from 'node:fs'
+import stokenStore, { selectStoken } from '../stokenStore.js'
 import { randomUUID } from 'node:crypto'
-import YAML from 'yaml'
 import * as mys from './passportTool.js'
 import * as utils from './passportUtils.js'
 
@@ -45,25 +44,16 @@ export default class PassportApi {
       this.cookie = e.cookie
 
       // 从 stoken YAML 构建 this.cookies（authKey/stoken/bbs 接口需要 stoken 格式 cookie）
-      try {
-        const file = `./plugins/Axiu-Plugin/data/stoken/${String(e.user_id)}.yaml`
-        if (fs.existsSync(file) && e?.uid) {
-          const raw = YAML.parse(fs.readFileSync(file, 'utf8'))
-          const ck = raw?.uid && raw.stoken ? { [raw.uid]: raw } : raw
-          let sk = ck?.[e.uid]
-          // 按游戏 UID 键未命中时，用 cookie 中的 ltuid（米游社账号ID）关联文件条目：
-          // genAuthKey 场景 e.uid 是游戏 UID（如 251094196），而 stoken 文件可能缺失该键，
-          // 但同账号其他游戏角色的条目持有相同的 stuid/ltuid 与 stoken（stoken 是账号级凭证）
-          const ltuid = this.cookie?.match(/(?:^|;\s*)ltuid(?:_v2)?=(\d+)/)?.[1]
-          if (ltuid && (!sk?.stoken || String(sk.stuid) !== ltuid)) {
-            sk = Object.values(ck || {}).find(v => v?.stoken && String(v.stuid) === ltuid)
-          }
-          if (sk?.stuid && sk?.stoken) {
-            this.cookies = `stuid=${sk.stuid};stoken=${sk.stoken};ltoken=${sk.ltoken || ''}`
-            if (sk?.mid) this.cookies += `;mid=${sk.mid}`
-          }
+      if (e.uid) {
+        const stuid = this.cookie?.match(/(?:^|;\s*)ltuid(?:_v2)?=(\d+)/)?.[1] || e.stuid
+        const sk = selectStoken(stokenStore.getOwnStoken(e.user_id), {
+          uid: e.uid, game: e.game || 'gs', stuid
+        })
+        if (sk?.stuid) {
+          this.cookies = `stuid=${sk.stuid};stoken=${sk.stoken};ltoken=${sk.ltoken || ''}`
+          if (sk.mid) this.cookies += `;mid=${sk.mid}`
         }
-      } catch {}
+      }
       if (!this.cookies) this.cookies = e.cookie
       this.userId = String(e.user_id)
       this.isOs = false

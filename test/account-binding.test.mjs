@@ -95,4 +95,11 @@ check('SK 未保存时明确提示部分完成', await app._bindSkCK(event, logi
 fs.unlinkSync(file)
 check('扫码完成后才返回成功', await app._bindSkCK(event, login) === true &&
   replies.at(-1).includes('扫码登录成功') && fs.readFileSync(file, 'utf8').includes(extra))
+// 扩展分区和共享 Users 行要么同时写成功，要么一起回滚。
+await sequelize.query("CREATE TRIGGER reject_extra BEFORE INSERT ON AxiuGamePreferences BEGIN SELECT RAISE(ABORT, 'reject extra'); END")
+const manual = await NoteUser.create('930019')
+await assert.rejects(manual.addRegUid('12345678', 'bh2'))
+check('扩展分区写失败时 Users 行一起回滚', !(await UserDB.find('930019')).games.bh2.uid)
+await sequelize.query('DROP TRIGGER reject_extra')
+
 finish()

@@ -11,9 +11,8 @@ import YAML from 'yaml'
 import lodash from 'lodash'
 import PassportApi from './mys/passportApi.js'
 import * as utils from './mys/passportUtils.js'
-import gsCfg from './stokenStore.js'
+import gsCfg, { gameOfRegion, selectStoken } from './stokenStore.js'
 import { buildV2Cookie } from '../components/mysCookie.js'
-import { gameOfRegion } from './mys/accountView.js'
 
 const plugin = 'Axiu-Plugin'
 const stokenPath = `./plugins/${plugin}/data/stoken/`
@@ -29,10 +28,11 @@ const stokenPath = `./plugins/${plugin}/data/stoken/`
  */
 function pickStokenKey (existing = {}, drafts = {}, game = '', uid = '') {
   const uidText = String(uid)
-  const findSame = pool => Object.keys(pool).find(key => String(pool[key]?.uid ?? '') === uidText && pool[key]?.game === game)
+  const findSame = pool => Object.keys(pool).find(key => String(pool[key]?.uid ?? key) === uidText &&
+    gameOfRegion(pool[key]?.region, pool[key]?.game) === game)
   const hit = findSame(existing) || findSame(drafts)
   if (hit) return hit
-  const plainTaken = pool => Object.keys(pool).some(key => key === uidText && pool[key]?.game !== game)
+  const plainTaken = pool => Object.hasOwn(pool, uidText)
   return (plainTaken(existing) || plainTaken(drafts)) ? `${game || 'unknown'}:${uidText}` : uidText
 }
 
@@ -186,7 +186,7 @@ export default class QrUser {
    * 读取 stoken 条目
    *
    * 跨游戏 UID 撞号时同一文件里可能有同 UID 的多个条目，而且可能分属不同米游社账号：
-   * 优先按 game + uid 精确匹配，其次按 stuid（账号级 stoken 共用），最后才按 uid 兜底（旧调用）。
+   * 已知 stuid 时限定账号，优先匹配 game + uid；仅未指定游戏的旧调用可按 uid 查找。
    * @param {string} userId QQ 号
    * @param {{uid?: string, game?: string, stuid?: string}} [selector]
    * @returns {object} 命中条目；未命中返回 `{}`
@@ -198,20 +198,7 @@ export default class QrUser {
       const uid = String(selector.uid ?? this.e?.uid ?? '')
       const game = selector.game ?? this.e?.game ?? ''
       const stuid = String(selector.stuid ?? this.e?.stuid ?? this.e?.sk?.get?.('stuid') ?? '')
-      const entries = Object.values(ck || {}).filter(v => v && typeof v === 'object' && v.stoken)
-      // 旧条目没有 game 字段：与账号视图同一口径按 region 推断（prod_* → sr，其余 → gs），
-      // 不能因为「没有 game」就认为它能匹配任意游戏
-      const entryGame = v => v.game || gameOfRegion(v.region || '')
-      // 1) game + uid 精确匹配（复合键撞号时能区分同 UID 的不同游戏；旧记录用推断出的游戏）
-      let hit = game && uid ? entries.find(v => String(v.uid ?? '') === uid && entryGame(v) === game) : null
-      // 2) 同账号 stuid：一个米游社账号多款游戏共用同一个 stoken；同 UID 撞号时也能区分账号
-      if (!hit && stuid) {
-        hit = entries.find(v => String(v.stuid ?? '') === stuid && (!uid || String(v.uid ?? '') === uid)) ||
-          entries.find(v => String(v.stuid ?? '') === stuid)
-      }
-      // 3) 调用方没给 game 时才按 uid 兜底；给了 game 就不能拿别的游戏的旧记录充数
-      if (!hit && uid && !game) hit = entries.find(v => String(v.uid ?? '') === uid)
-      return hit || {}
+      return selectStoken(ck, { uid, game, stuid }) || {}
     } catch (error) {
       return {}
     }

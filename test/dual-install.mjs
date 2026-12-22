@@ -1,4 +1,4 @@
-/** 在原版和转发版的隔离 TRSS 副本中各运行一次。两个进程之间只保留临时数据库。 */
+/** 在原版和转发版的隔离 TRSS 副本中各运行一次。进程之间只保留临时数据库。 */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -8,7 +8,7 @@ import { appRoot, importMod, installFrameworkStubs, tmpFile } from './_helper.mj
 const db = tmpFile('dual-install.db')
 if (!process.argv[2]) {
   fs.rmSync(db, { force: true })
-  for (const step of ['bind', 'restart']) {
+  for (const step of ['bind', 'restart', 'verify']) {
     const proc = spawnSync(process.execPath, [process.argv[1], step], { stdio: 'inherit', timeout: 60000 })
     if (proc.status !== 0) process.exit(1)
   }
@@ -38,6 +38,30 @@ const { default: GMysUser } = await importMod('../genshin/model/mys/MysUser.js')
 const { default: A } = await importMod('model/mys/NoteUser.js')
 const { bindCk } = await importMod('model/mys/ckBind.js')
 const qq = '10000002'
+// 独立的纯手动账号：原版 genshin 保存原神后，新游戏的选择仍须跨进程可读。
+const manual = '10000003'
+const rolesExtra = { bh3: '123456789', bh2: '12345678', wd: '123456789', pet: '123456789' }
+if (process.argv[2] === 'bind') {
+  const profile = await A.create(manual)
+  for (const [game, uid] of Object.entries(rolesExtra)) profile.addRegUid(uid, game, false)
+  await profile.save()
+  const legacy = await G.create(manual)
+  legacy.addRegUid('100000008', 'gs', false)
+  await legacy.save()
+} else {
+  const profile = await A.create(manual)
+  for (const [game, uid] of Object.entries(rolesExtra)) {
+    assert.equal(profile.getUid(game), process.argv[2] === 'restart' ? uid : '')
+  }
+  if (process.argv[2] === 'verify') {
+    console.log('新游戏手动登记删除后重启验证通过')
+    process.exit(0)
+  }
+  for (const [game, uid] of Object.entries(rolesExtra)) await profile.delRegUid(uid, game)
+  const legacy = await G.create(manual)
+  legacy.addRegUid('100000007', 'gs', false)
+  await legacy.save()
+}
 const before = await G.create(qq)
 if (process.argv[2] === 'bind') {
   assert.equal(Boolean(before.hasCk), false)

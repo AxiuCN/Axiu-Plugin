@@ -3,6 +3,7 @@
 import YAML from 'yaml'
 import fs from 'node:fs'
 import lodash from 'lodash'
+import { GAME_MAP } from '../components/games.js'
 
 const plugin = 'Axiu-Plugin'
 const _path = process.cwd()
@@ -52,6 +53,30 @@ function readStokenFile (file, { forUpdate = false } = {}) {
     if (forUpdate && err.code !== 'ENOENT') throw new Error('SK 记录读取失败，已保留原文件')
     return null
   }
+}
+
+/**
+ * sk 条目归属哪个游戏
+ *
+ * 优先用条目里的 `game`（`seachUid` 写入）；没有时回退旧判据：`prod_*` 前缀算星铁、其余算原神。
+ * 只靠前缀不行——绝区零的 region 也是 `prod_*`，会被误判成星铁。
+ * @param {string} [region] 区服标识（旧数据回退用）
+ * @param {string} [game] 条目里显式记录的游戏
+ * @returns {string}
+ */
+export function gameOfRegion (region = '', game = '') {
+  if (GAME_MAP[game]) return game
+  return /^prod_/.test(String(region)) ? 'sr' : 'gs'
+}
+
+// UID 只在游戏内唯一。已知米游社账号时，任何候选凭证都必须属于该账号。
+export function selectStoken (data, { game, uid, stuid } = {}) {
+  const account = String(stuid || '')
+  const entries = Object.entries(data || {}).filter(([, v]) =>
+    v?.stoken && (!account || String(v.stuid || '') === account))
+  const exact = uid && entries.find(([key, v]) =>
+    String(v.uid || key) === String(uid) && (!game || gameOfRegion(v.region, v.game) === game))
+  return exact?.[1] || (account ? entries[0]?.[1] : undefined)
 }
 
 class StokenStore {
@@ -197,7 +222,23 @@ class StokenStore {
     const dir = stokenDir()
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
 
-    const merged = { ...readStokenFile(file, { forUpdate: true }), ...data }
+    const merged = { ...readStokenFile(file, { forUpdate: true }) }
+    for (const [key, entry] of Object.entries(data)) {
+      // 旧版本可能同时写过纯键与复合键。只在新票确认同一账号、同一角色时去重。
+      if (entry?.game && entry.uid && entry.stuid) {
+        for (const [oldKey, old] of Object.entries(merged)) {
+          if (oldKey !== key && String(old?.uid || oldKey) === String(entry.uid) &&
+            String(old?.stuid) === String(entry.stuid) && gameOfRegion(old.region, old.game) === entry.game) {
+            delete merged[oldKey]
+          }
+        }
+      }
+      merged[key] = entry
+    }
+    this.writeStokenFile(file, merged)
+  }
+
+  writeStokenFile (file, merged) {
     const temp = `${file}.${process.pid}.tmp`
     try {
       fs.writeFileSync(temp, YAML.stringify(merged), { encoding: 'utf8', mode: 0o600 })
@@ -221,7 +262,8 @@ class StokenStore {
     const file = `${stokenDir()}${userId}.yaml`
     try {
       if (!fs.existsSync(file)) return false
-      const ck = YAML.parse(fs.readFileSync(file, 'utf8')) || {}
+      const ck = readStokenFile(file, { forUpdate: true })
+      if (!ck) return false
       const sameStuid = key => stuid !== '' && String(ck[key]?.stuid || '') === String(stuid)
       let targetKey = ''
       if (stuid !== '') {
@@ -243,8 +285,7 @@ class StokenStore {
       if (Object.keys(ck).length === 0) {
         fs.unlinkSync(file)
       } else {
-        // 保持 0600 权限写出
-        fs.writeFileSync(file, YAML.stringify(ck), { encoding: 'utf8', mode: 0o600 })
+        this.writeStokenFile(file, ck)
       }
       return true
     } catch {

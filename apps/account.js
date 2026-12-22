@@ -14,7 +14,8 @@ import { buildAccountView, resolveRow, resolveCurrentRow, listSkAccounts, toUidL
 import { deleteUid, deleteCk, deleteSk } from '../model/mys/accountOps.js'
 import { checkCkStatus } from '../model/mys/checkCkStatus.js'
 import { isValidUid } from '../components/mysFields.js'
-import { GAMES as GAME_LIST, GAME_MAP, gameAliasPattern, gameKeyOfAlias } from '../components/games.js'
+import { GAMES as GAME_LIST, GAME_MAP, gameKeyOfAlias } from '../components/games.js'
+import { RE_UID, RE_DEL, RE_BIND, RE_CK, RE_SK, RE_CHECK } from '../components/accountCommands.js'
 import { render } from '../components/render.js'
 import { LOG_PREFIX } from '../components/constants.js'
 
@@ -22,15 +23,6 @@ const QR_TIP = '请「#扫码登录」'
 const WARN = '⚠️ 以下内容包含账号凭据，请勿截图或转发；泄漏可能导致账号被盗。'
 /** 游戏展示名（缺失时回落 key） */
 const gameName = key => GAME_MAP[key]?.name || key
-/** 命令里可写的游戏名/别名（来自注册表，长的优先） */
-const ALIAS_RE = gameAliasPattern()
-/** #uid / #uidN */
-const RE_UID = new RegExp(`^#(${ALIAS_RE})?uid(\\d*)$`, 'i')
-/** #删除uidN / #删除ckN / #删除skN（兼容原版的空格/加号写法与「解绑」别名） */
-const RE_DEL = new RegExp(`^#(${ALIAS_RE})?(删除|解绑)(uid|ck|sk|stoken)[\\s+]*(\\d*)$`, 'i')
-/** #绑定uid 123456789 / #绑定 123456789（数字位数放宽到 6~12 是为了给格式提示而不是静默） */
-const RE_BIND = new RegExp(`^#(${ALIAS_RE})?绑定(uid)?[\\s+]*(\\d{6,12})$`, 'i')
-
 /**
  * 账号命令的游戏分区：显式游戏名/别名 > 框架或 gamePrefix 设的 `e.game` > 原神
  * @param {object} e 事件
@@ -51,12 +43,12 @@ export class accountManager extends plugin {
       event: 'message',
       priority: -10000,
       rule: [
-        { reg: new RegExp(`^#(${ALIAS_RE})?(我的|查看)(ck|cookie)$`, 'i'), fnc: 'myCk', permission: 'all', log: true },
-        { reg: new RegExp(`^#(${ALIAS_RE})?(我的|查看)(sk|stoken)$`, 'i'), fnc: 'mySk', permission: 'all', log: true },
+        { reg: RE_CK, fnc: 'myCk', permission: 'all', log: true },
+        { reg: RE_SK, fnc: 'mySk', permission: 'all', log: true },
         { reg: RE_UID, fnc: 'uidCmd', permission: 'all', log: true },
         { reg: RE_DEL, fnc: 'delCmd', permission: 'all', log: true },
         { reg: RE_BIND, fnc: 'bindUid', permission: 'all', log: true },
-        { reg: new RegExp(`^#(${ALIAS_RE})?检查\\s*c(oo)?k(ie)?\\s*(状态)?$`, 'i'), fnc: 'checkCk', permission: 'all', log: true }
+        { reg: RE_CHECK, fnc: 'checkCk', permission: 'all', log: true }
       ]
     })
   }

@@ -10,6 +10,7 @@ import BaseModel, { invalidateGenshin } from './BaseModel.js'
 import MysUser from './MysUser.js'
 import MysUtil from './MysUtil.js'
 import { UserDB } from '../db/index.js'
+import { extraGames } from '../db/UserDB.js'
 
 export default class NoteUser extends BaseModel {
   constructor (qq, { cache = true } = {}) {
@@ -115,8 +116,12 @@ export default class NoteUser extends BaseModel {
       this.db = await UserDB.find(this.qq, 'qq', transaction)
     }
     await this.initMysUser()
-    this._games = this.db.games
+    this._games = await this.db.loadGames(transaction)
     this._map = false
+    // 原版可能同时解绑了 CK。恢复偏好后，只保留仍有角色或手动登记的主 UID。
+    for (const game of extraGames) {
+      if (this._games[game]?.uid) this.reselectUid(game)
+    }
     if (this.db.isNewRecord && !transaction) await this.save()
   }
 

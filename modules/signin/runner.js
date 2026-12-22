@@ -68,6 +68,7 @@ export async function signUser ({ qq, user = null, config = {} }) {
   /** 本轮已确认 sk/CK 换票失败的账号（短路用） */
   const broken = new Set()
 
+  const regionsByAccount = new Map()
   const gamesConfig = config.games || {}
   for (const game of GAMES) {
     if (gamesConfig[game] === false) continue
@@ -88,7 +89,10 @@ export async function signUser ({ qq, user = null, config = {} }) {
       let region = ''
       if (game === 'gs') region = getServer(uid)
       else if (PREFIX_REGION_GAMES.has(game)) region = getSrServer(uid)
-      else region = await ensureGameRegion({ game, uid, ck: mys.ck })
+      else {
+        if (!regionsByAccount.has(mys.ltuid)) regionsByAccount.set(mys.ltuid, new Map())
+        region = await ensureGameRegion({ game, uid, ck: mys.ck, regions: regionsByAccount.get(mys.ltuid) })
+      }
       if (!region) {
         bucket.failed.push({ uid, message: '未取得区服信息', retcode: null })
         continue

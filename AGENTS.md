@@ -66,6 +66,8 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 待办与审核跟踪（第四轮 12 项、修复分批、未定口径） | [`docs/待办-审核跟踪.md`](docs/待办-审核跟踪.md) |
 | 部署环境、盘符映射、本机工作区（**不入库**） | `docs/private/`（新克隆上不存在） |
 
+账号兼容性回归需要同时检查 `components/accountCommands.js` 的完整命令匹配、`model/stokenStore.js` 的跨游戏选票，以及 `Users.games` 与 `AxiuGamePreferences` 的事务写入。与原版和转发版分别跑 `test/dual-install.mjs`。
+
 ## 约定
 
 1. **ESM** — 全部 `import`/`export`
