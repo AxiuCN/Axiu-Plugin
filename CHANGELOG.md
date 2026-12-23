@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.2
+
+- **修复剧诗第 9 幕等敌人过多导致幕头错位**（`resources/challenge/GS/role.html` / `role.css`）：幕头敌人图标最多显示 6 个，超出部分显示 `+N` 计数；标题与敌人图标不收缩、不折行，图标固定 40px，避免「第 N 幕」被挤成两行压到完成时间上。
+- **统一跨游戏 SK 选取与账号兼容**（`components/accountCommands.js` / `model/stokenStore.js` / `model/qrUser.js` 等）：跨游戏同 UID 时按 `stuid` 与游戏定位 SK；同步保存新游戏的手动登记与主 UID、保留区服补拉结果；账号命令匹配抽到 `accountCommands.js`，`gamePrefix` 只改写真实存在的账号命令（`!签到` 等不再被改写）；修复旧账号重绑、删除与新游戏兼容问题。
+- 测试：`challenge-template` 增至 63 条（9 个敌人最多渲染 6 个图标 + `+3`、恰好 6 个无计数、防挤压 CSS 静态断言）；`other-games` 等账号与 SK 回归同步；全量 67 套通过。
+
 ## 3.1.1
 
 - **修复 3.1.0 审核问题**：新游戏命令前缀不再改写签到命令（`!签到` 等不再变成不存在的 `#崩三签到`）；`#检查ck状态` 只在旧游戏中选 UID 有效的角色做深度校验，不再拿新游戏 UID 顶替。

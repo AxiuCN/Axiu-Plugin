@@ -109,9 +109,17 @@ body {
 }
 
 /* 幕头的敌人图标：官方那里是「敌人详情」按钮（点击开弹窗），
-   静态图直接排图标并推到卡片右上角（40 见方，同卡片里的小头像） */
+   静态图直接排图标并推到卡片右上角（40 见方，同卡片里的小头像）。
+   模板最多排 6 个，超过的用 +N 计数，保证标题不被挤压换行；
+   图标写死 flex-basis 不让 flex 压扁，标题不收缩不折行 */
+#container .role-combat-detail-round-content .round-item > h2 > p {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 #container .role-combat-detail-round-content .round-item > h2 .enemy-icon {
   margin-left: auto;
+  flex-shrink: 0;
 }
 
 #container .role-combat-detail-round-content .round-item > h2 .enemy-icon > img {
@@ -119,6 +127,13 @@ body {
   height: 40px;
   margin-left: 8px;
   border-radius: 50%;
+  flex: 0 0 40px;
+}
+
+#container .role-combat-detail-round-content .round-item > h2 .enemy-icon > p.enemy-more {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  white-space: nowrap;
 }
 
 /* 辉彩祝福：官方内容区顶部那段 24 的间距是留给富文本说明的，

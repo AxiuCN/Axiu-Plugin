@@ -104,6 +104,24 @@ check('有敌人时渲染出敌人图标容器', String(withEnemy.html || '').in
 check('渲染出官方演出回顾面板与参演名单',
   withEnemy.ok && withEnemy.html.includes('role-combat-detail-top-panel') && withEnemy.html.includes('role-combat-detail-round-content'))
 
+// 敌人图标过多（2026.12期第 9 幕有 9 个）：幕头只能排 6 个，其余显示 +N，避免标题被挤压折行
+const manyEnemyList = Array.from({ length: 9 }, (_, i) => `/meta-gs/enemy-${i}.webp`)
+const manyEnemy = renderTpl(roleTpl, mkRoleData([mkRound({ enemies: manyEnemyList })]))
+check('9 个敌人时渲染成功', manyEnemy.ok, manyEnemy.error)
+check('敌人图标最多渲染 6 个',
+  manyEnemy.ok && (String(manyEnemy.html).match(/\/meta-gs\/enemy-\d\.webp/g) || []).length === 6,
+  String(manyEnemy.html).match(/\/meta-gs\/enemy-\d\.webp/g)?.join(',') || '')
+check('超出部分显示 +N 计数',
+  manyEnemy.ok && manyEnemy.html.includes('class="enemy-more"') && manyEnemy.html.includes('>+3<'), '')
+const sixEnemy = renderTpl(roleTpl, mkRoleData([mkRound({ enemies: manyEnemyList.slice(0, 6) })]))
+check('恰好 6 个敌人时不显示计数',
+  sixEnemy.ok && !sixEnemy.html.includes('class="enemy-more"') &&
+  (String(sixEnemy.html).match(/\/meta-gs\/enemy-\d\.webp/g) || []).length === 6, '')
+const roleCss = fs.readFileSync(path.join(resRoot, 'GS', 'role.css'), 'utf8')
+check('幕头标题与敌人图标不再被 flex 压缩',
+  /round-item > h2 > p \{[^}]*flex-shrink: 0[^}]*white-space: nowrap/.test(roleCss) &&
+  /enemy-icon > img \{[^}]*flex: 0 0 40px/.test(roleCss), '')
+
 const noEnemy = renderTpl(roleTpl, mkRoleData([mkRound({ enemies: [] })]))
 check('无敌人时渲染成功（修复前抛 Cannot read properties of undefined）', noEnemy.ok, noEnemy.error)
 check('无敌人时不渲染敌人图标容器', noEnemy.ok && !noEnemy.html.includes('class="enemy-icon"'))

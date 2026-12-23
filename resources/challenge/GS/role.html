@@ -162,10 +162,14 @@
           <div class="flower-icon" data-v-01e78b74><img src="{{_res_path}}challenge/GS/images/{{round.medal ? 'active-medal-icon.adecbf75.png' : 'default-medal-icon.2694044b.png'}}" alt="" data-v-01e78b74></div>
           <p data-v-01e78b74>{{if round.isTarot}}<span data-v-01e78b74>圣牌挑战</span> <span data-v-01e78b74>{{round.tarot}}</span>{{else}}第 <span data-v-01e78b74>{{round.roundId}}</span> 幕{{/if}}</p>
           {{if round.enemies && round.enemies.length}}
+          {{set enemyShown = round.enemies.slice(0, 6)}}
           <div class="enemy-icon" data-v-01e78b74>
-            {{each round.enemies icon}}
+            {{each enemyShown icon}}
             <img src="{{icon}}" alt="" data-v-01e78b74>
             {{/each}}
+            {{if round.enemies.length > enemyShown.length}}
+            <p class="enemy-more" data-v-01e78b74>+{{round.enemies.length - enemyShown.length}}</p>
+            {{/if}}
           </div>
           {{/if}}
         </h2>
