@@ -161,6 +161,15 @@ check('奇妙助益有数据时渲染该区块', withBuffCards.ok && withBuffCar
 const noFight = renderTpl(roleTpl, mkRoleData([mkRound()]))
 check('战斗统计照常渲染', noFight.ok && noFight.html.includes('最高伤害输出'))
 
+// 主角元素随账号共鸣变化：接口 role_combat 的每个角色条目带 element（Pyro/Electro/...），
+// 角色卡必须优先用本次条目上的元素，而不是 miao 的默认「风主」
+const roleTraveler = renderTpl(roleTpl, mkRoleData([mkRound({
+  team: [{ id: 10000052, level: 90, type: 1, tag: '', image: '', elemIcon: 'elemicon-pyro.png' }]
+})]))
+check('剧诗角色卡优先用本次条目的接口元素',
+  roleTraveler.ok && roleTraveler.html.includes('elemicon-pyro.png') && !roleTraveler.html.includes('elem-fire.png'),
+  roleTraveler.error)
+
 // 官方战斗统计的左侧头像是接口的 avatar_icon；数据层只给 id 时必须回落 avatars 映射，
 // 否则三项统计会渲染出没有头像的「空壳」（实际踩过）
 const statNoIcon = renderTpl(roleTpl, (() => {
@@ -208,6 +217,16 @@ const hasCell = (r, title) => r.ok && r.html.includes(`>${title}</span>`)
 check('完整数据里两个统计格都在', hasCell(hardFull, '最强一击') && hasCell(hardFull, '最高总伤害'))
 check('完整数据里渲染出队伍与赋光之人',
   hardFull.ok && hardFull.html.includes('avatar-item') && hardFull.html.includes('plus-role-title'))
+
+// 危战角色卡同理：队伍条目带接口 element，优先于 avatars 映射里的默认元素
+const hardTravelerData = mkHardData({
+  team: [{ id: 10000052, level: 90, cons: 2, elemIcon: 'elemicon-pyro.png' }]
+}, { plus: [] })
+hardTravelerData.avatars[10000052].elemIcon = 'elemicon-anemo.png'
+const hardTraveler = renderTpl(hardTpl, hardTravelerData)
+check('危战角色卡优先用本次条目的接口元素',
+  hardTraveler.ok && hardTraveler.html.includes('elemicon-pyro.png') && !hardTraveler.html.includes('elemicon-anemo.png'),
+  hardTraveler.error)
 
 const hardNoBest = renderTpl(hardTpl, mkHardData({ topHit: null, topTotal: null }))
 check('最强一击/最高总伤害都为空时渲染成功', hardNoBest.ok, hardNoBest.error)
@@ -363,7 +382,7 @@ check('blings 缺失时回落 avatars[].is_plus',
   /if \(!plusIds\.length && !noPlusIds\.length\)/.test(querySrc))
 check('赋光头像收集覆盖全部 blings',
   /for \(const b of \(rawData\.blings \|\| \[\]\)\)/.test(querySrc) &&
-  /if \(b\?\.avatar_id\) avatarIds\.add\(b\.avatar_id\)/.test(querySrc))
+  /if \(b\?\.avatar_id\) \{[\s\S]{0,80}?avatarIds\.add\(b\.avatar_id\)/.test(querySrc))
 check('模板渲染 is_plus 与其余两段赋光',
   /hard\.plus && hard\.plus\.length/.test(hardSrc) && /hard\.noPlus && hard\.noPlus\.length/.test(hardSrc))
 // 赋光是单人模式的概念：多人模式（含「多人没成绩、只有单人 blings」）不能再串出来
@@ -371,5 +390,14 @@ check('赋光只在单人模式下渲染',
   /const plusVisible = mdKey === 'single'/.test(querySrc) &&
   /const plus = plusVisible \?/.test(querySrc) &&
   /const noPlus = plusVisible \?/.test(querySrc))
+
+// 主角（或任何元素随玩法变化的角色）以接口条目上的 element 为准，不能用 miao 的默认风元素
+check('剧诗/危战角色数据取接口 element 并转元素图标',
+  /elemIcon: apiElemIcon\(a\.element\)/.test(querySrc) &&
+  /elemIcon: apiElemIcon\(t\.element\)/.test(querySrc) &&
+  /const elem = apiElemKey\(info\.elem\) \|\| char\.elem/.test(querySrc))
+check('剧诗/危战角色卡优先用条目元素图标',
+  /m\.elemIcon \|\| char\.elemIcon/.test(roleSrc) &&
+  /m\.elemIcon \|\| c\.elemIcon/.test(hardSrc))
 
 finish()

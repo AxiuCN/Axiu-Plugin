@@ -126,6 +126,27 @@ const ELEM_ICON = {
   cryo: 'elemicon-cryo.png'
 }
 
+/**
+ * 接口返回的元素名（Pyro / Hydro / ...）转内部 key；不认识时返回空串。
+ * 主角的元素随玩家当前共鸣变化，接口每个角色条目都带 element，不能只靠 miao 的默认「风主」。
+ * @param {string} element
+ * @returns {string}
+ */
+function apiElemKey (element) {
+  const key = String(element || '').toLowerCase()
+  return ELEM_ICON[key] ? key : ''
+}
+
+/**
+ * 接口元素名 → 元素图标文件名
+ * @param {string} element
+ * @returns {string}
+ */
+function apiElemIcon (element) {
+  const key = apiElemKey(element)
+  return key ? ELEM_ICON[key] : ''
+}
+
 /** 官方稀有度底图：4★ / 5★，以及 105 档（联动/特殊角色专用，官方 image module 1608） */
 const STAR_BG = {
   4: 'roleStarBg4.7a6c5841.png',
@@ -165,6 +186,9 @@ function buildAvatarsMap (ids, infoMap = {}) {
       if (!faceUrl) {
         faceUrl = `https://enka.network/ui/UI_AvatarIcon_${char.id}.png`
       }
+      // 主角等随玩法变化元素的角色：角色列表里每条都带 element（Pyro / Electro / ...），
+      // 优先用接口给出的元素，缺省才回落 miao 的默认元素（否则主角永远显示成风主）
+      const elem = apiElemKey(info.elem) || char.elem || 'anemo'
       ret[id] = {
         id: char.id,
         name: char.name,
@@ -176,8 +200,8 @@ function buildAvatarsMap (ids, infoMap = {}) {
         starBg: SP_CHARACTER_ID.includes(Number(char.id))
           ? STAR_BG[105]
           : (STAR_BG[char.star || 4] || STAR_BG[4]),
-        elem: char.elem || 'anemo',
-        elemIcon: ELEM_ICON[char.elem] || '',
+        elem,
+        elemIcon: ELEM_ICON[elem] || '',
         level: info.level || 0,
         cons: info.cons || 0
       }
@@ -363,7 +387,9 @@ function buildRoleData (raw) {
           type,
           // 接口会带角色卡立绘（米游社出图就是用它），缺失时模板回落 face
           image: a.image || '',
-          tag: type === 2 ? '试用' : (type === 3 ? '助演' : '')
+          tag: type === 2 ? '试用' : (type === 3 ? '助演' : ''),
+          // 元素按本次出现为准（主角换元素后同一个 avatar_id 的元素会变）
+          elemIcon: apiElemIcon(a.element)
         }
       }),
       // 辉彩祝福：总等级 + 各祝福（等级 0 的置灰）
@@ -466,7 +492,13 @@ function buildHardData (raw, mode) {
       name: c.name || '',
       second: c.second || 0,
       monster: { icon: c.monster?.icon || '', level: c.monster?.level || 0 },
-      team: (c.teams || []).map(t => ({ id: t.avatar_id, level: t.level || 0, cons: t.rank || 0 })),
+      team: (c.teams || []).map(t => ({
+        id: t.avatar_id,
+        level: t.level || 0,
+        cons: t.rank || 0,
+        // 主角的元素随玩家共鸣变化，按接口条目上的 element 显示
+        elemIcon: apiElemIcon(t.element)
+      })),
       topHit: byType(1) || (bas[0] ? { id: bas[0].avatar_id, dps: bas[0].dps ?? 0 } : null),
       topTotal: byType(2) || (bas[1] ? { id: bas[1].avatar_id, dps: bas[1].dps ?? 0 } : null)
     }
@@ -709,7 +741,11 @@ export async function gsRoleCombatQuery (e) {
       for (const a of r.avatars || []) {
         if (a.avatar_id) {
           avatarIds.add(a.avatar_id)
-          charLevels[a.avatar_id] = { level: a.level || 0, cons: 0 }
+          charLevels[a.avatar_id] = {
+            level: a.level || 0,
+            cons: 0,
+            elem: apiElemKey(a.element) || charLevels[a.avatar_id]?.elem || ''
+          }
         }
       }
     }
@@ -810,7 +846,11 @@ export async function gsHardChallengeQuery (e) {
         for (const t of c.teams || []) {
           if (t.avatar_id) {
             avatarIds.add(t.avatar_id)
-            charLevels[t.avatar_id] = { level: t.level || 0, cons: t.rank || 0 }
+            charLevels[t.avatar_id] = {
+              level: t.level || 0,
+              cons: t.rank || 0,
+              elem: apiElemKey(t.element) || charLevels[t.avatar_id]?.elem || ''
+            }
           }
         }
         for (const ba of c.best_avatar || []) {
@@ -818,12 +858,22 @@ export async function gsHardChallengeQuery (e) {
         }
       }
     }
-    // 赋光之人（blings 里 is_plus，缺省回落 avatars）也要有头像
+    // 赋光之人（blings 里 is_plus，缺省回落 avatars）也要有头像；条目若带 element 顺便收进元素映射
+    const noteElem = (id, element) => {
+      const elem = apiElemKey(element)
+      if (!id || !elem) return
+      charLevels[id] = charLevels[id] || { level: 0, cons: 0 }
+      if (!charLevels[id].elem) charLevels[id].elem = elem
+    }
     for (const b of (rawData.blings || [])) {
-      if (b?.avatar_id) avatarIds.add(b.avatar_id)
+      if (b?.avatar_id) {
+        avatarIds.add(b.avatar_id)
+        noteElem(b.avatar_id, b.element)
+      }
     }
     for (const a of (rawData.avatars || [])) {
       if (a?.is_plus && a.avatar_id) avatarIds.add(a.avatar_id)
+      noteElem(a?.avatar_id, a?.element)
     }
     const avatars = buildAvatarsMap([...avatarIds], charLevels)
 

@@ -71,8 +71,8 @@
               {{if c.starBg}}<div class="gt-avatar-star-bg" data-v-1335dd8d><img src="{{_res_path}}challenge/GS/images/{{c.starBg}}" data-v-1335dd8d></div>{{/if}}
               <img class="gt-avatar-face" src="{{c.face}}" data-v-1335dd8d>
             </div>
-            {{if c.elemIcon}}
-            <div class="gt-avatar-left" data-v-1335dd8d><div class="gt-avatar-left-block" data-v-1335dd8d><img class="gt-avatar-elem" src="{{_res_path}}challenge/GS/images/{{c.elemIcon}}" data-v-1335dd8d></div></div>
+            {{if m.elemIcon || c.elemIcon}}
+            <div class="gt-avatar-left" data-v-1335dd8d><div class="gt-avatar-left-block" data-v-1335dd8d><img class="gt-avatar-elem" src="{{_res_path}}challenge/GS/images/{{m.elemIcon || c.elemIcon}}" data-v-1335dd8d></div></div>
             {{/if}}
           </div>
           {{if m.cons}}<div class="tw-absolute tw-right-0 tw-top-0 tw-h-[9px] tw-w-[9px] tw-rounded-bl-[2px] tw-bg-gt-g-grey-black-9 tw-text-center tw-text-[6px] tw-leading-[8px]" data-v-1335dd8d>{{m.cons}}</div>{{/if}}

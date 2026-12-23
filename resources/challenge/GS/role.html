@@ -181,8 +181,8 @@
           {{set char = avatars[m.id] || {} }}
           <div class="role-item" style="background:url({{_res_path}}challenge/GS/images/{{char.starBg || 'roleStarBg5.1ff411a0.png'}});background-size:100% 100%" data-v-01e78b74>
             <div class="avatar" style="background-image:url({{m.image || char.face}})" data-v-01e78b74></div>
-            {{if char.elemIcon}}
-            <img class="element" src="{{_res_path}}challenge/GS/images/{{char.elemIcon}}" alt="" data-v-01e78b74>
+            {{if m.elemIcon || char.elemIcon}}
+            <img class="element" src="{{_res_path}}challenge/GS/images/{{m.elemIcon || char.elemIcon}}" alt="" data-v-01e78b74>
             {{/if}}
             {{if m.tag}}
             <div class="tag {{m.tag === '试用' ? 'trial-tag' : 'support-tag'}}" data-v-01e78b74>{{m.tag}}</div>
