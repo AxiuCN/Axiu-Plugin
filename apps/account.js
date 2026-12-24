@@ -189,10 +189,14 @@ export class accountManager extends plugin {
     if (!match) return false
     const namedGame = gameKeyOfAlias(match[1] || '')
     const kind = match[3].toLowerCase() === 'stoken' ? 'sk' : match[3].toLowerCase()
-    const index = Number(match[4] || 0)
+    const index = match[4] ? Number(match[4]) : null
+    if (index === 0) {
+      await e.reply('序号从 1 开始，发送 #uid 查看当前列表')
+      return true
+    }
 
     // 注册 UID 必须点名：不带序号推不出「所属账号」
-    if (!index && kind === 'uid') {
+    if (index === null && kind === 'uid') {
       await e.reply('请带上序号，例如 #删除uid1\n发送 #uid 查看序号')
       return true
     }
@@ -200,11 +204,11 @@ export class accountManager extends plugin {
     const user = await NoteUser.create(e)
     // 带序号：删该分区第 N 条；不带序号：删「当前生效 UID 所属账号」——
     // 写了游戏名就只认这个分区，没写则按注册表顺序取第一个有主 UID 的游戏
-    const found = index
+    const found = index !== null
       ? await resolveRow(user, index, cmdGame(e, match[1] || ''))
       : await resolveCurrentRow(user, namedGame)
     if (!found) {
-      await e.reply(index
+      await e.reply(index !== null
         ? `${gameName(cmdGame(e, match[1] || ''))}分区序号不存在，发送 #uid 查看当前列表`
         : `当前没有生效账号，${QR_TIP}`)
       return true
