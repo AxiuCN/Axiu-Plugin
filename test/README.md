@@ -131,8 +131,8 @@ node test/dual-install.mjs        # 在原版、转发版 genshin 的隔离框�
 | `12-credential-group` | &我的sk / ！查看ck | 群里带前缀查看凭据只回复私聊提示 |
 | `13-check-cookie` | #星布检查ck状态 | 未登录时检查 CK 给出绑定引导 |
 | `14-delete-range` | ￥解绑uid+2 / &删除sk1 | 不存在的分区序号不能触发删除 |
-| `15-uid-collision` | 崩三与未定同号绑定、切换、删除 | 同号跨游戏切换和删除互不影响 |
-| `16-uid-repeat` | 崩二重复绑定与解绑 | 短 UID 重复登记只保留一行 |
+| `15-uid-collision` | 崩三与未定同号绑定、切换、删除 | 同号跨游戏切换和删除互不影响，回读 SQLite 核对主 UID 与另一分区 |
+| `16-uid-repeat` | 崩二重复绑定与解绑 | 短 UID 重复登记只保留一行，登记另一个 UID 后切回首项并核对落库结果 |
 | `17-sk-legacy` | !删除sk1 | 顶层单条旧 SK 删除后文件消失 |
 | `18-sk-collision` | 未定与崩二同号 SK 分区删除 | 删除同号复合键保留另一账号的纯键 |
 
