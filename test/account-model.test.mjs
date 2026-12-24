@@ -272,6 +272,34 @@ console.log('=== 无序号删除：当前生效账号 ===')
   check('没有生效账号时返回 null', (await resolveCurrentRow(empty)) === null)
 }
 
+console.log('=== 删除命令：显式零序号不能回退到当前账号 ===')
+{
+  const { accountManager } = await importMod('apps/account.js')
+  const { MysUserDB } = await importMod('model/db/index.js')
+  const qq = '60017'
+  const ltuid = '96000017'
+  const uid = uidOf('1', ltuid)
+  ROLES[ltuid] = [{ game_biz: 'hk4e_cn', game_uid: uid }]
+  await bindCk({ user_id: qq }, ckOf(ltuid))
+  await stokenStore.saveBingStoken(qq, { [uid]: skEntry(ltuid, uid, 'cn_gf01') })
+  const app = new accountManager()
+  app.replyView = async () => {}
+  for (const msg of ['#删除sk0', '#删除sk00', '#删除ck0', '#原神解绑stoken+0', '#删除uid 0']) {
+    const replies = []
+    const handled = await app.delCmd({ user_id: qq, msg, reply: text => replies.push(text) })
+    check(`${msg} 拒绝并拦截下游`, handled === true && replies[0]?.includes('序号从 1 开始'))
+  }
+  check('原 SK 文件保留', stokenStore.getOwnStoken(qq)[uid]?.stuid === ltuid)
+  check('原 CK 和账号归属保留', (await MysUserDB.find(ltuid))?.ck === ckOf(ltuid) &&
+    (await UserDB.findByPk(qq)).ltuids === ltuid)
+
+  const event = { user_id: qq, reply: text => check(`意外的删除提示：${text}`, false) }
+  await app.delCmd({ ...event, msg: '#删除ck' })
+  check('省略序号仍删除当前 CK，保留 SK', !(await MysUserDB.find(ltuid)) && !!stokenStore.getOwnStoken(qq)[uid])
+  await app.delCmd({ ...event, msg: '#删除sk1' })
+  check('有效序号仍可删除 SK', !stokenStore.getOwnStoken(qq)[uid])
+}
+
 console.log('=== 删除命令的接线（静态约束） ===')
 {
   const appSrc = fs.readFileSync(path.join(pluginRoot, 'apps/account.js'), 'utf8')
