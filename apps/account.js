@@ -189,9 +189,11 @@ export class accountManager extends plugin {
     if (!match) return false
     const namedGame = gameKeyOfAlias(match[1] || '')
     const kind = match[3].toLowerCase() === 'stoken' ? 'sk' : match[3].toLowerCase()
-    const index = match[4] ? Number(match[4]) : null
-    if (index === 0) {
-      await e.reply('序号从 1 开始，发送 #uid 查看当前列表')
+    // 保留加号交给命令处理，避免残缺参数回退到当前账号或被下游插件再次处理。
+    const rawIndex = match[4].replace(/\s/g, '')
+    const index = rawIndex ? Number(rawIndex) : null
+    if (index !== null && (!Number.isSafeInteger(index) || index < 1)) {
+      await e.reply('序号从 1 开始，请填写数字或在数字前加一个 +。发送 #uid 查看当前列表')
       return true
     }
 
