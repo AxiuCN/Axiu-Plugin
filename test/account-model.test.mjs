@@ -342,6 +342,63 @@ console.log('=== 命令规则认游戏前缀（*uid / %uid 靠框架改写成 #�
   }
 }
 
+console.log('=== 删除 SK：同一 QQ 跨游戏同号，旧 SK 缺失游戏和区服 ===')
+{
+  const { accountManager } = await importMod('apps/account.js')
+  const { MysUserDB } = await importMod('model/db/index.js')
+  const app = new accountManager()
+  app.replyView = async () => {}
+  const uid = '123456789'
+  for (const [i, msg] of ['#删除sk1', '#删除sk'].entries()) {
+    const qq = String(60100 + i)
+    const a = String(96100000 + i)
+    const b = String(96200000 + i)
+    ROLES[a] = [{ game_biz: 'hk4e_cn', game_uid: uid }, { game_biz: 'hkrpg_cn', game_uid: '123456780' }]
+    ROLES[b] = [{ game_biz: 'hkrpg_cn', game_uid: uid }]
+    await bindCk({ user_id: qq }, ckOf(a))
+    await bindCk({ user_id: qq }, ckOf(b))
+
+    // B 的星铁旧票会被展示层归入原神。A 只有另一角色的票时，仍应按账号匹配。
+    const old = { uid, stuid: b, stoken: 'v2_b' }
+    const file = path.join(stokenDir, qq + '.yaml')
+    fs.writeFileSync(file, JSON.stringify(old))
+    const replies = []
+    const e = { user_id: qq, msg, reply: text => replies.push(text) }
+    check(`${msg} 目标无 SK 时拦截下游`, await app.delCmd(e) === true && replies[0]?.includes('没有绑定 sk'))
+    check(`${msg} 不删除同号旧票和任一 CK`, stokenStore.getOwnStoken(qq)[uid]?.stuid === b &&
+      !!(await MysUserDB.find(a)) && !!(await MysUserDB.find(b)))
+
+    stokenStore.saveBingStoken(qq, { '123456780': skEntry(a, '123456780', 'prod_gf_cn') })
+    check(`${msg} 目标有其他游戏的 SK 时正常删除`, await app.delCmd(e) === false)
+    const left = Object.values(stokenStore.getOwnStoken(qq))
+    check(`${msg} 仅保留 B 的旧票`, left.length === 1 && left[0].stuid === b)
+    check(`${msg} 只级联 A 的 CK 和归属`, !(await MysUserDB.find(a)) &&
+      (await MysUserDB.find(b))?.ck === ckOf(b) && (await UserDB.findByPk(qq)).ltuids === b)
+  }
+}
+
+console.log('=== 旧文件中票值相同也不能跨账号级联 ===')
+{
+  const qq = '60102'
+  const uid = '123456789'
+  const a = skEntry('96100002', uid, 'cn_gf01')
+  const b = skEntry('96200002', uid, 'prod_gf_cn')
+  stokenStore.saveBingStoken(qq, { [uid]: a, [`sr:${uid}`]: b })
+  const user = await NoteUser.create(qq)
+  await deleteSk(user, (await resolveRow(user, 1, 'gs')).row)
+  const left = Object.values(stokenStore.getOwnStoken(qq))
+  check('同票值但不同 stuid 的星铁条目保留', left.length === 1 && left[0].stuid === b.stuid)
+
+  // 旧接口不传 stuid 时，仅清理同票值且同样没有账号标记的条目。
+  stokenStore.saveBingStoken(qq, {
+    [uid]: { uid, stoken: b.stoken },
+    '123456780': { uid: '123456780', stoken: b.stoken }
+  })
+  check('兼容按 UID 删除未标记账号的旧票', stokenStore.deleteStokenEntry(qq, uid))
+  const kept = Object.values(stokenStore.getOwnStoken(qq))
+  check('两条无标记旧票一并删除，保留带账号的同票条目', kept.length === 1 && kept[0].stuid === b.stuid)
+}
+
 console.log('=== 删 sk 不越界销毁别人名下的 CK ===')
 {
   // QQ-A 持有 CK；QQ-B 只有同一个账号的 sk 条目（双绑 / 扫码后 CK 绑定被拒都会留下这种状态）
