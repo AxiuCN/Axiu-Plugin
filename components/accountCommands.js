@@ -5,7 +5,7 @@ const ALIAS_RE = gameAliasPattern()
 /** #uid / #uidN */
 const RE_UID = new RegExp(`^#(${ALIAS_RE})?uid(\\d*)$`, 'i')
 /** #删除uidN / #删除ckN / #删除skN（兼容原版的空格/加号写法与「解绑」别名） */
-const RE_DEL = new RegExp(`^#(${ALIAS_RE})?(删除|解绑)(uid|ck|sk|stoken)[\\s+]*(\\d*)$`, 'i')
+const RE_DEL = new RegExp(`^#(${ALIAS_RE})?(删除|解绑)(uid|ck|sk|stoken)([\\s+]*\\d*)$`, 'i')
 /** #绑定uid 123456789 / #绑定 123456789（数字位数放宽到 6~12 是为了给格式提示而不是静默） */
 const RE_BIND = new RegExp(`^#(${ALIAS_RE})?绑定(uid)?[\\s+]*(\\d{6,12})$`, 'i')
 
