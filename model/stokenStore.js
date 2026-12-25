@@ -249,7 +249,7 @@ class StokenStore {
   }
 
   /**
-   * 删除单个 stoken 条目（按账号 stuid + UID 定位，同 stoken / 同 stuid 的多个角色条目一并删除）
+   * 删除单个账号的 stoken 条目（按 stuid + UID 定位，同账号的多个角色条目一并删除）
    *
    * 跨游戏 UID 撞号时文件里会同时存在纯 UID 键与 `<game>:<uid>` 复合键，
    * 只凭 uid 可能命中另一个账号的条目，因此调用方应传 stuid（旧调用不传时按 uid 兜底）。
@@ -278,9 +278,10 @@ class StokenStore {
       const target = targetKey ? ck[targetKey] : null
       if (!target?.stoken) return false
       const targetStuid = String(target.stuid || '')
-      // 同 stoken（同一账号的多个游戏角色）或同 stuid 的条目一并删除；不能误删别的账号
+      // 仅当双方都是无账号标记的旧条目时才按票值归组。
       for (const key of Object.keys(ck)) {
-        if (ck[key]?.stoken === target.stoken || (targetStuid && String(ck[key]?.stuid || '') === targetStuid)) delete ck[key]
+        if (String(ck[key]?.stuid || '') !== targetStuid) continue
+        if (targetStuid || ck[key]?.stoken === target.stoken) delete ck[key]
       }
       if (Object.keys(ck).length === 0) {
         fs.unlinkSync(file)

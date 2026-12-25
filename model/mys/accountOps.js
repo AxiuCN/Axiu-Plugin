@@ -43,15 +43,15 @@ export async function deleteCk (user, row) {
  * @returns {Promise<void>}
  */
 export async function deleteSk (user, row) {
-  const view = await buildAccountView(user)
-  const stuid = row.stuid || findStuid(view, row)
+  // CK 行与 SK 行共用账号 ID。旧票缺少游戏标记时，按角色 UID 反查可能选中别的账号。
+  const stuid = row.source === 'ck' ? row.ltuid : row.stuid
   if (!stuid) throw new Error('该序号没有绑定 sk')
-
-  const acc = view.skAccounts.find(a => String(a.stuid) === String(stuid))
-  const anyUid = acc?.uids?.[0]?.uid
+  const view = await buildAccountView(user)
+  const acc = view.skAccounts.find(a => a.stuid === stuid)
+  if (!acc) throw new Error('该序号没有绑定 sk')
+  const anyUid = acc.uids[0]?.uid
   if (!anyUid) throw new Error('未找到 sk 条目，请重新扫码登录')
 
-  // 删 sk：按 stuid 定位账号（跨游戏同 UID 时不能只看 UID），同一 stoken 的多个角色条目会一并删除
   // 外部插件的 SK 交给下游删除，自有文件出错时不能继续删 CK。
   if (view.skSource === 'axiu' && !stokenStore.deleteStokenEntry(view.qq, anyUid, stuid)) {
     throw new Error('删除 sk 失败，已保留 CK，请稍后重试')
@@ -65,12 +65,4 @@ export async function deleteSk (user, row) {
   } else {
     logger?.warn(`${LOG_PREFIX}[账号管理] ltuid:${stuid} 的 CK 不在当前 QQ 名下，只删 sk 条目`)
   }
-}
-
-/** 在 sk 账号里按 uid + 游戏找 stuid（同 UID 跨游戏/跨账号时不能只凭 uid） */
-function findStuid (view, row) {
-  for (const acc of view.skAccounts) {
-    if (acc.uids.some(u => u.uid === row.uid && (!row.game || !u.game || u.game === row.game))) return acc.stuid
-  }
-  return ''
 }
