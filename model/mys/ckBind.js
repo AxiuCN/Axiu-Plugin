@@ -5,9 +5,8 @@
  *   setCkData → reqMysUid（补全该账号的角色）→ NoteUser.addMysUser → 查询池
  * 与上游的差别：不经过命令层，也不发「绑定成功 + 使用说明」那套文案——回执由调用方决定。
  */
-import NoteUser from './NoteUser.js'
+import NoteUser, { isCanonicalLtuid } from './NoteUser.js'
 import MysUser from './MysUser.js'
-import MysUtil from './MysUtil.js'
 import { sequelize } from '../db/index.js'
 import { invalidateGenshin } from './BaseModel.js'
 
@@ -19,8 +18,12 @@ import { invalidateGenshin } from './BaseModel.js'
  * @throws {Error} cookie 不完整、校验失败、账号已归属其他 QQ
  */
 export async function bindCk (e, ck) {
-  const ltuid = MysUtil.getLtuid(ck)
+  const ltuid = /(?:^|;)\s*ltuid=([^;]*)/.exec(ck)?.[1]?.trim()
   if (!ltuid) throw new Error('cookie 不完整（缺少 ltuid），请重新扫码')
+  if (!isCanonicalLtuid(ltuid)) throw new Error('cookie 的 ltuid 格式不正确，请重新扫码')
+  for (const [, id] of ck.matchAll(/(?:^|;)\s*(?:ltuid|account_id)(?:_v2)?=([^;]*)/g)) {
+    if (id.trim() !== ltuid) throw new Error('cookie 的账号信息不一致，请重新扫码')
+  }
 
   // create() 会复用查询中的实例，校验和写库只能改局部副本。
   const candidate = new MysUser(ltuid, { cache: false })
@@ -35,7 +38,7 @@ export async function bindCk (e, ck) {
     await draft.initDB(false, transaction)
     await candidate.db.saveDB(candidate, transaction)
     await draft.addMysUser(candidate, transaction)
-    if (!draft.mysUsers[ltuid]) {
+    if (draft.mysUsers[ltuid] !== candidate) {
       throw new Error('该米游社账号已绑定其他 QQ，需原绑定者发送 #删除ck 后才能转移')
     }
   })

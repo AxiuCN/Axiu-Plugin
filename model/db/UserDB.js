@@ -2,6 +2,7 @@ import lodash from 'lodash'
 import BaseModel, { ready, sequelize } from './BaseModel.js'
 import MysUtil from '../mys/MysUtil.js'
 import { gameKeys } from '../../components/games.js'
+import stokenStore from '../stokenStore.js'
 
 const { Types } = BaseModel
 
@@ -64,6 +65,12 @@ const COLUMNS = {
 }
 
 class UserDB extends BaseModel {
+  // afterSync 在 ready() 完成前执行，直接查询父类避免再次等待 ready()。
+  static async bindingsForRecovery (id) {
+    const [row] = await super.findAll({ attributes: ['ltuids'], where: { id }, raw: true })
+    return row && String(row.ltuids || '').split(',')
+  }
+
   static async findAll (...args) {
     await ready()
     return super.findAll(...args)
@@ -155,5 +162,6 @@ class UserDB extends BaseModel {
 }
 
 BaseModel.initDB(UserDB, COLUMNS)
+UserDB.afterSync(() => stokenStore.recoverRemovals(id => UserDB.bindingsForRecovery(id)))
 
 export default UserDB

@@ -5,7 +5,6 @@
  *   删 sk ：删 sk + 连带 CK + 查询池（角色一并消失）
  */
 import stokenStore, { selectStoken } from '../stokenStore.js'
-import { LOG_PREFIX } from '../../components/constants.js'
 
 /**
  * 删除手动注册的 UID
@@ -29,6 +28,7 @@ export async function deleteUid (user, row) {
  * @returns {Promise<void>}
  */
 export async function deleteCk (user, row) {
+  if (row.ambiguous) throw new Error('无法确认该角色的账号归属，已停止删除')
   if (row.source !== 'ck' || !row.ltuid) {
     throw new Error('该序号没有绑定 CK')
   }
@@ -42,24 +42,20 @@ export async function deleteCk (user, row) {
  * @returns {Promise<void>}
  */
 export async function deleteSk (user, row) {
+  if (row.ambiguous) throw new Error('无法确认该角色的游戏或账号归属，已停止删除，请先核对绑定')
   // CK 行与 SK 行共用账号 ID。旧票缺少游戏标记时，按角色 UID 反查可能选中别的账号。
   const stuid = row.source === 'ck' ? row.ltuid : row.stuid
   if (!stuid) throw new Error('该序号没有绑定 sk')
   // 视图能列出只有角色信息的旧记录。级联前须确认该账号确有票，外部来源也一样。
-  const file = await stokenStore.getUserStokenWithSource(user.qq)
-  if (!selectStoken(file?.data, { stuid })) throw new Error('该序号没有绑定 sk')
-
-  // 外部插件的 SK 交给下游删除，自有文件出错时不能继续删 CK。
-  if (file.source === 'axiu' && !stokenStore.deleteStokenEntry(user.qq, row.uid, stuid)) {
-    throw new Error('删除 sk 失败，已保留 CK，请稍后重试')
+  const own = stokenStore.getOwnStoken(user.qq, { forUpdate: true })
+  stokenStore.assertNoExternalCopy(user.qq, stuid)
+  if (!selectStoken(own, { stuid })) throw new Error('该序号没有绑定 sk')
+  const remove = () => {
+    if (!stokenStore.deleteStokenEntry(user.qq, row.uid, stuid)) {
+      throw new Error('删除 sk 失败，已保留 CK，请稍后重试')
+    }
   }
-
-  // 连带删 CK：只删「自己名下」那份记录。
-  // QQ 有 sk 条目不等于该账号的 CK 记在自己名下（双绑、或扫码后 CK 绑定被拒都会留下这种状态），
-  // 这种情况下只删 sk，不去销毁别人名下的账号记录。
-  if (user.mysUsers?.[stuid]) {
-    await user.delMysUser(stuid)
-  } else {
-    logger?.warn(`${LOG_PREFIX}[账号管理] ltuid:${stuid} 的 CK 不在当前 QQ 名下，只删 sk 条目`)
-  }
+  // 仅有 SK 时没有权力处理其他 QQ 名下的 CK。
+  if (!user.mysUsers?.[stuid]) return remove()
+  await stokenStore.removeWithAccounts(user.qq, stuid, remove, beforeCommit => user.delMysUser(stuid, beforeCommit))
 }

@@ -9,8 +9,13 @@ import lodash from 'lodash'
 import BaseModel, { invalidateGenshin } from './BaseModel.js'
 import MysUser from './MysUser.js'
 import MysUtil from './MysUtil.js'
-import { UserDB } from '../db/index.js'
+import { MysUserDB, UserDB, sequelize } from '../db/index.js'
 import { extraGames } from '../db/UserDB.js'
+
+const conflict = '账号归属不明确或记录不完整，请核对绑定后重试'
+// MysUsers 使用整数主键，Users.ltuids 则是文本，不能让不同写法指向同一份凭据。
+export const isCanonicalLtuid = id => /^[1-9]\d{3,9}$/.test(id)
+const ownerKey = id => String(id).trim().replace(/^0+(?=\d)/, '')
 
 export default class NoteUser extends BaseModel {
   constructor (qq, { cache = true } = {}) {
@@ -116,6 +121,15 @@ export default class NoteUser extends BaseModel {
       this.db = await UserDB.find(this.qq, 'qq', transaction)
     }
     await this.initMysUser()
+    // saveDB 只会写回有 CK 的账号。绑定、解绑前必须确认旧关联仍有效，不能顺手清掉悬空记录。
+    if (transaction && this.db.ltuids) {
+      const ids = this.db.ltuids.split(',')
+      if (!ids.every(isCanonicalLtuid)) throw new Error(conflict)
+      const rows = await MysUserDB.findAll({ attributes: ['ltuid', 'ck'], where: { ltuid: ids }, transaction })
+      if (rows.length !== ids.length || rows.some(row => !row.ck || row.ck !== this.mysUsers[row.ltuid]?.ck)) {
+        throw new Error(conflict)
+      }
+    }
     this._games = await this.db.loadGames(transaction)
     this._map = false
     // 原版可能同时解绑了 CK。恢复偏好后，只保留仍有角色或手动登记的主 UID。
@@ -322,13 +336,6 @@ export default class NoteUser extends BaseModel {
     const ltuid = mysUser?.ltuid
     if (!ltuid) return this.save(transaction)
 
-    // 自身已持有 → 覆盖更新（同一 QQ 重复绑定属正常更新 ck）
-    if (this.mysUsers[ltuid]) {
-      this.mysUsers[ltuid] = mysUser
-      this._map = false
-      return this.save(transaction)
-    }
-
     // 归属校验：账号已属于其他 QQ 时跳过挂载并告警（不阻断查询，仅防一个 CK 挂多个人）
     const owners = await NoteUser.findOwnersByLtuid(ltuid, transaction)
     const others = owners.filter(qq => qq != String(this.qq))
@@ -339,8 +346,11 @@ export default class NoteUser extends BaseModel {
       return
     }
 
+    // 同一 QQ 更新也要检查历史双绑，避免替另一方改写共享的账号行。
+    const updating = !!this.mysUsers[ltuid]
     this.mysUsers[ltuid] = mysUser
     this._map = false
+    if (updating) return this.save(transaction)
     MysUtil.eachGame(game => {
       const uid = mysUser.getUid(game)
       if (uid && !this.getGameDs(game).uid) this.setMainUid(uid, game, false)
@@ -350,15 +360,16 @@ export default class NoteUser extends BaseModel {
 
   /**
    * 查找持有该账号的 QQ（归属校验用）
-   * @param {string|number} ltuid 米游社通行证ID
+   * @param {string|number|string[]} ltuid 米游社通行证 ID，批量清理时一次核对所有归属
    * @returns {Promise<string[]>}
    */
   static async findOwnersByLtuid (ltuid, transaction) {
+    const ids = new Set([ltuid].flat().map(ownerKey))
     const owners = []
     try {
-      const dbs = await UserDB.findAll({ transaction })
+      const dbs = await UserDB.findAll({ attributes: ['id', 'ltuids'], transaction })
       for (const db of dbs) {
-        if ((db.ltuids || '').split(',').includes(String(ltuid))) owners.push(String(db.id))
+        if ((db.ltuids || '').split(',').some(id => ids.has(ownerKey(id)))) owners.push(String(db.id))
       }
     } catch (err) {
       // 绑定事务中的查询失败必须回滚两张表。独立调用保留原来的放行约定。
@@ -385,18 +396,46 @@ export default class NoteUser extends BaseModel {
   /**
    * 删除绑定账号（同时删除该账号记录）
    * @param {object|string|number} mysUser MysUser 实例或 ltuid
+   * @param {Function} [beforeCommit] 关联的 SK 文件操作，抛错时回滚数据库
    * @returns {Promise<void>}
    */
-  async delMysUser (mysUser = '') {
+  async delMysUser (mysUser = '', beforeCommit) {
     const ltuid = mysUser.ltuid || mysUser
-    if (ltuid && this.mysUsers[ltuid]) {
-      const mys = this.mysUsers[ltuid]
-      delete this.mysUsers[ltuid]
-      this._map = false
-      MysUtil.eachGame(game => this.reselectUid(game))
-      await mys.del()
+    if (!ltuid && !beforeCommit) return
+    return this.delMysUsers([ltuid], beforeCommit)
+  }
+
+  /** 同一 QQ 的多账号清理只保存一次主 UID 和扩展分区，失败不污染已缓存的用户。 */
+  async delMysUsers (ltuids, beforeCommit) {
+    const ids = [...new Set(ltuids.map(String))]
+    const accounts = ids.map(id => this.mysUsers[id])
+    if (!ids.length || accounts.some(mys => !mys?.ltuid)) throw new Error(conflict)
+    const draft = new NoteUser(this.qq, { cache: false })
+    await sequelize.transaction(async transaction => {
+      await draft.initDB(false, transaction)
+      const owners = await NoteUser.findOwnersByLtuid(ids, transaction)
+      if (owners.length !== 1 || owners[0] !== String(this.qq)) throw new Error(conflict)
+      for (const id of ids) {
+        if (!draft.mysUsers[id] || draft.mysUsers[id].ck !== this.mysUsers[id].ck) throw new Error(conflict)
+        delete draft.mysUsers[id]
+      }
+      draft._map = false
+      MysUtil.eachGame(game => draft.reselectUid(game))
+      for (const mys of accounts) await mys.backupQueries()
+      const removed = await MysUserDB.destroy({ where: { ltuid: ids }, transaction })
+      if (removed !== ids.length) throw new Error(conflict)
+      await draft.save(transaction)
+      await beforeCommit?.()
+    })
+
+    Object.assign(this, draft)
+    // 文件调用方会在异常时恢复 SK，提交后的缓存错误不能再触发回滚。
+    try {
+      await Promise.all(accounts.map(mys => mys.finishDelete()))
+      invalidateGenshin('user', this.qq)
+    } catch {
+      logger?.warn('[Axiu-Plugin][NoteUser] 账号已解绑，缓存待重建')
     }
-    await this.save()
   }
 
   /**

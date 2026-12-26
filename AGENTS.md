@@ -23,10 +23,10 @@ Axiu-Plugin — 阿修自用 Yunzai-Bot v3 插件，ESM（`"type": "module"`）�
 | 自动入群审核 | `apps/autoGroupApprove.js` | `request.group.add` | `accept()` | — |
 | 代发言 | `apps/proxySpeak.js` | `message` | `rule[]`（`#代`） | master |
 | 米游社过码 | `apps/captchaHandler.js` | `mys.req.err` | `handler[]` | — |
-| 扫码登录 | `apps/qrLogin.js` | `message` | `rule[]`（`#扫码` / `#刷新ck`），priority **-10000**（stoken 体系最前）；**账号类命令，不处理 `@`，只作用于发送者**。CK 与归属同事务提交，CK、SK 都成功后才广播 | all |
+| 扫码登录 | `apps/qrLogin.js` | `message` | `rule[]`（`#扫码` / `#刷新ck`），priority **-10000**（stoken 体系最前）；**账号类命令，不处理 `@`，只作用于发送者**。CK 与 SK 账号必须一致，CK 与归属同事务提交，CK、SK 都成功后才广播 | all |
 | 扫码互通 | `apps/bindInterop.js` | `message` | `rule[]`（`stoken=…` 串 / cookie 串，静默绑定、仅私聊，priority 400） | all |
 | 云游戏授权 | `apps/cloudQr.js` | `message` | `rule[]`（`#云游戏扫码(登录\|登陆)` 及云原神/星铁/绝区零写法），priority **-10000** | all |
-| 账号管理 | `apps/account.js` | `message` | `rule[]`（`#我的ck` / `#我的sk` / `#uid` / `#uidN`（仅 SK 时提示先登记） / `#绑定uid` / `#删除uidN`（含 `#删除uid 1`、`#解绑uidN`）/ `#删除ck\|sk [N]`（不带序号删当前生效账号，按账号 ID 确认有非空 SK 后才级联，拒绝零序号、空加号和重复加号） / `#检查ck状态`；均带可选游戏组 `#`原神 / `*`星铁 / `%`绝区零 / `!`崩三 / `¥`崩二 / `&`未定 / `，`星布（也可写中文名），序号按分区），priority **-10000** | all |
+| 账号管理 | `apps/account.js` | `message` | `rule[]`（`#我的ck` / `#我的sk` / `#uid` / `#uidN`（仅 SK 时提示先登记） / `#绑定uid` / `#删除uidN`（含 `#删除uid 1`、`#解绑uidN`）/ `#删除ck\|sk [N]`（不带序号删当前生效账号，归属明确、同账号有非空自有 SK 且无外部副本时才级联，删除命令不向下游传递，拒绝零序号、空加号和重复加号） / `#检查ck状态`；均带可选游戏组 `#`原神 / `*`星铁 / `%`绝区零 / `!`崩三 / `¥`崩二 / `&`未定 / `，`星布（也可写中文名），序号按分区），priority **-10000** | all |
 | 新游戏命令前缀 | `apps/gamePrefix.js` | `message` | `accept()`（`! ¥ & ，` 与中文名 → `#崩三/#崩二/#未定/#星布` 并设 `e.game`，只改写 Axiu 命令） | — |
 | 体力查询 | `apps/dailyNote.js` | `message` | `rule[]`（`#体力` / `#树脂` / `#星铁体力`；可用 `@` 查他人） | all |
 | 数据总览 | `apps/roleIndex.js` | `message` | `rule[]`（`#探索` / `#宝箱` / `#成就` / `#尘歌壶` / `#家园` / `#声望`，6 条 rule 共用 1 个 fnc；可用 `@` 查他人） | all |

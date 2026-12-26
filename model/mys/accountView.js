@@ -4,7 +4,7 @@
  * 视图与删除命令共用同一份数据与**分区序号**（`#uid` 图里每个游戏分区各自从 1 开始），
  * 与 genshin 原版一致：不带前缀的命令指原神分区，`*` / `%` 指星铁 / 绝区零分区。
  */
-import stokenStore, { gameOfRegion } from '../stokenStore.js'
+import stokenStore, { gameOfRegion, preferredStoken } from '../stokenStore.js'
 import { isValidUid } from '../../components/mysFields.js'
 import { GAMES as GAME_LIST } from '../../components/games.js'
 import { facePool, zzzFacePool, createFacePicker, miaoAssetUrl } from '../../components/miaoAssets.js'
@@ -30,22 +30,38 @@ function groupSkAccounts (data) {
     if (!stuid) continue
     let acc = map.get(stuid)
     if (!acc) {
-      acc = { stuid, stoken: String(st?.stoken || ''), mid: String(st?.mid || ''), ltoken: String(st?.ltoken || ''), uids: [] }
+      acc = { stuid, entries: [], uids: [] }
       map.set(stuid, acc)
     }
+    acc.entries.push(st)
     acc.uids.push({
       uid: String(st?.uid || key),
       game: gameOfRegion(st?.region, st?.game),
+      declaredGame: st?.game || '',
       region: st?.region || '',
       regionName: st?.region_name || ''
     })
   }
-  return [...map.values()].map((acc, i) => ({
-    index: i + 1,
-    ...acc,
-    isV2: acc.stoken.startsWith('v2_'),
-    canExchange: acc.stoken.startsWith('v2_') && !!acc.mid
-  }))
+  return [...map.values()].map(({ stuid, entries, uids }, i) => {
+    const ticket = preferredStoken(entries)
+    const stoken = typeof ticket.stoken === 'string' ? ticket.stoken.trim() : ''
+    const mid = typeof ticket.mid === 'string' ? ticket.mid.trim() : ''
+    const isV2 = stoken.startsWith('v2_')
+    return {
+      index: i + 1, stuid, stoken, mid, ltoken: String(ticket.ltoken || ''), uids,
+      isV2, canExchange: isV2 && !!mid
+    }
+  })
+}
+
+// 旧票仍按原规则显示。仅兼容没有登记或其他角色冲突的原神旧区服，prod_* 无法区分星铁和绝区零。
+function ambiguousSk (role, acc, user, skOnly) {
+  if (role.declaredGame === role.game ||
+    acc.uids.some(u => u.uid === role.uid && u.declaredGame === role.game)) return false
+  // 能由 CK 确认的角色会优先显示为 CK 行，余下的旧票不能用来连带删除这个账号。
+  if (role.declaredGame || !skOnly || user.mysUsers?.[acc.stuid]) return true
+  return !['cn_gf01', 'cn_qd01'].includes(role.region) ||
+    acc.uids.some(u => u.uid === role.uid && u.game !== role.game)
 }
 
 /**
@@ -73,7 +89,7 @@ export async function buildAccountView (user) {
       for (const uid of mys.uids?.[g.key] || []) {
         // 库里的历史数据可能留着空串 / 半截 uid（接口给过 game_uid: ''），这类行渲染出来就是空白行
         if (!isValidUid(uid, g.key)) continue
-        ckRows.push({ uid: String(uid), game: g.key, source: 'ck', ltuid: String(ltuid) })
+        ckRows.push({ uid: String(uid), game: g.key, source: 'ck', ltuid: String(ltuid), ambiguous: false })
       }
     }
   }
@@ -83,7 +99,11 @@ export async function buildAccountView (user) {
   for (const acc of skAccounts) {
     for (const u of acc.uids) {
       if (!isValidUid(u.uid, u.game)) continue
-      skRows.push({ uid: u.uid, game: u.game, source: 'sk', stuid: acc.stuid, skOnly: !user.hasUid(u.uid, u.game) })
+      const skOnly = !user.hasUid(u.uid, u.game)
+      skRows.push({
+        uid: u.uid, game: u.game, source: 'sk', stuid: acc.stuid, skOnly,
+        ambiguous: ambiguousSk(u, acc, user, skOnly)
+      })
     }
   }
 
@@ -98,10 +118,15 @@ export async function buildAccountView (user) {
 
   const rows = []
   for (const g of games) {
-    const seen = new Set()
+    const seen = new Map()
     const push = ds => {
-      if (seen.has(ds.uid)) return
-      seen.add(ds.uid)
+      const previous = seen.get(ds.uid)
+      if (previous) {
+        // CK 行有独立的账号归属。相同来源的多个账号争用一行时，不能由文件顺序决定删除谁。
+        if (previous.source === ds.source &&
+          (ds.ambiguous || previous.ltuid !== ds.ltuid || previous.stuid !== ds.stuid)) previous.ambiguous = true
+        return
+      }
       const game = gameMap.get(g.key)
       const item = {
         ...ds,
@@ -109,6 +134,7 @@ export async function buildAccountView (user) {
         no: game.uidList.length + 1,
         current: String(ds.uid) === g.currentUid
       }
+      seen.set(ds.uid, item)
       rows.push(item)
       game.uidList.push(item)
     }
