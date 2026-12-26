@@ -161,8 +161,11 @@ export default class DailyCache extends BaseModel {
 
   /** 取 list 长度最小的 key（长度有效范围 0-60） */
   async zMinKey (table) {
-    const keys = await redis.zRangeByScore(this.getTableKey(table, 'count'), 0, 60)
-    return keys[0]
+    return (await this.zAvailableKeys(table))[0]
+  }
+
+  async zAvailableKeys (table) {
+    return redis.zRangeByScore(this.getTableKey(table, 'count'), 0, 60)
   }
 
   /**
@@ -194,10 +197,10 @@ export default class DailyCache extends BaseModel {
    */
   async zDel (table, key, delCount = false) {
     key = key + ''
-    const check = redis.zScore(this.getTableKey(table, 'count'), key)
+    const check = await redis.zScore(this.getTableKey(table, 'count'), key)
     await redis.zRemRangeByScore(this.getTableKey(table), key, key)
     await this.zDisableKey(table, key, delCount)
-    return !!check
+    return check != null
   }
 
   /** 取各 key 的计数统计 */

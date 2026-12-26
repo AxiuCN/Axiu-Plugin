@@ -7,6 +7,7 @@ import { GAME_MAP } from '../components/games.js'
 
 const plugin = 'Axiu-Plugin'
 const _path = process.cwd()
+const pendingDeletes = new Set()
 
 /** stoken 目录：测试用 AXIU_STOKEN_DIR 重定向（自动补目录分隔符），生产不设该变量 */
 const stokenDir = () => {
@@ -71,14 +72,32 @@ export function gameOfRegion (region = '', game = '') {
 
 const hasStoken = entry => typeof entry?.stoken === 'string' && entry.stoken.trim().length > 0
 
+// 同账号各角色可能只有一条保存了完整凭据。票和 mid 必须来自同一条记录。
+export function preferredStoken (entries) {
+  return entries.find(v => hasStoken(v) && /^v2_\S/.test(v.stoken) &&
+    typeof v.mid === 'string' && v.mid.trim()) || entries.find(hasStoken) || entries[0]
+}
+
 // UID 只在游戏内唯一。已知米游社账号时，任何候选凭证都必须属于该账号。
 export function selectStoken (data, { game, uid, stuid } = {}) {
   const account = String(stuid || '')
   const entries = Object.entries(data || {}).filter(([, v]) =>
-    hasStoken(v) && (!account || String(v.stuid || '') === account))
-  const exact = uid && entries.find(([key, v]) =>
-    String(v.uid || key) === String(uid) && (!game || gameOfRegion(v.region, v.game) === game))
-  return exact?.[1] || (account ? entries[0]?.[1] : undefined)
+    v && (!account || String(v.stuid || '') === account))
+  if (uid) {
+    // 先定角色再选票。明确游戏的角色即使缺票，也不能借其他账号的同号旧票。
+    const matches = entries.filter(([key, v]) =>
+      String(v.uid || key) === String(uid) && (!game || gameOfRegion(v.region, v.game) === game)
+    ).map(([, v]) => v)
+    const explicit = matches.filter(v => game && v.game === game)
+    const roles = explicit.length ? explicit : matches
+    if (!account && roles.length > 1) {
+      const owner = String(roles[0].stuid || '')
+      if (!owner || roles.some(v => String(v.stuid || '') !== owner)) return undefined
+    }
+    const exact = preferredStoken(roles.filter(hasStoken))
+    if (exact) return exact
+  }
+  return account ? preferredStoken(entries.map(([, v]) => v).filter(hasStoken)) : undefined
 }
 
 class StokenStore {
@@ -115,8 +134,24 @@ class StokenStore {
    *  @param {string} userId
    *  @returns {object} 形如 `{ [uid]: {...} }`，没有则 `{}`
    */
-  getOwnStoken (userId) {
-    return readStokenFile(`${stokenDir()}${userId}.yaml`) || {}
+  getOwnStoken (userId, options) {
+    return readStokenFile(`${stokenDir()}${userId}.yaml`, options) || {}
+  }
+
+  // 只检查该 QQ 的外部副本，不能因自有文件存在而跳过下一来源。
+  assertNoExternalCopy (userId, stuid) {
+    if (process.env.AXIU_STOKEN_DIR && !process.env.AXIU_STOKEN_FALLBACK) return
+    for (const { id, dir } of externalStokenDirs()) {
+      let data
+      try {
+        data = readStokenFile(`${dir}${userId}.yaml`, { forUpdate: true })
+      } catch {
+        throw new Error(`无法检查 ${id} 的 SK，已停止删除，请先核对来源文件`)
+      }
+      if (selectStoken(data, { stuid })) {
+        throw new Error(`该账号在 ${id} 中还有 SK，请先在来源插件中按账号清理。本次未删除 SK 或 CK`)
+      }
+    }
   }
 
   /** 读取单个用户的 stoken 并给出命中来源
@@ -216,6 +251,7 @@ class StokenStore {
    */
   saveBingStoken (userId, data) {
     const file = `${stokenDir()}${userId}.yaml`
+    if (pendingDeletes.has(file)) throw new Error('SK 删除尚未完成，请稍后重试')
     if (lodash.isEmpty(data)) {
       fs.existsSync(file) && fs.unlinkSync(file)
       return
@@ -226,6 +262,13 @@ class StokenStore {
 
     const merged = { ...readStokenFile(file, { forUpdate: true }) }
     for (const [key, entry] of Object.entries(data)) {
+      const current = merged[key]
+      if (Object.hasOwn(merged, key) && (!entry?.stuid ||
+        String(current?.stuid || '') !== String(entry.stuid) ||
+        String(current?.uid || key) !== String(entry.uid || key) ||
+        gameOfRegion(current?.region, current?.game) !== gameOfRegion(entry.region, entry.game))) {
+        throw new Error('SK 记录归属冲突，已保留原文件')
+      }
       // 旧版本可能同时写过纯键与复合键。只在新票确认同一账号、同一角色时去重。
       if (entry?.game && entry.uid && entry.stuid) {
         for (const [oldKey, old] of Object.entries(merged)) {
@@ -241,12 +284,75 @@ class StokenStore {
   }
 
   writeStokenFile (file, merged) {
+    this.writeRaw(file, YAML.stringify(merged))
+  }
+
+  writeRaw (file, raw) {
     const temp = `${file}.${process.pid}.tmp`
     try {
-      fs.writeFileSync(temp, YAML.stringify(merged), { encoding: 'utf8', mode: 0o600 })
+      fs.writeFileSync(temp, raw, { encoding: 'utf8', mode: 0o600 })
       fs.renameSync(temp, file)
     } finally {
       fs.rmSync(temp, { force: true })
+    }
+  }
+
+  /** 所有账号在同一事务解绑，任取其一即可判断提交结果。硬链接保留原文件及权限。 */
+  async removeWithAccounts (userId, ltuid, remove, unlinkAccounts) {
+    const file = `${stokenDir()}${userId}.yaml`
+    if (!/^[1-9]\d*$/.test(ltuid) || pendingDeletes.has(file)) throw new Error('无法确认账号状态，已停止删除')
+    const undo = `${file}.${ltuid}.pending`
+    const before = fs.readFileSync(file)
+    let linked = false
+    try {
+      await unlinkAccounts(() => {
+        if (pendingDeletes.has(file) || !fs.readFileSync(file).equals(before)) throw new Error('SK 已变更，请重新查看账号列表')
+        try {
+          fs.linkSync(file, undo)
+          linked = true
+        } catch {
+          throw new Error('无法保留 SK 回滚文件，已停止删除并保留 CK，请检查目录权限和硬链接支持')
+        }
+        try { remove() } finally { pendingDeletes.add(file) }
+      })
+    } catch (error) {
+      if (linked) this.finishRemoval(file, undo, true)
+      throw error
+    }
+    if (linked) this.finishRemoval(file, undo, false)
+  }
+
+  finishRemoval (file, undo, restore) {
+    try {
+      // 删除尚未开始时两个名字仍指向同一文件，rename 不会移除另一个名字。
+      if (restore && (!fs.existsSync(file) || !fs.readFileSync(file).equals(fs.readFileSync(undo)))) {
+        fs.renameSync(undo, file)
+      } else fs.rmSync(undo)
+      pendingDeletes.delete(file)
+    } catch {
+      pendingDeletes.add(file)
+      throw new Error('SK 变更待恢复，请联系管理员核对账号并重启，暂勿重复操作')
+    }
+  }
+
+  /** 数据库初始化后核对中断的删除。已提交时只能清除备份，不能恢复旧凭据。 */
+  async recoverRemovals (loadBindings) {
+    if (process.env.AXIU_DB_STORAGE && !process.env.AXIU_STOKEN_DIR) return
+    const dir = stokenDir()
+    if (!fs.existsSync(dir)) return
+    for (const name of fs.readdirSync(dir)) {
+      const match = /^(.+)\.yaml\.([1-9]\d*)\.pending$/.exec(name)
+      if (!match) continue
+      const [, qq, ltuid] = match
+      const file = `${dir}${qq}.yaml`
+      pendingDeletes.add(file)
+      try {
+        const bindings = await loadBindings(qq)
+        if (!bindings) throw new Error('用户记录缺失')
+        this.finishRemoval(file, dir + name, bindings.includes(ltuid))
+      } catch {
+        logger.error('[Axiu-Plugin] SK 删除恢复未完成，请核对 stoken 目录的 pending 文件和数据库归属')
+      }
     }
   }
 
@@ -262,6 +368,7 @@ class StokenStore {
    */
   deleteStokenEntry (userId, uid, stuid = '') {
     const file = `${stokenDir()}${userId}.yaml`
+    if (pendingDeletes.has(file)) return false
     try {
       if (!fs.existsSync(file)) return false
       const ck = readStokenFile(file, { forUpdate: true })
@@ -271,10 +378,8 @@ class StokenStore {
         if (!stuid) return false
         target = selectStoken(ck, { stuid, uid })
       } else {
-        // 旧调用没有 stuid：纯 UID 键命中后校验 uid 字段，再兜底按条目里的 uid 找
-        const targetKey = (ck[uid] && String(ck[uid]?.uid ?? uid) === String(uid) ? String(uid) : '') ||
-          Object.keys(ck).find(k => String(ck[k]?.uid || '') === String(uid))
-        target = targetKey ? ck[targetKey] : null
+        // 旧调用缺少账号标记时，纯键也没有优先权。
+        target = selectStoken(ck, { uid })
       }
       if (!hasStoken(target)) return false
       const targetStuid = String(target.stuid || '')

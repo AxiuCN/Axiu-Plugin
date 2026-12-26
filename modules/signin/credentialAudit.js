@@ -154,11 +154,14 @@ export async function purgeOrphans (qqs = [], { loadUser = qq => NoteUser.create
   for (const raw of qqs) {
     const qq = String(raw)
     const user = await loadUser(qq)
-    const own = stokenStore.getOwnStoken(qq)
+    const own = stokenStore.getOwnStoken(qq, { forUpdate: true })
+    if (Object.values(own).some(entry => !entry?.stuid)) throw new Error('存在无法确认归属的 SK，请先核对账号')
     const ids = accountIds(user, own)
     if (!ids.accounts) continue
-    if (Object.keys(own).length) stokenStore.saveBingStoken(qq, {})
-    for (const ltuid of ids.ltuids) await user.delMysUser(ltuid)
+    const remove = () => stokenStore.saveBingStoken(qq, {})
+    if (!ids.ltuids.length) remove()
+    else if (!Object.keys(own).length) await user.delMysUsers(ids.ltuids)
+    else await stokenStore.removeWithAccounts(qq, ids.ltuids[0], remove, beforeCommit => user.delMysUsers(ids.ltuids, beforeCommit))
     done.push({ qq, accounts: ids.accounts })
     logger?.mark(`${LOG_PREFIX}[签到][清理] qq=${qq} SK=${ids.stuids.size} CK=${ids.ltuids.length} accounts=${ids.accounts}`)
   }

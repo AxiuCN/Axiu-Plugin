@@ -301,7 +301,7 @@ console.log('=== 删除命令：非法序号不能回退到当前账号 ===')
   await app.delCmd({ ...event, msg: '#删除ck' })
   check('省略序号仍删除当前 CK，保留 SK', !(await MysUserDB.find(ltuid)) && !!stokenStore.getOwnStoken(qq)[uid])
   const handled = await app.delCmd({ ...event, msg: '#删除sk + 1' })
-  check('加号后有有效序号仍可删除 SK 并放行下游', handled === false && !stokenStore.getOwnStoken(qq)[uid])
+  check('加号后有有效序号仍可删除 SK 并拦截下游', handled === true && !stokenStore.getOwnStoken(qq)[uid])
 }
 
 console.log('=== 删除命令的接线（静态约束） ===')
@@ -310,7 +310,6 @@ console.log('=== 删除命令的接线（静态约束） ===')
   check('带序号按分区取行', appSrc.includes("await resolveRow(user, index, cmdGame(e, match[1] || ''))"))
   check('ck/sk 不带序号走当前生效行', appSrc.includes('await resolveCurrentRow(user, namedGame)'))
   check('uid 不带序号仍然提示', appSrc.includes('请带上序号，例如 #删除uid1'))
-  check('删 sk 放行下游插件清副本', appSrc.includes('if (kind === \'sk\') return false'))
   check('删 uid/ck 不放行（避免误触其它插件的同名命令）', !appSrc.includes('if (kind !== \'sk\')'))
 }
 
@@ -369,7 +368,7 @@ console.log('=== 删除 SK：同一 QQ 跨游戏同号，旧 SK 缺失游戏和�
       !!(await MysUserDB.find(a)) && !!(await MysUserDB.find(b)))
 
     stokenStore.saveBingStoken(qq, { '123456780': skEntry(a, '123456780', 'prod_gf_cn') })
-    check(`${msg} 目标有其他游戏的 SK 时正常删除`, await app.delCmd(e) === false)
+    check(`${msg} 目标有其他游戏的 SK 时正常删除并拦截下游`, await app.delCmd(e) === true)
     const left = Object.values(stokenStore.getOwnStoken(qq))
     check(`${msg} 仅保留 B 的旧票`, left.length === 1 && left[0].stuid === b)
     check(`${msg} 只级联 A 的 CK 和归属`, !(await MysUserDB.find(a)) &&
@@ -421,8 +420,10 @@ console.log('=== 删除 SK：缺票不删 CK，同账号混合条目不依赖顺
       const file = path.join(dir, qq + '.yaml')
       fs.writeFileSync(file, raw)
       const handled = await app.delCmd({ user_id: qq, msg: '#删除sk1', reply: () => {} })
-      check(`混合记录 ${i} 用同账号其他角色的票级联并放行`, handled === false &&
-        !(await MysUserDB.find(id)) && !(await UserDB.findByPk(qq)).ltuids)
+      check(`混合记录 ${i} 只允许自有来源级联并拦截下游`, handled === true &&
+        (dir === fallback
+          ? (await MysUserDB.find(id))?.ck === ckOf(id) && (await UserDB.findByPk(qq)).ltuids === id
+          : !(await MysUserDB.find(id)) && !(await UserDB.findByPk(qq)).ltuids))
       check(`混合记录 ${i} 只清理自有文件`, dir === fallback
         ? fs.readFileSync(file, 'utf8') === raw
         : !fs.existsSync(file))
@@ -450,7 +451,9 @@ console.log('=== 旧文件中票值相同也不能跨账号级联 ===')
     [uid]: { uid, stoken: b.stoken },
     '123456780': { uid: '123456780', stoken: b.stoken }
   })
-  check('兼容按 UID 删除未标记账号的旧票', stokenStore.deleteStokenEntry(qq, uid))
+  check('无账号参数且跨游戏重号时拒绝删除', !stokenStore.deleteStokenEntry(qq, uid) &&
+    Object.keys(stokenStore.getOwnStoken(qq)).length === 3)
+  check('兼容按唯一 UID 删除未标记账号的旧票', stokenStore.deleteStokenEntry(qq, '123456780'))
   const kept = Object.values(stokenStore.getOwnStoken(qq))
   check('两条无标记旧票一并删除，保留带账号的同票条目', kept.length === 1 && kept[0].stuid === b.stuid)
 }

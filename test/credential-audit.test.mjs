@@ -37,9 +37,9 @@ function fakeUser (qq, ltuids = [], games = {}) {
     mysUsers: {},
     _games: games,
     deleted: [],
-    async delMysUser (mys) {
-      const ltuid = String(mys?.ltuid || mys)
-      if (user.mysUsers[ltuid]) {
+    async delMysUsers (ids, beforeCommit) {
+      beforeCommit?.()
+      for (const ltuid of ids) {
         delete user.mysUsers[ltuid]
         user.deleted.push(ltuid)
       }
@@ -129,6 +129,16 @@ console.log('=== 清理 ===')
   check('CK 账号逐个删除', user.deleted.join(',') === '3001,3002', user.deleted.join(','))
   check('Users 行与手动 UID 未动', JSON.stringify(user._games) === before)
   check('自有 SK 读取返回空', Object.keys(stokenStore.getOwnStoken(QQ.sk)).length === 0)
+}
+
+{
+  const qq = '10000777'
+  writeStoken(qq, { legacy: { uid: '123456789', stoken: 'v2_test' } })
+  const user = fakeUser(qq, ['3001'])
+  let refused = false
+  try { await audit.purgeOrphans([qq], { loadUser: async () => user }) } catch { refused = true }
+  check('未计入预览的无归属 SK 阻止整人清理', refused && !user.deleted.length &&
+    stokenStore.getOwnStoken(qq).legacy?.uid === '123456789')
 }
 
 console.log('=== 清理：无凭据的人 ===')

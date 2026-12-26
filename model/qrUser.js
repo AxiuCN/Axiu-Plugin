@@ -4,36 +4,31 @@
  */
 
 import fs from 'node:fs'
-import { pickUid } from '../components/mysFields.js'
+import path from 'node:path'
+import { isValidUid, pickUid } from '../components/mysFields.js'
 import { gameKeyOfBiz, cnGameBizList, usesRegionCache } from '../components/games.js'
 import { saveGameRegion } from './mys/gameRegion.js'
 import YAML from 'yaml'
-import lodash from 'lodash'
 import PassportApi from './mys/passportApi.js'
 import * as utils from './mys/passportUtils.js'
-import gsCfg, { gameOfRegion, selectStoken } from './stokenStore.js'
+import gsCfg, { gameOfRegion, preferredStoken, selectStoken } from './stokenStore.js'
 import { buildV2Cookie } from '../components/mysCookie.js'
 
 const plugin = 'Axiu-Plugin'
 const stokenPath = `./plugins/${plugin}/data/stoken/`
 
-/**
- * 选 stoken 写入键：同 game + uid 复用原键；纯 UID 键被别的游戏占着时用 `<game>:<uid>` 复合键。
- * 与 seachUid 的归档策略保持一致，防止 stoken() 写回时覆盖撞号的其它游戏条目。
- * @param {object} existing 已有的完整文件内容
- * @param {object} drafts 本次待写内容（同批次内继续判重）
- * @param {string} game
- * @param {string|number} uid
- * @returns {string}
- */
-function pickStokenKey (existing = {}, drafts = {}, game = '', uid = '') {
-  const uidText = String(uid)
-  const findSame = pool => Object.keys(pool).find(key => String(pool[key]?.uid ?? key) === uidText &&
-    gameOfRegion(pool[key]?.region, pool[key]?.game) === game)
-  const hit = findSame(existing) || findSame(drafts)
-  if (hit) return hit
-  const plainTaken = pool => Object.hasOwn(pool, uidText)
-  return (plainTaken(existing) || plainTaken(drafts)) ? `${game || 'unknown'}:${uidText}` : uidText
+/** 旧票的区服只能辅助同账号迁移。其他账号占用同一明确角色，或两个键都被占用时放弃整批。 */
+function pickStokenKey (existing, drafts, game, uid, stuid) {
+  let same
+  for (const pool of [existing, drafts]) {
+    for (const [key, row] of Object.entries(pool)) {
+      if (String(row?.uid ?? key) !== uid) continue
+      if (String(row?.stuid || '') === stuid) {
+        if (gameOfRegion(row.region, row.game) === game) same ||= key
+      } else if (row?.stuid && row.game === game) return ''
+    }
+  }
+  return same || [uid, `${game}:${uid}`].find(key => !Object.hasOwn(existing, key) && !Object.hasOwn(drafts, key))
 }
 
 export default class QrUser {
@@ -66,17 +61,7 @@ export default class QrUser {
    */
   async cookie (e, game = 'gs') {
     const { cookie } = await this.getCookie(e, game)
-    if (!cookie) return false
-
-    const wantedGame = e.game || game || ''
-    const stokens = this.getStoken(e.user_id, {
-      uid: this.e.uid || e.uid,
-      game: wantedGame,
-      stuid: this.e?.sk?.get?.('stuid') || e.sk?.get?.('stuid') || e.stuid || ''
-    })
-    if (!stokens) return true
-
-    if (!cookie.includes('login_ticket')) return false
+    if (!cookie?.includes('login_ticket')) return false
 
     const flot = await this.stoken(cookie, e, game)
     await utils.sleepAsync(1000)
@@ -147,38 +132,33 @@ export default class QrUser {
   /** 从 login_ticket 换取 stoken */
   async stoken (cookie, e, game = '') {
     this.e = e
-    const entryGame = e.game || game || ''
-    const datalist = this.getStoken(e.user_id, {
-      uid: e.uid,
-      game: entryGame,
-      stuid: e?.sk?.get?.('stuid') || e.stuid || ''
-    }) || {}
-    if (Object.keys(datalist).length > 0) return true
-
+    const entryGame = e.game || game || 'gs'
+    const uid = String(e.uid || '').trim()
+    if (!isValidUid(uid, entryGame)) return false
     const map = await utils.getCookieMap(cookie)
+    // 先核对票据与事件的账号，避免同号的旧 SK 让本次换票提前返回成功。
+    const ids = ['login_uid', 'ltuid_v2', 'ltuid', 'account_id_v2', 'account_id'].map(k => map.get(k)).filter(Boolean)
+    const stuid = ids[0]
+    if (!/^[1-9]\d*$/.test(stuid) || [...ids, e.sk?.get?.('stuid'), e.stuid].some(id => id && String(id) !== stuid)) return false
+    if (this.getStoken(e.user_id, { uid, game: entryGame, stuid }).stoken) return true
+
     let loginTicket = map?.get('login_ticket')
-    const loginUid = map?.get('login_uid') || map?.get('ltuid')
-
-    // V3 回退：从 MysCookie 文件读取 login_ticket
     if (!loginTicket) {
-      loginTicket = gsCfg.getBingCookie(e.user_id)?.login_ticket
+      const old = gsCfg.getBingCookie(e.user_id)
+      if (old?.ck === cookie) loginTicket = old.login_ticket
     }
+    if (!loginTicket) return false
 
-    const mhyapi = new PassportApi(this.e)
-    const res = await mhyapi.getData('bbsStoken', { loginUid, loginTicket })
-    if (res?.data) {
-      const existing = gsCfg.getOwnStoken(e.user_id) || {}
-      datalist[pickStokenKey(existing, datalist, entryGame, e.uid)] = {
-        stuid: map?.get('account_id'),
-        stoken: res.data.list[0].token,
-        ltoken: res.data.list[1].token,
-        uid: e.uid,
-        userId: e.user_id,
-        is_sign: true,
-        game: entryGame
-      }
-      gsCfg.saveBingStoken(e.user_id, datalist)
-    }
+    const mhyapi = new PassportApi({ user_id: e.user_id, uid, game: entryGame, stuid, cookie })
+    const res = await mhyapi.getData('bbsStoken', { loginUid: stuid, loginTicket })
+    const stoken = res?.data?.list?.[0]?.token
+    const ltoken = res?.data?.list?.[1]?.token
+    if (![stoken, ltoken].every(value => typeof value === 'string' && value.trim())) return false
+    const key = pickStokenKey(gsCfg.getOwnStoken(e.user_id), {}, entryGame, uid, stuid)
+    if (!key) return false
+    gsCfg.saveBingStoken(e.user_id, {
+      [key]: { stuid, stoken, ltoken, uid, userId: e.user_id, is_sign: true, game: entryGame }
+    })
     return true
   }
 
@@ -207,11 +187,12 @@ export default class QrUser {
   /** QR 登录/绑定 stoken 后查找游戏 UID 并保存 */
   async seachUid (data) {
     if (data?.data) {
+      const stuid = String(this.e.sk?.get('stuid') || this.e.stuid || '')
+      if (!/^[1-9]\d*$/.test(stuid)) return false
       let ltoken = ''
       let v2Sk
 
       if (this.e.sk) {
-        const stuid = this.e.sk.get('stuid') || this.e.stuid
         const mid = this.e.sk.get('mid') || ''
         ltoken = this.e.sk.get('ltoken') || ''
         if (this.e.sk.get('stoken')?.includes('v2_')) {
@@ -256,6 +237,8 @@ export default class QrUser {
         logger.warn(`[Axiu-Plugin] seachUid 未查到角色列表 uid=${this.e?.uid}，stoken 未保存`)
         return false
       }
+      const stoken = v2Sk?.data?.token?.token || this.e.sk?.get('stoken') || data.data.list?.[0]?.token
+      if (typeof stoken !== 'string' || !stoken.trim()) return false
       const uids = []
       const missing = []
       const datalist = {}
@@ -268,12 +251,13 @@ export default class QrUser {
           missing.push(s.game || 'unknown')
           continue
         }
-        if (s.region && usesRegionCache(s.game)) await saveGameRegion(s.game, uid, s.region)
+        const key = pickStokenKey(existing, datalist, s.game, uid, stuid)
+        if (!key) return false
         uids.push(s.region_name + ':' + uid)
-        datalist[pickStokenKey(existing, datalist, s.game, uid)] = {
-          stuid: this.e?.sk?.get('stuid') || this.e.stuid,
-          stoken: v2Sk?.data?.token?.token || this.e?.sk?.get('stoken') || data?.data?.list[0].token,
-          ltoken: this.e?.sk?.get('ltoken') || ltoken || data?.data?.list[1].token,
+        datalist[key] = {
+          stuid,
+          stoken,
+          ltoken: this.e.sk?.get('ltoken') || ltoken || data.data.list?.[1]?.token,
           mid: this.e?.sk?.get('mid') || v2Sk?.data?.user_info?.mid,
           uid,
           userId: this.e.user_id,
@@ -289,6 +273,9 @@ export default class QrUser {
       }
       if (!uids.length) return false
       await gsCfg.saveBingStoken(this.e.user_id, datalist)
+      for (const { game, uid, region } of Object.values(datalist)) {
+        if (region && usesRegionCache(game)) await saveGameRegion(game, uid, region)
+      }
       const msg = `${uids.join('\n')}\nstoken绑定成功您可通过下列指令进行操作:` +
         '\n【#更新抽卡记录】更新抽卡记录' +
         '\n【#刷新ck】刷新失效cookie' +
@@ -300,32 +287,34 @@ export default class QrUser {
   }
 
   /** 删除 stoken 或云原神 token */
-  async delSytk (path = stokenPath, e, type = 'stoken') {
-    await this.getCookie(e)
-    const file = `${path}${e.user_id}.yaml`
-    fs.exists(file, (exists) => {
-      if (!exists) return true
-      let ck = fs.readFileSync(file, 'utf-8')
-      ck = YAML.parse(ck)
-      if (!ck) return true
-      // 云原神 token 格式（yuntoken 字段）
-      if (ck?.yuntoken) {
+  async delSytk (dir = process.env.AXIU_STOKEN_DIR || stokenPath, e, type = 'stoken') {
+    const file = path.join(dir, `${e.user_id}.yaml`)
+    try {
+      const data = YAML.parse(fs.readFileSync(file, 'utf8'))
+      if (data?.yuntoken && !data.stoken && !Object.values(data).some(row => row?.stoken)) {
         fs.unlinkSync(file)
         return true
       }
-      const sk = this.getStoken(this.e?.user_id || e.user_id, { uid: e.uid, game: e.game, stuid: e.stuid })
-      if (!sk?.stoken) return true
-      lodash.forEach(ck, (v, i) => {
-        if (sk?.stoken === v?.stoken || (sk?.stuid && String(v?.stuid || '') === String(sk.stuid))) delete ck[i]
-      })
-      if (Object.keys(ck).length === 0) {
-        fs.unlinkSync(file)
-      } else {
-        fs.writeFileSync(file, YAML.stringify(ck), 'utf8')
-      }
-      e.reply(`已删除${/米游社|mys|米币|米游币|sk|stoken/.test(e.msg) ? 'stoken' : '云原神token'}`)
-      return true
-    })
+    } catch { return false }
+    if (type !== 'stoken' || path.resolve(dir) !== path.resolve(process.env.AXIU_STOKEN_DIR || stokenPath)) return false
+    // 历史入口只删除自有目录中已确认的账号，不能凭同号 UID 或相同票值推断其他条目的归属。
+    const game = e.game || 'gs'
+    const uid = e.uid || e.user?.getUid?.(game)
+    if (!isValidUid(uid, game)) return false
+    const owner = e.user?.getUidData?.(uid, game)?.ltuid
+    const stuid = String(e.stuid || owner || '')
+    if (!stuid || (owner && String(owner) !== stuid)) return false
+    if (!owner) {
+      // 没有 CK 证明 UID 属于该账号，不能让账号级兜底选中别的游戏或角色。
+      const role = selectStoken(gsCfg.getOwnStoken(e.user_id), { game, uid })
+      if (role?.game !== game || String(role.stuid || '') !== stuid) return false
+    }
+    try {
+      gsCfg.assertNoExternalCopy(e.user_id, stuid)
+    } catch { return false }
+    if (!gsCfg.deleteStokenEntry(e.user_id, uid, stuid)) return false
+    await e.reply('已删除stoken')
+    return true
   }
 
   /** 获取全部 stoken 列表 */
@@ -349,22 +338,15 @@ export default class QrUser {
       return null
     }
 
-    const firstAccountKey = Object.keys(stokenData)[0]
-    const accountStoken = stokenData[firstAccountKey]
-
-    // uid 传游戏 uid，使 PassportApi 能从 stoken YAML 构建 Cookie header（对齐 TRSS）
-    const e = { user_id: userId, uid: String(firstAccountKey) }
-    const user = new QrUser(e)
-
-    if (!accountStoken?.stuid || !accountStoken?.stoken) {
-      logger.error(`[Axiu-Plugin] 用户 ${userId} 的stoken数据不完整`)
-      return null
-    }
-    // v1 stoken 换不了 v2 凭证，只能重新扫码
-    if (!String(accountStoken.stoken).startsWith('v2_')) {
-      logger.error(`[Axiu-Plugin] 用户 ${userId} 的stoken不是v2_格式，无法换票，请重新扫码绑定`)
-      return null
-    }
+    const entries = Object.values(stokenData)
+    const ids = new Set(entries.map(row => String(row?.stuid || '')).filter(Boolean))
+    const requested = String(this.e?.user_id) === String(userId) && this.e?.stuid
+    if (!requested && ids.size !== 1) return null
+    const stuid = String(requested || [...ids][0])
+    const accountStoken = preferredStoken(entries.filter(row => String(row?.stuid || '') === stuid))
+    if (typeof accountStoken?.stoken !== 'string' || !accountStoken.stoken.startsWith('v2_') ||
+      typeof accountStoken.mid !== 'string' || !accountStoken.mid.trim()) return null
+    const user = new QrUser({ user_id: userId, uid: accountStoken.uid, stuid })
 
     // 老的 getCookieAccountInfoBySToken 已废弃（-464「请使用最新版本产品/链接」），改走换票接口：
     // dst_token_type=2 → ltoken_v2；dst_token_type=4 → cookie_token_v2

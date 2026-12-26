@@ -11,7 +11,7 @@
  * 失败冷却：换票失败后 10 分钟内不再尝试，`refreshCkByLtuid`（签到）与
  * `refreshAndRetry`（MysApi 查询）两条路径共用同一份缓存。
  */
-import stokenStore from '../stokenStore.js'
+import stokenStore, { preferredStoken } from '../stokenStore.js'
 import QrUser from '../qrUser.js'
 import { buildV2Cookie, patchCookieToken } from '../../components/mysCookie.js'
 import { LOG_PREFIX } from '../../components/constants.js'
@@ -47,14 +47,10 @@ function getLtuid (cookie) {
 export async function findStokenByLtuid (ltuid) {
   /** 在一组 `{ [uid]: stoken }` 里按 stuid 找条目 */
   const search = (allStokens = []) => {
-    for (const userStokens of allStokens) {
-      for (const st of Object.values(userStokens || {})) {
-        if (String(st?.stuid) === String(ltuid)) {
-          return { userId: String(st.userId), stoken: st }
-        }
-      }
-    }
-    return null
+    const entries = allStokens.flatMap(records => Object.values(records || {})
+      .filter(st => st?.stuid && String(st.stuid) === String(ltuid)))
+    const st = preferredStoken(entries)
+    return st ? { userId: String(st.userId), stoken: st } : null
   }
 
   try {
@@ -125,12 +121,18 @@ async function doRefresh (ltuid, found, { persist = true, ck = '' } = {}) {
     // 动态 import：MysUser 将来接 checkCkStatus 时会反向依赖 MysApi，避免静态循环
     const { default: MysUser } = await import('./MysUser.js')
     const mys = await MysUser.create(ltuid)
-    if (!mys) {
+    // create() 在未绑定时也会构造空实例。自动续票只能更新原行，不能把解绑变成重新绑定。
+    if (!mys?.ck || !mys.db || mys.db.isNewRecord) {
       logger?.warn(`${LOG_PREFIX}[CK自动刷新] 无账号记录可更新 ltuid:${ltuid}`)
       return null
     }
+    const { MysUserDB } = await import('../db/index.js')
+    const { invalidateGenshin } = await import('./BaseModel.js')
+    const [updated] = await MysUserDB.update({ ck: cookie }, { where: { ltuid, ck: mys.ck } })
+    if (!updated) return null
     mys.setCkData({ ck: cookie })
-    await mys.save()
+    mys.db.ck = cookie
+    invalidateGenshin('mys', ltuid)
     logger?.info(`${LOG_PREFIX}[CK自动刷新] ck 刷新成功 ltuid:${ltuid}`)
     return cookie
   } catch (err) {

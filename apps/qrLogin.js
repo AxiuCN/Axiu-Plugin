@@ -83,6 +83,11 @@ export class QrLoginApp extends plugin {
 
   /** 先校验 CK 和账号归属，再保存 SK。未完成的登录不广播。 */
   async _bindSkCK (e, loginRes) {
+    const sk = parseCredential(loginRes.stoken)
+    if (!sk.stoken || !sk.stuid || sk.stuid !== parseCredential(loginRes.cookie).stuid) {
+      await e.reply('扫码凭据缺失或账号不一致，未绑定，请重新扫码')
+      return false
+    }
     try {
       await bindCk(e, loginRes.cookie)
     } catch (err) {
@@ -98,7 +103,7 @@ export class QrLoginApp extends plugin {
     event.reply = msg => sendMsg.push({ message: msg })
     let saved = false
     try {
-      saved = await this._bindStoken(event, loginRes)
+      saved = await this._bindStoken(event, loginRes, sk)
     } catch (err) {
       logger?.warn(`${LOG_PREFIX} 保存SK失败: QQ=${e.user_id} ${err.name}`)
     }
@@ -113,16 +118,11 @@ export class QrLoginApp extends plugin {
   }
 
   /** 扫码成功后绑定 stoken（对齐逍遥 bindStoken） */
-  async _bindStoken (e, loginRes) {
+  async _bindStoken (e, loginRes, { stuid, stoken, ltoken, mid }) {
     const user = new QrUser(e)
 
     // 设置 stoken 消息格式供 seachUid 解析
-    e.sk = new Map(Object.entries({
-      stuid: loginRes.stoken.match(/stuid=([^;]*)/)?.[1] || '',
-      stoken: loginRes.stoken.match(/stoken=([^;]*)/)?.[1] || '',
-      ltoken: loginRes.stoken.match(/ltoken=([^;]*)/)?.[1] || '',
-      mid: loginRes.stoken.match(/mid=([^;]*)/)?.[1] || ''
-    }).filter(([, v]) => v))
+    e.sk = new Map(Object.entries({ stuid, stoken, ltoken, mid }).filter(([, v]) => v))
 
     e.uid = e.sk.get('stuid')
     e.region = getServer(e.uid)

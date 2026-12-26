@@ -232,8 +232,7 @@ export class accountManager extends plugin {
     }
     await this.replyView(e, await buildAccountView(user))
 
-    // 删 sk 要把下游插件的副本也清掉：xiaoyao 的 sk 在 stoken 回退链里，不清就会「复活」
-    if (kind === 'sk') return false
+    // 此时主 UID 可能已切换，继续传递原命令会让其他插件操作下一账号。
     return true
   }
 

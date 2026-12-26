@@ -93,4 +93,12 @@ check('跨游戏 UID 不认作本人 CK', wrongGame === false, String(wrongGame)
 const rightGame = await MysUser.getByQueryUid(SR_UID, 'sr', true)
 check('同游戏 UID 命中正确账号', rightGame?.ltuid === SR_ONLY.ltuid, String(rightGame?.ltuid))
 
+// 清理中断时计数表可能还指向已删除的账号。应在同一次分配继续找可用 CK。
+const daily = DailyCache.create(GS_UID, 'gs')
+const count = daily.getTableKey('query-detail', 'count')
+await redis.zAdd(count, { score: 0, value: '305071840' })
+await redis.zAdd(count, { score: 1, value: String(OWNER.ltuid) })
+const available = await MysUser.getByQueryUid('299999991', 'gs', false)
+check('残留分配项不遮住下一个可用账号', available?.ck === OWNER.ck)
+
 finish()
