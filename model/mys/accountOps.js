@@ -4,8 +4,7 @@
  *   删 ck ：删 CK + 查询池（sk 保留，角色转 sk 来源）
  *   删 sk ：删 sk + 连带 CK + 查询池（角色一并消失）
  */
-import stokenStore from '../stokenStore.js'
-import { buildAccountView } from './accountView.js'
+import stokenStore, { selectStoken } from '../stokenStore.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
 /**
@@ -46,14 +45,12 @@ export async function deleteSk (user, row) {
   // CK 行与 SK 行共用账号 ID。旧票缺少游戏标记时，按角色 UID 反查可能选中别的账号。
   const stuid = row.source === 'ck' ? row.ltuid : row.stuid
   if (!stuid) throw new Error('该序号没有绑定 sk')
-  const view = await buildAccountView(user)
-  const acc = view.skAccounts.find(a => a.stuid === stuid)
-  if (!acc) throw new Error('该序号没有绑定 sk')
-  const anyUid = acc.uids[0]?.uid
-  if (!anyUid) throw new Error('未找到 sk 条目，请重新扫码登录')
+  // 视图能列出只有角色信息的旧记录。级联前须确认该账号确有票，外部来源也一样。
+  const file = await stokenStore.getUserStokenWithSource(user.qq)
+  if (!selectStoken(file?.data, { stuid })) throw new Error('该序号没有绑定 sk')
 
   // 外部插件的 SK 交给下游删除，自有文件出错时不能继续删 CK。
-  if (view.skSource === 'axiu' && !stokenStore.deleteStokenEntry(view.qq, anyUid, stuid)) {
+  if (file.source === 'axiu' && !stokenStore.deleteStokenEntry(user.qq, row.uid, stuid)) {
     throw new Error('删除 sk 失败，已保留 CK，请稍后重试')
   }
 
