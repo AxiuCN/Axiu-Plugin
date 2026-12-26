@@ -69,11 +69,13 @@ export function gameOfRegion (region = '', game = '') {
   return /^prod_/.test(String(region)) ? 'sr' : 'gs'
 }
 
+const hasStoken = entry => typeof entry?.stoken === 'string' && entry.stoken.trim().length > 0
+
 // UID 只在游戏内唯一。已知米游社账号时，任何候选凭证都必须属于该账号。
 export function selectStoken (data, { game, uid, stuid } = {}) {
   const account = String(stuid || '')
   const entries = Object.entries(data || {}).filter(([, v]) =>
-    v?.stoken && (!account || String(v.stuid || '') === account))
+    hasStoken(v) && (!account || String(v.stuid || '') === account))
   const exact = uid && entries.find(([key, v]) =>
     String(v.uid || key) === String(uid) && (!game || gameOfRegion(v.region, v.game) === game))
   return exact?.[1] || (account ? entries[0]?.[1] : undefined)
@@ -264,19 +266,17 @@ class StokenStore {
       if (!fs.existsSync(file)) return false
       const ck = readStokenFile(file, { forUpdate: true })
       if (!ck) return false
-      const sameStuid = key => stuid !== '' && String(ck[key]?.stuid || '') === String(stuid)
-      let targetKey = ''
+      let target
       if (stuid !== '') {
-        // 优先同 stuid 且 uid 对得上，其次同 stuid 的任意角色条目
-        targetKey = Object.keys(ck).find(k => sameStuid(k) && String(ck[k]?.uid ?? k) === String(uid)) ||
-          Object.keys(ck).find(sameStuid)
+        if (!stuid) return false
+        target = selectStoken(ck, { stuid, uid })
       } else {
         // 旧调用没有 stuid：纯 UID 键命中后校验 uid 字段，再兜底按条目里的 uid 找
-        targetKey = (ck[uid] && String(ck[uid]?.uid ?? uid) === String(uid) ? String(uid) : '') ||
+        const targetKey = (ck[uid] && String(ck[uid]?.uid ?? uid) === String(uid) ? String(uid) : '') ||
           Object.keys(ck).find(k => String(ck[k]?.uid || '') === String(uid))
+        target = targetKey ? ck[targetKey] : null
       }
-      const target = targetKey ? ck[targetKey] : null
-      if (!target?.stoken) return false
+      if (!hasStoken(target)) return false
       const targetStuid = String(target.stuid || '')
       // 仅当双方都是无账号标记的旧条目时才按票值归组。
       for (const key of Object.keys(ck)) {

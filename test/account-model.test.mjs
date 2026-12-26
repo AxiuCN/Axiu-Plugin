@@ -377,6 +377,62 @@ console.log('=== 删除 SK：同一 QQ 跨游戏同号，旧 SK 缺失游戏和�
   }
 }
 
+console.log('=== 删除 SK：缺票不删 CK，同账号混合条目不依赖顺序 ===')
+{
+  const { accountManager } = await importMod('apps/account.js')
+  const { MysUserDB } = await importMod('model/db/index.js')
+  const app = new accountManager()
+  app.replyView = async () => {}
+  const fallback = path.join(tmpDir, 'account-external')
+  fs.mkdirSync(fallback, { recursive: true })
+  const previous = process.env.AXIU_STOKEN_FALLBACK
+  process.env.AXIU_STOKEN_FALLBACK = fallback
+  try {
+    const cases = [
+      ['外部缺票', fallback, undefined],
+      ['外部空票', fallback, ''],
+      ['外部纯空白', fallback, '  '],
+      ['外部非字符串', fallback, {}],
+      ['自有纯空白', stokenDir, '  ']
+    ]
+    for (const [i, [label, dir, stoken]] of cases.entries()) {
+      const qq = String(60200 + i)
+      const id = String(96300000 + i)
+      ROLES[id] = [{ game_biz: 'hk4e_cn', game_uid: '123456789' }]
+      await bindCk({ user_id: qq }, ckOf(id))
+      const file = path.join(dir, qq + '.yaml')
+      const raw = JSON.stringify({ '223456789': { uid: '223456789', stuid: id, game: 'sr', stoken } })
+      fs.writeFileSync(file, raw)
+      const replies = []
+      const e = { user_id: qq, msg: i % 2 ? '#删除sk' : '#删除sk1', reply: text => replies.push(text) }
+      check(`${label} 拦截下游并提示无 SK`, await app.delCmd(e) === true && replies[0]?.includes('没有绑定 sk'))
+      check(`${label} 保留 CK、归属和原文件`, (await MysUserDB.find(id))?.ck === ckOf(id) &&
+        (await UserDB.findByPk(qq)).ltuids === id && fs.existsSync(file) && fs.readFileSync(file, 'utf8') === raw)
+    }
+
+    for (const [i, dir] of [stokenDir, stokenDir, fallback].entries()) {
+      const qq = String(60300 + i)
+      const id = String(96400000 + i)
+      ROLES[id] = [{ game_biz: 'hk4e_cn', game_uid: '123456789' }]
+      await bindCk({ user_id: qq }, ckOf(id))
+      const missing = { 'gs:123456789': { uid: '123456789', stuid: id, game: 'gs' } }
+      const valid = { 'sr:223456789': skEntry(id, '223456789', 'prod_gf_cn') }
+      const raw = JSON.stringify(i === 1 ? { ...valid, ...missing } : { ...missing, ...valid })
+      const file = path.join(dir, qq + '.yaml')
+      fs.writeFileSync(file, raw)
+      const handled = await app.delCmd({ user_id: qq, msg: '#删除sk1', reply: () => {} })
+      check(`混合记录 ${i} 用同账号其他角色的票级联并放行`, handled === false &&
+        !(await MysUserDB.find(id)) && !(await UserDB.findByPk(qq)).ltuids)
+      check(`混合记录 ${i} 只清理自有文件`, dir === fallback
+        ? fs.readFileSync(file, 'utf8') === raw
+        : !fs.existsSync(file))
+    }
+  } finally {
+    if (previous === undefined) delete process.env.AXIU_STOKEN_FALLBACK
+    else process.env.AXIU_STOKEN_FALLBACK = previous
+  }
+}
+
 console.log('=== 旧文件中票值相同也不能跨账号级联 ===')
 {
   const qq = '60102'
