@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.3
+
+- **修复签到启动补签把 stdin 假适配器当真实范围**（`modules/startup/adapter.js` / `modules/signin/scope.js` / `modules/signin/batch.js` / `modules/startup/tasks/signinResume.js`）：`waitForAdapter` 只认真实适配器，不再被 stdin 控制台假 bot 触发；签到范围按真实适配器分别读取（排除 stdin 假群、假好友、假成员），离群凭证体检同步受益；启动补签改用适配器实时名单等可信范围（默认 10 分钟），超时回退为全量补签；范围不完整时不写当日 `done`，下次启动仍可补。
+- 测试：`signin-scope` 39 条、`signin-resume` 31 条、`signin-batch` 26 条补充 stdin 假 bot 排除、strict 实时名单、超时回退全量、范围不完整不写 done 用例；`credential-command` 的桩改为适配器注册表；全量 77 套通过。
+
 ## 3.1.2
 
 - **修复剧诗第 9 幕等敌人过多导致幕头错位**（`resources/challenge/GS/role.html` / `role.css`）：幕头敌人图标最多显示 6 个，超出部分显示 `+N` 计数；标题与敌人图标不收缩、不折行，图标固定 40px，避免「第 N 幕」被挤成两行压到完成时间上。

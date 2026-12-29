@@ -7,6 +7,7 @@
  * - 批量层不自己判重：当天已跑过仍可手动再跑（#全部签到 不受 done 拦截）
  * - 断点续跑：崩了一半时已完成的逐人结果落 Redis，续跑跳过他们，报告按当日累计出
  * - 手动 `#全部签到` 是「本轮」口径：不跳过、不合并
+ * - 启动补签 strictScope：忽略 stdin、等真实适配器就绪，超时回退全量；范围不完整不写 done
  */
 import path from 'node:path'
 import { importMod, installFrameworkStubs, checker, tmpDir } from './_helper.mjs'
@@ -127,6 +128,107 @@ console.log('=== 手动 #全部签到 是本轮口径 ===')
   })
   check('手动不跳过任何人', manualSkip === null, String(manualSkip))
   check('手动报告只算本轮', manual.results.length === 1, String(manual.results.length))
+}
+
+console.log('=== strictScope：忽略 stdin，等真实适配器 ===')
+{
+  const prevBot = globalThis.Bot
+  const clearDay = () => globalThis.redis.del(state.stateKey(day), state.resultsKey(day), state.cursorKey(day))
+  try {
+    await clearDay()
+    let groupCalls = 0
+    const qq = {
+      adapter: { id: 'QQ' },
+      gl: new Map(),
+      fl: new Map(),
+      gml: new Map(),
+      async getGroupList () {
+        groupCalls++
+        if (groupCalls < 3) throw new Error('QQ 尚未就绪')
+        return [111]
+      },
+      async getFriendList () { return ['9'] },
+      pickGroup: () => ({ getMemberMap: async () => new Map([[2, {}]]) })
+    }
+    globalThis.Bot = { bots: { stdin: { adapter: { id: 'stdin' } }, 10000: qq } }
+    let seenScope = null
+    const res = await runBatchSignin({
+      config: { enable: true },
+      reason: 'resume',
+      silent: true,
+      lock: 'try',
+      strictScope: true,
+      scopeWaitMs: 300,
+      scopePollMs: 5,
+      signAllUsers: async ({ scope, onStart }) => {
+        seenScope = scope
+        await onStart(1)
+        return [{ qq: '2', games: {}, bbs: null, cloud: null }]
+      }
+    })
+    check('等真实适配器的实时名单就绪后才开始', res.ok === true && seenScope?.reachable.has('2') && groupCalls === 3,
+      JSON.stringify({ ok: res.ok, groupCalls, reachable: seenScope && [...seenScope.reachable] }))
+    check('stdin 假 bot 不进入范围', !!seenScope && !seenScope.reachable.has('stdin'))
+    check('可信范围跑完写 done', (await state.isDone(day)) === true)
+
+    await clearDay()
+    let attempts = 0
+    const notReady = {
+      adapter: { id: 'QQ' },
+      async getGroupList () { attempts++; throw new Error('QQ 未就绪') },
+      async getFriendList () { return [] }
+    }
+    globalThis.Bot = { bots: { stdin: { adapter: { id: 'stdin' } }, 10000: notReady } }
+    let fallbackScope = 'unset'
+    const fallback = await runBatchSignin({
+      config: { enable: true },
+      reason: 'resume',
+      silent: true,
+      lock: 'try',
+      strictScope: true,
+      scopeWaitMs: 30,
+      scopePollMs: 5,
+      signAllUsers: async ({ scope, onStart }) => {
+        fallbackScope = scope
+        await onStart(1)
+        return [{ qq: '3', games: {}, bbs: null, cloud: null }]
+      }
+    })
+    check('等不到可信范围时超时回退全量（scope=null）', fallback.ok === true && fallbackScope === null && attempts >= 2,
+      JSON.stringify({ ok: fallback.ok, scope: fallbackScope, attempts }))
+    check('回退全量也算跑完，写 done', (await state.isDone(day)) === true)
+
+    await clearDay()
+    const partial = {
+      adapter: { id: 'QQ' },
+      gl: new Map([[1, {}], [2, {}]]),
+      fl: new Map(),
+      gml: new Map(),
+      pickGroup: gid => ({
+        async getMemberMap () {
+          if (gid === 2) throw new Error('群 2 成员表不可用')
+          return new Map([[5, {}]])
+        }
+      })
+    }
+    globalThis.Bot = { bots: { 10000: partial } }
+    let partialScope = null
+    const partialRes = await runBatchSignin({
+      config: { enable: true },
+      reason: 'cron',
+      lock: 'try',
+      signAllUsers: async ({ scope, onStart }) => {
+        partialScope = scope
+        await onStart(1)
+        return [{ qq: '5', games: {}, bbs: null, cloud: null }]
+      }
+    })
+    check('范围部分失败时仍按已读到的范围跑', partialRes.ok === true && partialScope?.complete === false && partialScope.memberGroups === 1,
+      JSON.stringify({ ok: partialRes.ok, complete: partialScope?.complete, memberGroups: partialScope?.memberGroups }))
+    check('范围不完整不写 done（下次启动可补）', (await state.isDone(day)) === false)
+  } finally {
+    globalThis.Bot = prevBot
+  }
 }
 
 finish()

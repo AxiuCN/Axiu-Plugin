@@ -4,8 +4,9 @@
  * 用本机时间和框架调度器的实际解析器检查当天是否已有计划且没有剩余计划。
  * 覆盖：
  * - 未到计划点 / 已过计划点 / 一天多次触发 / cron 非法 / 取不到下次触发
- * - 开关（resumeMissed / enable）、当天已跑过（done 标记）、适配器未就绪
+ * - 开关（resumeMissed / enable）、当天已跑过（done 标记）
  * - 补跑参数：静默、非阻塞拿锁、reason=resume
+ * - waitForAdapter 排除 stdin 假 bot
  */
 import path from 'node:path'
 import { importMod, installFrameworkStubs, checker, tmpDir } from './_helper.mjs'
@@ -17,6 +18,7 @@ installFrameworkStubs()
 const { check, finish } = checker()
 
 const { missedToday, resumeMissedSignin } = await importMod('modules/startup/tasks/signinResume.js')
+const { waitForAdapter } = await importMod('modules/startup/adapter.js')
 const state = await importMod('modules/signin/state.js')
 
 console.log('=== missedToday ===')
@@ -60,8 +62,6 @@ console.log('=== resumeMissedSignin ===')
 {
   const now = new Date(2026, 11, 10, 6, 0, 0)
   const day = state.signinDay(now)
-  const waitOk = async () => true
-  const waitNo = async () => false
 
   const base = { enable: true, schedule: '0 0 5 * * ?', resumeMissed: true }
 
@@ -69,37 +69,50 @@ console.log('=== resumeMissedSignin ===')
   check('签到总开关关闭跳过', (await resumeMissedSignin({ config: { ...base, enable: false }, now })).skipped === 'signin-disabled')
 
   await state.markDone(day, { reason: 'cron', count: 1 })
-  check('当天已跑过 → 不补', (await resumeMissedSignin({ config: base, now, waitForAdapter: waitOk })).skipped === 'done')
+  check('当天已跑过 → 不补', (await resumeMissedSignin({ config: base, now })).skipped === 'done')
   await globalThis.redis.del(state.stateKey(day))
 
   for (const [label, schedule] of [['当天还没到计划点', '0 0 23 * * ?'], ['当天没有计划', '0 0 8 ? * 1']]) {
-    let waited = false
+    let ran = false
     const res = await resumeMissedSignin({
       config: { ...base, schedule }, now,
-      waitForAdapter: async () => { waited = true; return false }
+      runBatch: async () => { ran = true; return { ok: true, count: 0, results: [] } }
     })
-    check(label + ' → 不等适配器、不补跑', res.skipped === 'not-missed' && !waited)
+    check(label + ' → 不启动补跑', res.skipped === 'not-missed' && !ran)
   }
-
-  check('适配器没就绪 → 放弃', (await resumeMissedSignin({ config: base, now, waitForAdapter: waitNo })).skipped === 'no-adapter')
 
   let called = null
   const ok = await resumeMissedSignin({
     config: base,
     now,
-    waitForAdapter: waitOk,
     runBatch: async args => { called = args; return { ok: true, count: 7, results: [] } }
   })
-  check('错过且适配器就绪 → 补跑', ok.ok === true && ok.count === 7, JSON.stringify(ok))
+  check('错过计划 → 补跑', ok.ok === true && ok.count === 7, JSON.stringify(ok))
   check('补跑是静默的', called?.silent === true, JSON.stringify(called))
   check('补跑用 resume 标记', called?.reason === 'resume', String(called?.reason))
   check('补跑不排队等锁（非阻塞）', called?.lock === 'try', String(called?.lock))
+  check('补跑要求批量层等可信范围', called?.strictScope === true, String(called?.strictScope))
 
   const busy = await resumeMissedSignin({
-    config: base, now, waitForAdapter: waitOk,
+    config: base, now,
     runBatch: async () => ({ ok: false, skipped: 'busy', count: 0, results: [] })
   })
   check('批量锁被占用时记为跳过', busy.skipped === 'busy', JSON.stringify(busy))
+}
+
+console.log('=== waitForAdapter 只认真实适配器 ===')
+{
+  const prev = globalThis.Bot
+  globalThis.Bot = { bots: { stdin: { adapter: { id: 'stdin' } } } }
+  check('只有 stdin 假 bot 不算就绪', (await waitForAdapter({ timeoutMs: 25, intervalMs: 5 })) === false)
+  globalThis.Bot = {
+    bots: {
+      stdin: { adapter: { id: 'stdin' } },
+      10000: { adapter: { id: 'QQ' } }
+    }
+  }
+  check('有真实适配器即就绪', (await waitForAdapter({ timeoutMs: 25, intervalMs: 5 })) === true)
+  globalThis.Bot = prev
 }
 
 finish()

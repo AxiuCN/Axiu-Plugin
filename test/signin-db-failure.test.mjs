@@ -71,7 +71,6 @@ console.log('=== 启动补跑：失败不谎报结束 ===')
     // 每日零点触发，任意测试时刻都满足今天已有计划且没有剩余计划。
     config: { enable: true, schedule: '0 0 0 * * ?' },
     now,
-    waitForAdapter: async () => true,
     runBatch: async () => ({ ok: false, count: 0, results: [], error: '读取用户表失败: SQLITE_BUSY' })
   })
   check('补跑返回失败', res.ok === false && /读取用户表失败/.test(res.error || ''), JSON.stringify(res))
@@ -87,7 +86,6 @@ console.log('=== 对照组：真的空表照常结束 ===')
 
   const again = await resumeMissedSignin({
     config: { enable: true },
-    waitForAdapter: async () => true,
     runBatch: async () => { throw new Error('当天已完成时不该补跑') }
   })
   check('当天已完成后补跑直接跳过', again.skipped === 'done', JSON.stringify(again))

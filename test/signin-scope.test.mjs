@@ -1,8 +1,9 @@
 /**
  * 签到范围（modules/signin/scope.js）
  *
- * 口径：范围 = 机器人所在全部群的成员 ∪ 全部好友；取不到可信范围时返回 null，
+ * 口径：范围 = 真实适配器所在全部群的成员 ∪ 全部好友；取不到可信范围时返回 null，
  * 调用方必须按「不过滤」处理（宁可多签，不能一次成员表超时就全员跳过）。
+ * stdin 控制台适配器的假 bot / 假群 / 假好友不进入范围，也不能撑起范围的「完整」。
  */
 import { checker, importMod, installFrameworkStubs } from './_helper.mjs'
 
@@ -11,26 +12,61 @@ installFrameworkStubs()
 
 const { collectScope, inScope } = await importMod('modules/signin/scope.js')
 
+/** stdin.js 在框架里注册的假 bot 形状：fl / gl / gml 里各有一个 stdin 占位项 */
+function stdinBot () {
+  const fl = new Map([['stdin', { user_id: 'stdin', nickname: '标准输入' }]])
+  return {
+    adapter: { id: 'stdin' },
+    uin: 'stdin',
+    fl,
+    get gl () { return fl },
+    gml: new Map([['stdin', fl]])
+  }
+}
+
 /**
- * 装一个 Bot 桩
- * @param {{groups?: any[], members?: object, friends?: any[], gml?: Map|null, fail?: any[], hang?: any[]}} p
- * @returns {{calls: string[]}} calls 为 getMemberMap 的调用群号
+ * 造一个真实 QQ 适配器 bot 的对象形状
+ * @param {{groups?: any[], members?: object, friends?: any[], gml?: Map, fail?: any[], hang?: any[],
+ *          friendUnavailable?: boolean, live?: {groups?: any, friends?: any, groupError?: string, friendError?: string}}} p
  */
-function setBot ({ groups = [], members = {}, friends = [], gml = null, fail = [], hang = [] } = {}) {
+function makeQQBot ({ groups = [], members = {}, friends = [], gml = null, fail = [], hang = [], friendUnavailable = false, live = null } = {}) {
   const calls = []
-  globalThis.Bot = {
-    getGroupList: () => groups,
-    getFriendList: () => friends,
-    get gml () { return gml },
+  const bot = {
+    adapter: { id: 'QQ' },
+    gl: new Map(groups.map(gid => [gid, {}])),
+    gml: gml || new Map(),
     pickGroup: gid => ({
       getMemberMap: async () => {
         calls.push(String(gid))
-        if (hang.includes(String(gid))) return new Promise(() => {})
-        if (fail.includes(String(gid))) throw new Error('boom')
+        if (hang.map(String).includes(String(gid))) return new Promise(() => {})
+        if (fail.map(String).includes(String(gid))) throw new Error('boom')
         return new Map((members[String(gid)] || []).map(uid => [Number(uid), {}]))
       }
-    })
+    }),
+    getGroupList: async () => {
+      if (live?.groupError) throw new Error(live.groupError)
+      if (live && 'groups' in live) return typeof live.groups === 'function' ? live.groups() : live.groups
+      return groups
+    },
+    getFriendList: async () => {
+      if (live?.friendError) throw new Error(live.friendError)
+      if (live && 'friends' in live) return typeof live.friends === 'function' ? live.friends() : live.friends
+      return friends
+    }
   }
+  if (!friendUnavailable) bot.fl = new Map(friends.map(qq => [qq, {}]))
+  return { bot, calls }
+}
+
+/**
+ * 装一个 Bot 桩（真实适配器放 10000，可选加 stdin 假 bot）
+ * @returns {{calls: string[]}} calls 为 getMemberMap 的调用群号
+ */
+function setBot (opts = {}, { stdin = false } = {}) {
+  const { bot, calls } = makeQQBot(opts)
+  const bots = { 10000: bot }
+  if (stdin) bots.stdin = stdinBot()
+  globalThis.Bot = { bots }
   return { calls }
 }
 
@@ -45,6 +81,7 @@ console.log('=== 并集与去重 ===')
   check('无缓存时逐个群取成员表', calls.length === 1 && calls[0] === '111', JSON.stringify(calls))
   check('取到成员表的群数', scope.memberGroups === 1, String(scope.memberGroups))
   check('群和好友名单都取得时可用于体检', scope.complete === true)
+  check('范围记录真实适配器来源', scope.adapters.join(',') === 'QQ', JSON.stringify(scope.adapters))
 }
 
 console.log('=== 框架缓存优先 ===')
@@ -67,14 +104,12 @@ console.log('=== 部分失败 ===')
   check('残缺群成员表不能用于体检', scope.complete === false)
 }
 
-console.log('=== 好友列表不可用时只供签到 ===')
+console.log('=== 好友缓存不可用时只供签到 ===')
 {
-  for (const getFriends of [undefined, () => { throw new Error('boom') }, () => null, () => '123', () => new Set([9])]) {
-    setBot({ groups: [1], members: { 1: ['5'] } })
-    Bot.getFriendList = getFriends
-    const scope = await collectScope()
-    check('好友列表缺失、异常或非数组时标记不完整，仍保留群成员', scope?.complete === false && inScope(scope, 5))
-  }
+  setBot({ groups: [1], members: { 1: ['5'] }, friendUnavailable: true })
+  const scope = await collectScope()
+  check('好友缓存缺失时标记不完整，仍保留群成员', scope?.complete === false && inScope(scope, 5))
+
   setBot({ groups: [1], members: { 1: ['5'] }, friends: [] })
   check('合法的空好友列表不影响体检', (await collectScope()).complete === true)
 }
@@ -106,6 +141,50 @@ console.log('=== 连续失败提前收手 ===')
   const scope = await collectScope()
   check('连续 3 个群失败 → 判定适配器未就绪（null）', scope === null)
   check('不再逐个群等超时（只试了 3 个）', calls.length === 3, JSON.stringify(calls))
+}
+
+console.log('=== stdin 假适配器不进入范围 ===')
+{
+  setBot({ groups: [111], members: { 111: ['2', '3'] }, friends: ['3', '4'] }, { stdin: true })
+  const scope = await collectScope()
+  check('有真实适配器时忽略 stdin 的假群', scope?.groups === 1 && scope.memberGroups === 1, JSON.stringify(scope && [scope.groups, scope.memberGroups]))
+  check('stdin 假好友不进入范围', scope && !scope.reachable.has('stdin') && scope.reachable.size === 3, String(scope?.reachable.size))
+  check('范围来源只记录真实适配器', scope?.adapters.join(',') === 'QQ', JSON.stringify(scope?.adapters))
+
+  globalThis.Bot = { bots: { stdin: stdinBot() } }
+  check('只有 stdin 时取不到 1 群 1 好友的假范围', (await collectScope()) === null)
+}
+
+console.log('=== strict：启动补签用实时名单 ===')
+{
+  setBot({
+    groups: [999],
+    friends: ['8'],
+    members: { 111: ['2'] },
+    live: { groups: [111], friends: ['9'] }
+  })
+  const scope = await collectScope({ strict: true })
+  check('群名单用适配器实时接口而非缓存', scope?.groups === 1 && scope.reachable.has('2') && !scope.reachable.has('8'), JSON.stringify([...scope?.reachable || []]))
+  check('好友名单用实时接口而非缓存', scope?.friends === 1 && scope.reachable.has('9'))
+  check('实时名单齐全时 complete=true', scope?.complete === true)
+
+  setBot({ groups: [1], members: { 1: ['2'] }, live: { groupError: '未连接' } })
+  let err = null
+  try { await collectScope({ strict: true }) } catch (e) { err = e }
+  check('实时群列表失败 → 抛出未就绪', err?.code === 'scope_not_ready' && /群列表/.test(err.message), String(err?.message))
+
+  setBot({ groups: [1], members: { 1: ['2'] }, live: { friends: () => null } })
+  err = null
+  try { await collectScope({ strict: true }) } catch (e) { err = e }
+  check('实时好友列表非数组 → 抛出未就绪', err?.code === 'scope_not_ready' && /好友列表/.test(err.message), String(err?.message))
+
+  setBot({ groups: [1], members: {}, fail: ['1'], live: { groups: [1], friends: [] } })
+  err = null
+  try { await collectScope({ strict: true }) } catch (e) { err = e }
+  check('任一成员表读取失败 → 抛出未就绪', err?.code === 'scope_not_ready' && /群 1/.test(err.message), String(err?.message))
+
+  setBot({ groups: [1], members: { 1: ['2'] }, live: { groups: [], friends: ['9'] } })
+  check('实时群列表确为空白 → null（不过滤）', (await collectScope({ strict: true })) === null)
 }
 
 console.log('=== inScope ===')

@@ -3,6 +3,8 @@
  *
  * 场景：机器重启 / 进程崩溃 / 更新插件，导致 05:00 那次定时签到没跑成。
  * 必须今天确有计划，且今天最后一次触发已到，才允许补跑。
+ * 等可信范围交给批量层（strictScope）：适配器/名单尚未就绪时在里面重试，
+ * 超时按「宁可多签」回退全量；范围不完整时批量层不会写 done。
  *
  * 口径（2026-12-09 定）：
  * - 补跑**静默**：只写日志与运行标记，不发开始通知、不发报告
@@ -14,7 +16,6 @@ import { normalizeCron, nextCronDate } from '../../../components/cron.js'
 import { getPluginConfig } from '../../../components/config.js'
 import { isDone, signinDay } from '../../signin/state.js'
 import { runBatchSignin } from '../../signin/batch.js'
-import { waitForAdapter } from '../adapter.js'
 
 /** 关键节点用 mark（线上日志只落盘 MARK/WARN/ERROR，info 看不到补跑痕迹） */
 const say = (log, msg) => (log?.mark || log?.info)?.(msg)
@@ -46,7 +47,6 @@ export function missedToday ({ cron, now = new Date() } = {}) {
  * @param {object} [deps] 依赖注入（测试用）
  * @param {object} [deps.config] signin 配置，缺省现读
  * @param {Date} [deps.now]
- * @param {Function} [deps.waitForAdapter]
  * @param {Function} [deps.runBatch]
  * @param {object} [deps.log]
  * @returns {Promise<{ok?: boolean, skipped?: string, count?: number, day?: string}>}
@@ -55,7 +55,6 @@ export async function resumeMissedSignin (deps = {}) {
   const {
     config,
     now = new Date(),
-    waitForAdapter: wait = waitForAdapter,
     runBatch = runBatchSignin,
     log = globalThis.logger
   } = deps
@@ -70,13 +69,8 @@ export async function resumeMissedSignin (deps = {}) {
   const cron = cfg.schedule || '0 0 5 * * ?'
   if (!missedToday({ cron, now })) return { skipped: 'not-missed', day }
 
-  if (!(await wait())) {
-    log?.warn?.('[Axiu-Plugin][启动] 适配器 10 分钟内未就绪，跳过今日签到的断点补跑')
-    return { skipped: 'no-adapter', day }
-  }
-
   say(log, `[Axiu-Plugin][启动] 今天的定时签到（${cron}）已错过，开始静默补跑`)
-  const res = await runBatch({ config: cfg, reason: 'resume', silent: true, lock: 'try' })
+  const res = await runBatch({ config: cfg, reason: 'resume', silent: true, lock: 'try', strictScope: true })
   if (res?.skipped) {
     say(log, `[Axiu-Plugin][启动] 补跑未执行（${res.skipped}）`)
     return { skipped: res.skipped, day }

@@ -70,18 +70,24 @@ async function scenario (name, batch = false) {
   const { qq } = owner
   const state = { friends: [], group: new Map([['730002', {}]]) }
   globalThis.Bot = {
-    getFriendList () {
-      if (state.friendError) throw new Error('好友列表不可用')
-      return state.friends
-    },
-    getGroupList: () => [101, 102],
-    pickGroup: gid => ({
-      async getMemberMap () {
-        if (gid === 101) return members
-        if (state.groupError) throw new Error('第二个群不可用')
-        return state.group
+    bots: {
+      '10000': {
+        adapter: { id: 'QQ' },
+        get fl () {
+          if (state.friendError) return null
+          return new Map(state.friends.map(id => [String(id), {}]))
+        },
+        gl: new Map([[101, {}], [102, {}]]),
+        gml: new Map(),
+        pickGroup: gid => ({
+          async getMemberMap () {
+            if (gid === 101) return members
+            if (state.groupError) throw new Error('第二个群不可用')
+            return state.group
+          }
+        })
       }
-    })
+    },
   }
   const master = String(950000 + users.length)
   async function send (msg) {

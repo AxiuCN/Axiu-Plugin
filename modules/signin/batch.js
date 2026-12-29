@@ -11,6 +11,7 @@
  */
 import { signAllUsers } from './runner.js'
 import { collectScope } from './scope.js'
+import { ADAPTER_WAIT_MS, ADAPTER_POLL_MS } from '../startup/adapter.js'
 import { scanOrphans } from './credentialAudit.js'
 import {
   buildMasterReport,
@@ -206,6 +207,10 @@ export function mergeSigninResults (prior = [], fresh = []) {
  * @param {(count: number) => Promise<void>} [options.onStart] 开始文案回调（manual 用）
  * @param {boolean} [options.cumulative] 当日累计口径：读已完成的人、跳过他们、报告是全量。
  *   cron / resume 默认开；\`#全部签到\` 是「本轮」口径，默认关
+ * @param {boolean} [options.strictScope] 启动补签口径：用适配器实时名单取范围，失败按
+ *   \`scopeWaitMs\` 重试，超时后回退全量（scope=null）；默认关，由启动层显式传 true
+ * @param {number} [options.scopeWaitMs] strictScope 的总等待时间，默认同适配器等待上限
+ * @param {number} [options.scopePollMs] strictScope 的重试间隔，默认同适配器轮询间隔
  * @param {Function} [options.signAllUsers] 注入用（测试替身）
  * @returns {Promise<{ok: boolean, count: number, results: object[], fresh?: number, skipped?: string, error?: string}>}
  */
@@ -216,6 +221,9 @@ export async function runBatchSignin ({
   lock = 'wait',
   onStart = null,
   cumulative = reason !== 'manual',
+  strictScope = false,
+  scopeWaitMs = ADAPTER_WAIT_MS,
+  scopePollMs = ADAPTER_POLL_MS,
   signAllUsers: runAll = signAllUsers
 } = {}) {
   const name = NAMES[reason] || reason
@@ -253,17 +261,49 @@ export async function runBatchSignin ({
 
     // 签到范围：机器人所在全部群的成员 ∪ 全部好友。
     // 取不到（群列表为空 / 全部群取成员表失败 / 并集为空）时 scope 为 null，本轮不过滤。
+    // 启动补签（strictScope）不能直接吃连接初期的残缺名单：用适配器实时接口等可信范围，
+    // 超时后按既定策略回退全量，只记 warn，不再用 stdin 那种假范围过滤。
     let scope = null
     if (config.scopeFilter !== false) {
-      try {
-        scope = await collectScope()
-      } catch (err) {
-        logger?.warn(`${LOG_PREFIX}[签到] 取签到范围失败，本轮不按范围过滤: ${err.message}`)
+      if (strictScope) {
+        const waitMs = Math.max(0, Number(scopeWaitMs) || 0)
+        const pollMs = Math.max(1, Number(scopePollMs) || ADAPTER_POLL_MS)
+        const deadline = Date.now() + waitMs
+        let lastError = null
+        let resolved = false
+        let waiting = false
+        for (;;) {
+          try {
+            scope = await collectScope({ strict: true })
+            resolved = true
+            break
+          } catch (err) {
+            lastError = err
+            if (!waiting) {
+              waiting = true
+              logger?.mark(`${LOG_PREFIX}[签到][范围] 启动补签等待可信范围：${err.message}`)
+            }
+            const left = deadline - Date.now()
+            if (left <= 0) break
+            await sleep(Math.min(pollMs, left))
+          }
+        }
+        if (!resolved) {
+          logger?.warn(`${LOG_PREFIX}[签到][范围] 启动补签等不到可信范围（${lastError?.message || '未知原因'}），回退为全量（不过滤范围）`)
+          scope = null
+        }
+      } else {
+        try {
+          scope = await collectScope()
+        } catch (err) {
+          logger?.warn(`${LOG_PREFIX}[签到] 取签到范围失败，本轮不按范围过滤: ${err.message}`)
+        }
       }
       if (scope) {
         logger?.mark(
           `${LOG_PREFIX}[签到][范围] 群=${scope.groups}（取到 ${scope.memberGroups}）好友=${scope.friends} 并集=${scope.reachable.size}` +
-          (scope.failed.length ? ` 失败群=${scope.failed.length}` : '')
+          (scope.failed.length ? ` 失败群=${scope.failed.length}` : '') +
+          (scope.adapters?.length ? ` 来源=${scope.adapters.join(',')}` : '')
         )
       }
     }
@@ -317,7 +357,14 @@ export async function runBatchSignin ({
     if (silent) logResults(merged)
     else if (merged.length) await sendReports(merged, config, { orphan })
 
-    await markDone(signinDay(), { reason, count, total: merged.length })
+    // 只有「全部候选都被覆盖」才算当天完成：没范围过滤（全量扫库）或范围完整。
+    // 部分群/好友没读到时本轮可以继续签，但不写 done，留给下一次启动补跑。
+    const scopeIncomplete = scope !== null && scope.complete !== true
+    if (scopeIncomplete) {
+      logger?.warn(`${LOG_PREFIX}[签到] ${name}范围不完整（群 ${scope.memberGroups}/${scope.groups}），不写当日完成标记`)
+    } else {
+      await markDone(signinDay(), { reason, count, total: merged.length })
+    }
     logger?.mark(`${LOG_PREFIX}[签到] ${name}结束：本次 ${count} 个账号，累计 ${merged.length} 人`)
     return { ok: true, count, fresh: results.length, results: merged }
   } catch (err) {
