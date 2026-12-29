@@ -21,6 +21,7 @@ for (const name of ['config.yaml.example', 'group_config.yaml.example']) {
   if (fs.existsSync(src)) fs.copyFileSync(src, path.join(cfgDir, name))
 }
 process.env.AXIU_CONFIG_DIR = cfgDir
+process.env.AXIU_DB_STORAGE = path.join(cfgDir, 'refresh.db')
 
 const store = installFrameworkStubs()
 // apps/ 下的 class 都 extends 框架注入的 plugin，测试里给个最小实现

@@ -185,7 +185,7 @@ export default class QrUser {
   }
 
   /** QR 登录/绑定 stoken 后查找游戏 UID 并保存 */
-  async seachUid (data) {
+  async seachUid (data, binding) {
     if (data?.data) {
       const stuid = String(this.e.sk?.get('stuid') || this.e.stuid || '')
       if (!/^[1-9]\d*$/.test(stuid)) return false
@@ -272,7 +272,12 @@ export default class QrUser {
         logger.warn(`[Axiu-Plugin] seachUid 角色缺 uid，已跳过 game=${missing.join(',')}`)
       }
       if (!uids.length) return false
-      await gsCfg.saveBingStoken(this.e.user_id, datalist)
+      // 扫码和互通查角色期间可能已解绑或重登，不能让旧请求把 SK 写回来。
+      if (binding) {
+        const { MysUserDB } = await import('./db/index.js')
+        if (String(binding.ltuid) !== stuid || !await MysUserDB.findOne({ attributes: ['ltuid'], where: binding })) return false
+      }
+      await gsCfg.saveBingStoken(this.e.user_id, datalist, { login: !!binding })
       for (const { game, uid, region } of Object.values(datalist)) {
         if (region && usesRegionCache(game)) await saveGameRegion(game, uid, region)
       }

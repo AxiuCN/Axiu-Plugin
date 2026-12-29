@@ -117,14 +117,19 @@ class UserDB extends BaseModel {
   /**
    * 回写用户行：ltuids 取已绑定 CK 的账号，games 取注册/切换后的 UID 映射
    * @param {object} user NoteUser 实例
+   * @param {object} [transaction] 绑定或解绑事务
+   * @param {{uidsOnly?: boolean}} [options] 仅保存 UID 和分区偏好
    * @returns {Promise<void>}
    */
-  async saveDB (user, transaction) {
-    let ltuids = []
-    lodash.forEach(user.mysUsers, mys => {
-      if (mys.ck && mys.ltuid) ltuids.push(mys.ltuid)
-    })
-    this.ltuids = ltuids.join(',')
+  async saveDB (user, transaction, { uidsOnly = false } = {}) {
+    // 仅修改 UID 时不能按已加载的 CK 重建关联，历史账号行可能缺失。
+    if (!uidsOnly) {
+      const ltuids = []
+      lodash.forEach(user.mysUsers, mys => {
+        if (mys.ck && mys.ltuid) ltuids.push(mys.ltuid)
+      })
+      this.ltuids = ltuids.join(',')
+    }
 
     const games = {}
     lodash.forEach(user._games, (gameDs, game) => {
@@ -146,10 +151,11 @@ class UserDB extends BaseModel {
     const previous = this.games
     const hadExtra = extraGames.some(game => hasSelection(previous[game]))
     this.games = games
-    if (!hadExtra && lodash.isEmpty(extra)) return this.save({ transaction })
+    const fields = uidsOnly ? ['games'] : undefined
+    if (!hadExtra && lodash.isEmpty(extra)) return this.save({ transaction, fields })
 
     const write = async tx => {
-      await this.save({ transaction: tx })
+      await this.save({ transaction: tx, fields })
       if (lodash.isEmpty(extra)) {
         await AxiuGamePreferenceDB.destroy({ where: { userId: this.id }, transaction: tx })
       } else {
