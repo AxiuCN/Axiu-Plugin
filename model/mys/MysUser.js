@@ -448,22 +448,34 @@ export default class MysUser extends BaseModel {
     })
   }
 
+  /** 解绑后重建账号行会生成新 device，即使沿用同一份 CK。旧行可能尚未存过 device。 */
+  bindingSnapshot () {
+    if (!this.db || this.db.isNewRecord || !this.ck || this.ck !== this.db.ck) return null
+    return { ltuid: this.ltuid, ck: this.ck, device: this.db.device ?? null }
+  }
+
+  matchesBinding (expected) {
+    const current = this.bindingSnapshot()
+    return !!current && !!expected && String(current.ltuid) === String(expected.ltuid) &&
+      current.ck === expected.ck && current.device === expected.device
+  }
+
   /** 旧接口也按数据库归属解绑，只有无归属账号才单独删除。 */
   async del () {
     const stale = '账号归属或凭据已变更，请核对绑定后重试'
-    if (!this.db || !this.ck || !isCanonicalLtuid(this.ltuid)) throw new Error(stale)
+    const where = this.bindingSnapshot()
+    if (!where || !isCanonicalLtuid(this.ltuid)) throw new Error(stale)
     const owner = await sequelize.transaction(async transaction => {
-      const current = await MysUserDB.findByPk(this.ltuid, { transaction })
-      if (current?.ck !== this.ck) throw new Error(stale)
+      if (!await MysUserDB.findOne({ where, transaction })) throw new Error(stale)
       const owners = await NoteUser.findOwnersByLtuid(this.ltuid, transaction)
       if (owners.length > 1) throw new Error('账号归属不唯一，请核对绑定后重试')
       if (owners.length) return owners[0]
       await this.backupQueries()
-      await this.db.destroy({ transaction })
+      if (await MysUserDB.destroy({ where, transaction }) !== 1) throw new Error(stale)
     })
     if (owner) {
       const user = await NoteUser.create(owner, true)
-      if (user.mysUsers[this.ltuid]?.ck !== this.ck) throw new Error(stale)
+      if (!user.mysUsers[this.ltuid]?.matchesBinding(where)) throw new Error(stale)
       await user.delMysUser(this.ltuid)
       if (this.ck) this.clearCredentials()
       return

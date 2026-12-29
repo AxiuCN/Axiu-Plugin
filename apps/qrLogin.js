@@ -11,7 +11,7 @@ import { getServer } from '../model/mys/passportUtils.js'
 import { render } from '../components/render.js'
 import { getPluginConfig } from '../components/config.js'
 import { buildV2Cookie } from '../components/mysCookie.js'
-import { bindCk } from '../model/mys/ckBind.js'
+import { bindCk, prepareBinding } from '../model/mys/ckBind.js'
 import { parseCredential } from '../model/mys/qrInterop.js'
 import { LOG_PREFIX } from '../components/constants.js'
 import { withAt } from '../components/atSegment.js'
@@ -88,8 +88,9 @@ export class QrLoginApp extends plugin {
       await e.reply('扫码凭据缺失或账号不一致，未绑定，请重新扫码')
       return false
     }
+    let bound
     try {
-      await bindCk(e, loginRes.cookie)
+      bound = await bindCk(e, loginRes.cookie)
     } catch (err) {
       logger?.warn(`${LOG_PREFIX} 自动绑定CK失败: QQ=${e.user_id} ${err.name}`)
       const reason = /已绑定其他 QQ/.test(err.message) ? '该账号已绑定其他 QQ' : '请稍后重新扫码'
@@ -103,12 +104,12 @@ export class QrLoginApp extends plugin {
     event.reply = msg => sendMsg.push({ message: msg })
     let saved = false
     try {
-      saved = await this._bindStoken(event, loginRes, sk)
+      saved = await this._bindStoken(event, loginRes, sk, bound.binding)
     } catch (err) {
       logger?.warn(`${LOG_PREFIX} 保存SK失败: QQ=${e.user_id} ${err.name}`)
     }
     if (!saved) {
-      await e.reply('CK 已绑定，SK 未保存，请稍后重新扫码。')
+      await e.reply('本次 SK 未保存，请核对当前绑定后重新扫码。')
       return false
     }
     sendMsg.unshift({ message: '扫码登录成功，Bot大部分功能已开放' })
@@ -118,7 +119,7 @@ export class QrLoginApp extends plugin {
   }
 
   /** 扫码成功后绑定 stoken（对齐逍遥 bindStoken） */
-  async _bindStoken (e, loginRes, { stuid, stoken, ltoken, mid }) {
+  async _bindStoken (e, loginRes, { stuid, stoken, ltoken, mid }, binding) {
     const user = new QrUser(e)
 
     // 设置 stoken 消息格式供 seachUid 解析
@@ -131,7 +132,7 @@ export class QrLoginApp extends plugin {
     // GetQrCode 已换票，复用刚才校验过的 cookie。
     const { cookieToken } = parseCredential(loginRes.cookie)
     if (!cookieToken) return false
-    return user.seachUid({ data: { cookie_token: cookieToken } })
+    return user.seachUid({ data: { cookie_token: cookieToken } }, binding)
   }
 
   // ==================== #刷新ck ====================
@@ -163,6 +164,17 @@ export class QrLoginApp extends plugin {
     e.reply = (msg) => { sendMsg.push(msg) }
 
     try {
+      // 先固定整批原绑定。前一个账号等接口时，后一个账号可能已经被解绑。
+      if (!isGet) {
+        for (const acc of accounts) {
+          if (!acc.canExchange) continue
+          try {
+            acc.candidate = await prepareBinding(acc.stuid)
+          } catch {
+            e.reply(`账号 ${acc.stuid}，读取原绑定失败，本次未刷新`)
+          }
+        }
+      }
       for (const acc of accounts) {
         const uid = String(acc.uids?.[0]?.uid || '')
         const uidText = (acc.uids || []).map(item => item.uid).join(', ')
@@ -187,6 +199,7 @@ export class QrLoginApp extends plugin {
           e.reply(`${label},stoken缺少mid，无法刷新，请重新扫码登录`)
           continue
         }
+        if (!isGet && !acc.candidate) continue
         const ex2 = await user.getData('exchange', { token: acc.stoken, mid: acc.mid, dstTokenType: 2 }, false)
         const ex4 = await user.getData('exchange', { token: acc.stoken, mid: acc.mid, dstTokenType: 4 }, false)
         const ltoken = ex2?.data?.token?.token
@@ -198,15 +211,16 @@ export class QrLoginApp extends plugin {
         }
 
         // 全 v2 cookie + 兼容旧别名（与扫码登录产出一致）
-        e.msg = buildV2Cookie({ stuid: acc.stuid, mid: acc.mid, ltoken, cookieToken })
+        const cookie = buildV2Cookie({ stuid: acc.stuid, mid: acc.mid, ltoken, cookieToken })
 
         if (isGet) {
-          sendMsg.push(label, e.msg)
+          sendMsg.push(label, cookie)
         } else {
           // 绑定到 V3 cookie 系统
           try {
-            e.ck = e.msg
-            await bindCk(e, e.msg)
+            const checkTicket = async () => (await listSkAccounts(e.user_id)).some(current =>
+              current.stuid === acc.stuid && current.stoken === acc.stoken && current.mid === acc.mid)
+            await bindCk(e, cookie, { candidate: acc.candidate, checkTicket })
             refreshed.push(label)
           } catch (err) {
             logger.error(`${LOG_PREFIX} 绑定cookie失败: ${err.message}`)

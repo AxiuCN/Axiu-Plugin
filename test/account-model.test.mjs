@@ -178,7 +178,60 @@ await bindCk({ user_id: QQ_UID }, ckOf('96000015'))
   } catch (err) {
     errCk = err
   }
-  check('对 ck 行用 #删除uid 会报错', /不是手动绑定/.test(errCk?.message || ''), errCk?.message)
+  check('没有手动登记的 CK 行不能删除 UID', /不是手动绑定/.test(errCk?.message || ''), errCk?.message)
+}
+
+{
+  const { default: CompatUser } = await importMod('compat/user.js')
+  const { MysUserDB } = await importMod('model/db/index.js')
+  const e = { user_id: '60901', msg: '#删除ck' }
+  const user = new CompatUser(e)
+  for (const id of ['96000901', '96000902']) {
+    ROLES[id] = [{ game_biz: 'hk4e_cn', game_uid: '123450901' }]
+    await bindCk(e, ckOf(id))
+  }
+  check('兼容入口删除有歧义的 CK 时保留两个账号', /归属/.test(await user.delCk()) &&
+    (await MysUserDB.find('96000901'))?.ck && (await MysUserDB.find('96000902'))?.ck)
+  await e.user.delMysUser('96000902')
+  check('兼容入口仍能删除唯一的 CK', (await user.delCk()).includes('已删除') && !(await MysUserDB.find('96000901')))
+}
+
+console.log('=== CK 与手动登记同号：只撤销指定游戏的登记 ===')
+for (const [i, order] of ['先登记', '先绑 CK'].entries()) {
+  const { accountManager } = await importMod('apps/account.js')
+  const { MysUserDB } = await importMod('model/db/index.js')
+  const app = new accountManager()
+  const qq = String(60007 + i)
+  const ltuid = String(96000020 + i)
+  const uid = uidOf('1', ltuid)
+  ROLES[ltuid] = [{ game_biz: 'hk4e_cn', game_uid: uid }]
+  const replies = []
+  const e = { user_id: qq, reply: async msg => replies.push(msg) }
+  let view
+  app.replyView = async (_, current) => { view = current }
+  const bind = () => bindCk(e, ckOf(ltuid))
+  const register = () => app.bindUid({ ...e, msg: '#绑定uid ' + uid })
+  for (const step of i ? [bind, register] : [register, bind]) await step()
+  await app.bindUid({ ...e, msg: '#星铁绑定uid ' + uid })
+  stokenStore.saveBingStoken(qq, { [uid]: skEntry(ltuid, uid, 'cn_gf01') })
+  check(order + '：原神登记已落库', (await UserDB.find(qq)).games.gs.data[uid]?.type === 'reg')
+  const del = { ...e, msg: '#删除uid1' }
+  await app.delCmd(del)
+  const { games } = await UserDB.find(qq)
+  check(order + '：原神撤销登记并保留主 UID', !games.gs.data[uid] && games.gs.uid === uid)
+  check(order + '：星铁同号登记不受影响', games.sr.data[uid]?.type === 'reg' && games.sr.uid === uid)
+  check(order + '：保留当前 CK 行', view?.rows.some(r => r.game === 'gs' && r.uid === uid && r.source === 'ck' && r.current))
+  check(order + '：回执说明保留 CK', /保留.*CK/.test(replies.at(-1)))
+  await app.delCmd(del)
+  check(order + '：再次删除只提示没有手动登记', /不是手动绑定/.test(replies.at(-1)))
+  check(order + '：两次操作均保留 CK、归属和 SK', (await UserDB.find(qq)).ltuids === ltuid && (await MysUserDB.find(ltuid))?.ck === ckOf(ltuid) &&
+    stokenStore.getOwnStoken(qq)[uid]?.stuid === ltuid)
+  const { default: CompatUser } = await importMod('compat/user.js')
+  const compat = new CompatUser(e)
+  await register()
+  await compat.delUid(1)
+  check(order + '：兼容入口同样只删除手动登记', !(await UserDB.find(qq)).games.gs.data[uid] &&
+    (await MysUserDB.find(ltuid))?.ck === ckOf(ltuid) && await compat.delUid(1) === false)
 }
 
 console.log('=== 删除唯一手动 UID 后立即重读 ===')

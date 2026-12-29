@@ -132,6 +132,20 @@ const current = await bind('746001', former.index)
 check('旧的已删除实例不能再次删除转移后的 CK', await refuses(() => former.mys.delWithUser()) &&
   !!(await MysUserDB.find(current.id))?.ck && (await UserDB.findByPk('746001')).ltuids === current.id)
 
+for (const target of ['746010', '746011']) {
+  const previous = await bind('746010')
+  const stale = new MysUser(previous.id, { cache: false })
+  await stale.initDB()
+  await previous.user.delMysUser(previous.id)
+  const next = await bind(target, previous.index)
+  check('同一份 CK 重绑后拒绝独立旧实例清理 ' + target, stale.ck === next.mys.ck &&
+    await refuses(() => stale.delWithUser()) && await refuses(() => next.user.delMysUser(stale)))
+  check('新账号行、归属和查询池保持可用 ' + target, (await MysUserDB.find(next.id))?.ck === next.mys.ck &&
+    (await UserDB.findByPk(target)).ltuids === next.id && String(await next.mys.getQueryLtuid(next.uid)) === next.id)
+  await next.mys.delWithUser()
+  check('新实例仍能正常解绑 ' + target, !(await MysUserDB.find(next.id)) && !(await UserDB.findByPk(target)).ltuids)
+}
+
 const rotated = await bind('746002')
 const detached = new MysUser(rotated.id, { cache: false })
 await detached.initDB()

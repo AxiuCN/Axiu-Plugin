@@ -131,7 +131,7 @@ export class accountManager extends plugin {
       return true
     }
     user.setMainUid(found.row.uid, found.row.game, false)
-    await user.save()
+    await user.saveUids()
     await this.replyView(e, await buildAccountView(user))
     return true
   }
@@ -176,7 +176,7 @@ export class accountManager extends plugin {
     await e.reply([
       `已登记${gameName(game)} UID ${uid}`,
       '这是「只绑定 UID」，不含登录状态',
-      `要查角色、体力、探索等自己的数据，请${QR_TIP}`
+      `要查角色、体力、探索等自己的数据，${QR_TIP}`
     ].join('\n'))
     return true
   }
@@ -227,8 +227,8 @@ export class accountManager extends plugin {
     }
 
     // 删除后重发列表图
-    if (kind === 'uid' && found.row.source === 'sk') {
-      await e.reply(`已撤销 UID ${found.row.uid} 的手动登记，保留该角色的 SK`)
+    if (kind === 'uid' && found.row.source !== 'reg') {
+      await e.reply(`已撤销 UID ${found.row.uid} 的手动登记，保留该角色的 ${found.row.source.toUpperCase()}`)
     }
     await this.replyView(e, await buildAccountView(user))
 

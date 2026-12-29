@@ -72,10 +72,14 @@ export function gameOfRegion (region = '', game = '') {
 
 const hasStoken = entry => typeof entry?.stoken === 'string' && entry.stoken.trim().length > 0
 
-// 同账号各角色可能只有一条保存了完整凭据。票和 mid 必须来自同一条记录。
-export function preferredStoken (entries) {
-  return entries.find(v => hasStoken(v) && /^v2_\S/.test(v.stoken) &&
-    typeof v.mid === 'string' && v.mid.trim()) || entries.find(hasStoken) || entries[0]
+export const canExchangeStoken = v => hasStoken(v) && /^v2_\S/.test(v.stoken) &&
+  typeof v.mid === 'string' && !!v.mid.trim()
+
+// 只返回部分角色时，旧角色的票仍在。优先匹配本次登录的 ltoken，不拼接不同记录。
+export function preferredStoken (entries, ck = '') {
+  const ltoken = /(?:^|;)\s*ltoken(?:_v2)?=([^;]+)/.exec(ck)?.[1]?.trim()
+  return (ltoken && entries.find(v => canExchangeStoken(v) && v.ltoken === ltoken)) ||
+    entries.find(canExchangeStoken) || entries.find(hasStoken) || entries[0]
 }
 
 // UID 只在游戏内唯一。已知米游社账号时，任何候选凭证都必须属于该账号。
@@ -184,9 +188,10 @@ class StokenStore {
    *
    *  CK 刷新按 stuid 找 stoken 时不能只看自有目录：用 xiaoyao 扫码登录的用户，
    *  sk 存在对方目录里，只看自有目录会「找不到 stoken」而不刷新。
-   *  @returns {Promise<object[]>} 每项形如 `{ [uid]: {...} }`
+   *  @param {{withOwner?: boolean}} [options] 需要按文件归属选票时返回 { userId, data }
+   *  @returns {Promise<object[]>} 默认每项形如 `{ [uid]: {...} }`
    */
-  async getExternalStokens () {
+  async getExternalStokens ({ withOwner = false } = {}) {
     // 测试重定向（AXIU_STOKEN_DIR）下不跨插件读，避免套件读到机器上的真实数据
     if (process.env.AXIU_STOKEN_DIR && !process.env.AXIU_STOKEN_FALLBACK) return []
 
@@ -202,7 +207,7 @@ class StokenStore {
       }
       for (const name of files) {
         const data = readStokenFile(`${dir}${name}`)
-        if (data) out.push(data)
+        if (data) out.push(withOwner ? { userId: name.slice(0, -5), data } : data)
       }
     }
     return out
@@ -213,16 +218,17 @@ class StokenStore {
    *  单个文件读坏/写坏只丢这一条：以前这里直接 `YAML.parse` 且没有逐文件兜底，
    *  一个坏文件会让整轮查找抛错，连带 `findStokenByLtuid` 放弃外部目录，
    *  表现成「所有人 CK 到期都不再自动续」。
+   *  @param {{withOwner?: boolean}} [options] 需要按文件归属选票时返回 { userId, data }
    *  @returns {Promise<object[]>}
    */
-  async getBingStoken () {
+  async getBingStoken ({ withOwner = false } = {}) {
     const ck = []
     const dir = stokenDir()
     if (!fs.existsSync(dir)) return ck
     const files = fs.readdirSync(dir).filter(file => file.endsWith('.yaml'))
     for (const name of files) {
       const data = readStokenFile(`${dir}${name}`)
-      if (data) ck.push(data)
+      if (data) ck.push(withOwner ? { userId: name.slice(0, -5), data } : data)
     }
     return ck
   }
@@ -249,7 +255,7 @@ class StokenStore {
    *  首绑多角色（原神+星铁并发保存）时前一次写入被空文件初始化截断的丢数据竞态
    *  权限：目录 0700 / 文件 0600，仅 Bot 运行用户可读（stoken 为高权限凭据）
    */
-  saveBingStoken (userId, data) {
+  saveBingStoken (userId, data, { login = false } = {}) {
     const file = `${stokenDir()}${userId}.yaml`
     if (pendingDeletes.has(file)) throw new Error('SK 删除尚未完成，请稍后重试')
     if (lodash.isEmpty(data)) {
@@ -279,6 +285,16 @@ class StokenStore {
         }
       }
       merged[key] = entry
+    }
+    // 查角色可能只返回部分游戏。登录票属于账号，旧角色仍应使用本次完整的票。
+    if (login) {
+      const ticket = Object.values(data)[0]
+      if (canExchangeStoken(ticket) && ticket.stuid && ticket.ltoken) {
+        const { stoken, mid, ltoken } = ticket
+        for (const row of Object.values(merged)) {
+          if (String(row?.stuid) === String(ticket.stuid)) Object.assign(row, { stoken, mid, ltoken })
+        }
+      }
     }
     this.writeStokenFile(file, merged)
   }

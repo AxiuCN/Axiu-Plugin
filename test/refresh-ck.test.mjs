@@ -116,6 +116,9 @@ console.log('=== 换票失败冷却覆盖 MysApi 路径 ===')
     cookie: `ltuid=${STUID_A};account_id=${STUID_A};cookie_token=x;`,
     getData: async () => ({ retcode: 0, data: {} })
   }
+  const { ready, MysUserDB, sequelize } = await importMod('model/db/index.js')
+  await ready()
+  await MysUserDB.upsert({ ltuid: STUID_A, ck: api.cookie, device: 'fixture' })
 
   exchangeOk = false
   const before = exchangeCalls.length
@@ -127,6 +130,7 @@ console.log('=== 换票失败冷却覆盖 MysApi 路径 ===')
   const second = await refreshAndRetry(api, 'index', {}, false)
   check('冷却期内不再换票', exchangeCalls.length === afterFail, String(exchangeCalls.length - afterFail))
   check('冷却期内仍返回 false', second === false, JSON.stringify(second))
+  await sequelize.close()
 }
 
 finish()

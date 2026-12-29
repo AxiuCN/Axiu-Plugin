@@ -10,7 +10,7 @@
 import QrUser from '../qrUser.js'
 import { getServer } from './passportUtils.js'
 import { buildV2Cookie } from '../../components/mysCookie.js'
-import { bindCk } from './ckBind.js'
+import { bindCk, credentialAccount, prepareBinding } from './ckBind.js'
 import { LOG_PREFIX } from '../../components/constants.js'
 
 /**
@@ -49,14 +49,14 @@ function pick (map, keys) {
  *  @returns {{kind: 'stoken'|'cookie'|null, stoken: string, stuid: string, ltoken: string, cookieToken: string, mid: string}}
  */
 export function parseCredential (raw) {
+  const stuid = credentialAccount(raw)
   const map = parsePairs(raw)
   const stoken = pick(map, ['stoken', 'stoken_v2'])
   const cookieToken = pick(map, ['cookie_token_v2', 'cookie_token'])
-  const stuid = pick(map, ['stuid', 'ltuid_v2', 'ltuid', 'account_id_v2', 'account_id', 'uid'])
   const ltoken = pick(map, ['ltoken_v2', 'ltoken'])
   const mid = pick(map, ['mid', 'ltmid_v2', 'ltmid'])
   return {
-    kind: stoken ? 'stoken' : (stuid && cookieToken ? 'cookie' : null),
+    kind: stuid && stoken ? 'stoken' : (stuid && cookieToken ? 'cookie' : null),
     stoken,
     stuid,
     ltoken,
@@ -87,6 +87,7 @@ export async function bindFromStoken (e, raw) {
   e.uid = stuid
   e.region = getServer(stuid)
 
+  const candidate = await prepareBinding(stuid)
   const user = new QrUser(e)
   const ex2 = await user.getData('exchange', { token, mid, dstTokenType: 2 }, false)
   const ex4 = await user.getData('exchange', { token, mid, dstTokenType: 4 }, false)
@@ -101,8 +102,8 @@ export async function bindFromStoken (e, raw) {
   e.sk = new Map([['stuid', stuid], ['stoken', token], ['ltoken', ltoken], ['mid', mid]])
 
   const cookie = buildV2Cookie({ stuid, mid, ltoken, cookieToken })
-  await bindCk(e, cookie)
-  return user.seachUid({ data: { cookie_token: cookieToken } })
+  const { binding } = await bindCk(e, cookie, { candidate })
+  return user.seachUid({ data: { cookie_token: cookieToken } }, binding)
 }
 
 /**

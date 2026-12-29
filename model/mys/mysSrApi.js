@@ -9,8 +9,7 @@ import MysApi from './mysApi.js'
 import SRApiTool from './srApiTool.js'
 import { generateSeed } from './srApiTool.js'
 import { fetchDeviceFp } from './deviceFp.js'
-import { findStokenByLtuid, refreshAndRetry } from './ckRefresh.js'
-import { LOG_PREFIX } from '../../components/constants.js'
+import { refreshAndRetry } from './ckRefresh.js'
 
 /** 请求超时（毫秒）— 宿主 fetch 为 undici，timeout 选项被静默忽略，统一用 AbortSignal
  *  普通请求与设备指纹/设备注册等前置请求共用同一时限，冷缓存时辅助请求不会无限拖住查询
@@ -384,22 +383,9 @@ export default class MysSrApi extends MysApi {
    * @returns {Promise<object>} 重试后的 res（仍失败则返回原始 10001）
    */
   async _refreshCkAndRetry (e, res, type, data) {
-    const ltuid =
-      this.cookie?.match(/ltuid=(\d+)/)?.[1] ||
-      this.cookie?.match(/account_id=(\d+)/)?.[1]
-    if (!ltuid) return res
-
-    const found = await findStokenByLtuid(ltuid)
-    if (!found) {
-      logger.mark(`${LOG_PREFIX}[MysSrApi][UID:${this.uid}] ck失效但无匹配stoken`)
-      return res
-    }
-
-    const retryRes = await refreshAndRetry(this, type, data, false, found)
-    if (!retryRes) {
-      e.reply?.(`UID:${this.uid}，sk已失效，请重新扫码登录`)
-      return res
-    }
+    // 先固定原绑定，再按归属选票。提前选票可能把转移前的旧票写给新绑定。
+    const retryRes = await refreshAndRetry(this, type, data, false)
+    if (!retryRes) return res
     if (Number(retryRes.retcode) === 0) {
       e.reply?.(`UID:${this.uid}，ck已失效，已自动刷新成功`)
       return retryRes

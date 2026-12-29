@@ -6,6 +6,7 @@
  * 已归属他人时只告警跳过，不覆盖、不静默转移。
  */
 import lodash from 'lodash'
+import { Op } from 'sequelize'
 import BaseModel, { invalidateGenshin } from './BaseModel.js'
 import MysUser from './MysUser.js'
 import MysUtil from './MysUtil.js'
@@ -256,7 +257,7 @@ export default class NoteUser extends BaseModel {
     gameDs.data[uid] = { uid, type: 'reg' }
     this._map = false
     this.setMainUid(uid, game, false)
-    if (save) return this.save()
+    if (save) return this.saveUids()
   }
 
   /**
@@ -270,7 +271,24 @@ export default class NoteUser extends BaseModel {
     delete gameDs.data[uid]
     this._map = false
     this.reselectUid(game)
-    return this.save()
+    return this.saveUids()
+  }
+
+  /** 自动登记要求同步可见。写库失败时还原缓存和 Sequelize 行，避免下次保存带上失败的变更。 */
+  async saveUids () {
+    const db = this.db
+    const previous = db.games
+    try {
+      await db.saveDB(this, undefined, { uidsOnly: true })
+    } catch (err) {
+      if (this.db === db) {
+        this._games = previous
+        this._map = false
+        db.games = previous
+      }
+      throw err
+    }
+    invalidateGenshin('user', this.qq)
   }
 
   /** 删除后保留仍有效的选择，否则按 CK、手动登记的顺序重选。 */
@@ -300,7 +318,7 @@ export default class NoteUser extends BaseModel {
    */
   autoRegUid (uid = '', game = 'gs') {
     if (this.getUid(game)) return uid
-    this.addRegUid(uid, game)
+    this.addRegUid(uid, game).catch(() => logger.warn('[Axiu-Plugin][NoteUser] 自动登记 UID 失败'))
     return uid
   }
 
@@ -322,7 +340,7 @@ export default class NoteUser extends BaseModel {
     if (this.hasUid(uid, game)) {
       this.getGameDs(game).uid = uid
     }
-    if (save) this.save()
+    if (save) this.saveUids().catch(() => logger.warn('[Axiu-Plugin][NoteUser] 切换主 UID 失败'))
   }
 
   // ==================== CK 绑定 ====================
@@ -361,9 +379,11 @@ export default class NoteUser extends BaseModel {
   /**
    * 查找持有该账号的 QQ（归属校验用）
    * @param {string|number|string[]} ltuid 米游社通行证 ID，批量清理时一次核对所有归属
+   * @param {object} [transaction] 绑定或解绑事务
+   * @param {{strict?: boolean}} [options] 选票时查询异常必须中止
    * @returns {Promise<string[]>}
    */
-  static async findOwnersByLtuid (ltuid, transaction) {
+  static async findOwnersByLtuid (ltuid, transaction, { strict = false } = {}) {
     const ids = new Set([ltuid].flat().map(ownerKey))
     const owners = []
     try {
@@ -372,8 +392,8 @@ export default class NoteUser extends BaseModel {
         if ((db.ltuids || '').split(',').some(id => ids.has(ownerKey(id)))) owners.push(String(db.id))
       }
     } catch (err) {
-      // 绑定事务中的查询失败必须回滚两张表。独立调用保留原来的放行约定。
-      if (transaction) throw err
+      // 绑定事务和按归属选票都不能把查询失败当作「无归属」。
+      if (transaction || strict) throw err
       // fail-open（2026-12 定口径）：查不到归属就按「无归属」放行，不因为数据库抖动卡死正常绑定。
       // 代价是「一 CK 一 QQ」可能漏拦，所以日志必须写明「已放行」，别让人以为拦截生效了。
       logger?.error(
@@ -402,6 +422,7 @@ export default class NoteUser extends BaseModel {
   async delMysUser (mysUser = '', beforeCommit) {
     const ltuid = mysUser.ltuid || mysUser
     if (!ltuid && !beforeCommit) return
+    if (mysUser instanceof MysUser && !this.mysUsers[ltuid]?.matchesBinding(mysUser.bindingSnapshot())) throw new Error(conflict)
     return this.delMysUsers([ltuid], beforeCommit)
   }
 
@@ -409,20 +430,22 @@ export default class NoteUser extends BaseModel {
   async delMysUsers (ltuids, beforeCommit) {
     const ids = [...new Set(ltuids.map(String))]
     const accounts = ids.map(id => this.mysUsers[id])
-    if (!ids.length || accounts.some(mys => !mys?.ltuid)) throw new Error(conflict)
+    const bindings = accounts.map(mys => mys?.bindingSnapshot())
+    if (!ids.length || bindings.some((row, i) => !row || String(row.ltuid) !== ids[i])) throw new Error(conflict)
     const draft = new NoteUser(this.qq, { cache: false })
     await sequelize.transaction(async transaction => {
       await draft.initDB(false, transaction)
       const owners = await NoteUser.findOwnersByLtuid(ids, transaction)
       if (owners.length !== 1 || owners[0] !== String(this.qq)) throw new Error(conflict)
-      for (const id of ids) {
-        if (!draft.mysUsers[id] || draft.mysUsers[id].ck !== this.mysUsers[id].ck) throw new Error(conflict)
+      for (const binding of bindings) {
+        const id = binding.ltuid
+        if (!draft.mysUsers[id]?.matchesBinding(binding)) throw new Error(conflict)
         delete draft.mysUsers[id]
       }
       draft._map = false
       MysUtil.eachGame(game => draft.reselectUid(game))
       for (const mys of accounts) await mys.backupQueries()
-      const removed = await MysUserDB.destroy({ where: { ltuid: ids }, transaction })
+      const removed = await MysUserDB.destroy({ where: { [Op.or]: bindings }, transaction })
       if (removed !== ids.length) throw new Error(conflict)
       await draft.save(transaction)
       await beforeCommit?.()

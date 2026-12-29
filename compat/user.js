@@ -9,6 +9,7 @@ import base from './base.js'
 import NoteUser from '../model/mys/NoteUser.js'
 import MysUser from '../model/mys/MysUser.js'
 import { bindCk } from '../model/mys/ckBind.js'
+import { resolveCurrentRow } from '../model/mys/accountView.js'
 import { checkCkStatus } from '../model/mys/checkCkStatus.js'
 
 /** 当前游戏（与框架的游戏前缀一致） */
@@ -68,6 +69,10 @@ export default class User extends base {
     if (!uidData || uidData.type !== 'ck' || !uidData.ltuid) {
       return `删除失败：当前的 UID ${uidData?.uid || ''} 没有 CK`
     }
+    const current = await resolveCurrentRow(user, game)
+    if (current?.row.ambiguous || current?.row.ltuid !== String(uidData.ltuid)) {
+      return '删除失败：无法确认该角色的账号归属，请核对绑定'
+    }
     const mys = await MysUser.create(uidData.ltuid)
     if (!mys) return `删除失败：当前的 UID ${uidData.uid} 没有 CK`
     const info = mys.getUidInfo()
@@ -86,7 +91,7 @@ export default class User extends base {
     return await this.showUid()
   }
 
-  /** 删除指定序号的注册 UID（CK 来源的 UID 需走 delCk） */
+  /** CK 和手动登记可同时存在，此处只撤销当前游戏的登记。 */
   async delUid (index) {
     const game = gameOf(this.e)
     const user = await this.user()
@@ -97,7 +102,7 @@ export default class User extends base {
       return false
     }
     const target = uidList[at]
-    if (target.type === 'ck') {
+    if (user.getGameDs(game).data[target.uid]?.type !== 'reg') {
       await this.e?.reply?.('CK 对应的 UID 不能直接删除，请发送【#删除ck】')
       return false
     }
@@ -132,8 +137,8 @@ export default class User extends base {
       await this.e?.reply?.('UID 序号不存在，发送【#uid】查看列表')
       return false
     }
-    user.setMainUid(target.uid, game, true)
-    await user.save()
+    user.setMainUid(target.uid, game, false)
+    await user.saveUids()
     return await this.showUid()
   }
 
